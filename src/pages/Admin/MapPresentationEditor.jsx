@@ -4,15 +4,14 @@ import { apiRequest } from '../../features/api/client.js';
 import { getSession } from '../../features/auth/session.js';
 import { allFacilityPages, facilityApi } from '../../features/facility/facilityApi.js';
 import { insideMap, mapPresentationApi, newFeature, presentationIssues } from '../../features/facility/mapPresentation.js';
-import { fromView, normalizeRotation, rotationBounds, straightenRotation, viewRectangle, contentBounds } from '../../features/facility/mapPresentationView.js';
+import { fromView, normalizeRotation, rotationBounds, straightenRotation, viewRectangle, contentBounds, isVisibleMapFeature } from '../../features/facility/mapPresentationView.js';
 import { featureAlignment, nearestAlignment } from '../../features/facility/mapDisplayAlignment.js';
 import useMapImageAlignment from '../../features/facility/useMapImageAlignment.js';
-import { doorFitsMap, doorGeometry } from '../../features/facility/doorGeometry.js';
-import { doorOnWall, getDoorWall, getWallEdge, snapDrawingPoint } from '../../features/facility/mapDrawingAssist.js';
+import { snapDrawingPoint } from '../../features/facility/mapDrawingAssist.js';
 import { nextRoomColor, nextRoomName, persistRoomColors, preserveRoomColors } from '../../features/facility/roomAppearance.js';
 import { isSosRoom, nextRoomCode, roomTypePatch } from '../../features/facility/roomDefaults.js';
 import { hydrateRoomFeatures, removedPublishedRooms } from '../../features/facility/roomEditing.js';
-import MapPresentationWorkspace from './MapPresentationWorkspace.jsx';
+import MapPresentationWorkspace, { toolShortcuts } from './MapPresentationWorkspace.jsx';
 import './mapPresentation.css';
 
 export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyChange }) {
@@ -25,13 +24,13 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
   const [expanded, setExpanded] = useState(false), [spacePanning, setSpacePanning] = useState(false), [showEndpoints, setShowEndpoints] = useState(true);
   const [showGrid, setShowGrid] = useState(false);
   const [snapEnabled, setSnapEnabled] = useState(true), [drawingAssist, setDrawingAssist] = useState(null);
-  const [drawingPreview, setDrawingPreview] = useState([]), [doorPreview, setDoorPreview] = useState(null);
+  const [drawingPreview, setDrawingPreview] = useState([]);
   const svgRef = useRef(null), contentRef = useRef(null), drag = useRef(null), current = useRef(document), rotationGesture = useRef(null);
-  const doorEdge = useRef(null), lastPointer = useRef(null), roomCatalog = useRef([]), roomFloorId = useRef(null), actionLock = useRef(false);
+  const lastPointer = useRef(null), roomCatalog = useRef([]), roomFloorId = useRef(null), actionLock = useRef(false);
   const [catalogStale, setCatalogStale] = useState(false);
   current.current = document;
   const dirty = document && JSON.stringify(document) !== saved;
-  const selected = document?.features.find(f => f.id === selectedId);
+  const selected = document?.features.find(f => f.id === selectedId && isVisibleMapFeature(f));
   const removedRooms = removedPublishedRooms(entry?.published, document, endpoints);
   const rotation = document?.rotationDegrees ?? 0;
   const displayImage = useMapImageAlignment(imageUrl), imageAngle = displayImage.angle;
@@ -49,9 +48,9 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     setNotice('Đã căn thẳng góc nhìn theo map quét. Lưu nháp để giữ hướng này.');
   }, [entry, imageAngle, mapId, reload]);
   const fitBounds = entry ? opacity > 0 ? rotationBounds(entry.source, rotation) : contentBounds(entry.source, document?.features, endpoints, rotation) : null;
-  const clearDrawingHints = () => { setDrawingAssist(null); setDrawingPreview(values => values.length ? [] : values); setDoorPreview(null); };
+  const clearDrawingHints = () => { setDrawingAssist(null); setDrawingPreview(values => values.length ? [] : values); };
   useEffect(() => {
-    doorEdge.current = null; lastPointer.current = null; clearDrawingHints();
+    lastPointer.current = null; clearDrawingHints();
   }, [tool, preview, snapEnabled, rotation, mapId, reload]);
   useEffect(() => { lastPointer.current = null; clearDrawingHints(); }, [spacePanning]);
   useEffect(() => { onDirtyChange?.(!!dirty); }, [dirty, onDirtyChange]);
@@ -108,13 +107,8 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     if (selected?.type === 'ROOM' && Object.hasOwn(patch, 'roomType') && !Object.hasOwn(patch, 'roomCode')) {
       patch = { ...patch, ...roomTypePatch(selected, patch.roomType, [...roomCatalog.current, ...current.current.features], selected) };
     }
-    let next = { ...selected, ...patch };
-    if (patch.color && ['ROOM', 'CORRIDOR'].includes(next.type)) next.color = patch.color.toUpperCase();
-    if (next.type === 'DOOR' && patch.points) {
-      const door = doorGeometry(next, entry.source);
-      if (!doorFitsMap(door, entry.source)) { setNotice('Cánh cửa phải nằm trong map. Chọn vị trí hoặc hướng mở khác.'); return; }
-      next = { ...next, points: [door.hinge, door.closed, door.open] };
-    }
+    const next = { ...selected, ...patch };
+    if (patch.color && next.type === 'ROOM') next.color = patch.color.toUpperCase();
     change({ ...document, features: document.features.map(f => f.id === selectedId ? next : f) });
   };
   const add = (type, values, { continueDrawing = false } = {}) => {
@@ -128,21 +122,16 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
       feature.roomType = 'GENERAL'; feature.roomDescription = ''; feature.roomPublicVisible = true;
     }
     if (type === 'WALL') feature.label = '';
-    if (type === 'DOOR') {
-      const door = doorGeometry(feature, entry.source);
-      if (!doorFitsMap(door, entry.source)) { setNotice('Chọn hai mép cửa cách nhau và đủ chỗ cho cánh cửa mở trong map.'); return false; }
-      feature.points = [door.hinge, door.closed, door.open];
-    }
     change({ ...current.current, features: [...current.current.features, feature] }); setSelectedId(feature.id);
     setPoints(continueDrawing ? [values.at(-1)] : []); if (!continueDrawing) setTool('select');
-    doorEdge.current = null; clearDrawingHints(); return true;
+    clearDrawingHints(); return true;
   };
   const finish = () => {
     if (tool === 'WALL') { setPoints([]); setTool('select'); clearDrawingHints(); }
     else if (points.length >= 3) add('ROOM', points);
   };
   const restoreHistory = next => {
-    drag.current = null; current.current = next; setDocument(next); setPoints([]); doorEdge.current = null; clearDrawingHints();
+    drag.current = null; current.current = next; setDocument(next); setPoints([]); clearDrawingHints();
     setSelectedId(id => next.features.some(feature => feature.id === id) ? id : '');
   };
   const undo = () => {
@@ -173,32 +162,13 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
       rotation, tolerance: enabled ? snapTolerance() : 0, anchor, orthogonal: orthogonal && !!event.shiftKey, excludeId });
     return insideMap(result.point, entry.source) ? result : null;
   };
-  const drawingPoint = event => {
-    const result = assistedPoint(event, { anchor: points.at(-1) }); if (!result) return null;
-    if (tool !== 'DOOR' || !snapEnabled || event.altKey) return result;
-    if (points.length && doorEdge.current) {
-      const values = doorOnWall(points[0], localPoint(event), doorEdge.current, entry.source);
-      return values ? { point: values[1], kind: 'edge', guides: [{ a: doorEdge.current.a, b: doorEdge.current.b }], edge: doorEdge.current, doorPoints: values } : null;
-    }
-    if (!points.length) {
-      const edge = getWallEdge(result.kind === 'vertex' ? result.point : localPoint(event), current.current.features, snapTolerance());
-      if (edge) return { point: edge.point, kind: 'edge', guides: [{ a: edge.a, b: edge.b }], edge };
-      return { ...result, edge: null };
-    }
-    return result;
-  };
   const showDrawingHover = event => {
-    if (preview || busy || entry.sourceChanged || spacePanning || !['WALL', 'DOOR', 'polygon', 'ROOM', 'CORRIDOR', 'LABEL', 'LANDMARK'].includes(tool)) { clearDrawingHints(); return; }
-    const result = drawingPoint(event);
+    if (preview || busy || entry.sourceChanged || spacePanning || !['WALL', 'polygon', 'ROOM', 'LANDMARK'].includes(tool)) { clearDrawingHints(); return; }
+    const result = assistedPoint(event, { anchor: points.at(-1) });
     if (!result) { clearDrawingHints(); return; }
     setDrawingAssist(result.kind ? result : null);
     if (points.length && ['WALL', 'polygon'].includes(tool) && Math.hypot(result.point.x - points.at(-1).x, result.point.y - points.at(-1).y) > 1e-8) setDrawingPreview([points.at(-1), result.point]);
     else setDrawingPreview(values => values.length ? [] : values);
-    if (tool === 'DOOR' && points.length) {
-      const values = result.doorPoints || [points[0], result.point];
-      const geometry = doorGeometry({ points: values }, entry.source);
-      setDoorPreview(doorFitsMap(geometry, entry.source) ? [geometry.hinge, geometry.closed, geometry.open] : null);
-    } else setDoorPreview(null);
   };
   const zoom = (factor, anchor = null) => setView(previous => {
     const bounds = rotationBounds(entry.source, current.current.rotationDegrees ?? 0);
@@ -225,12 +195,8 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     }
     if (preview || busy || entry.sourceChanged || event.button !== 0) return;
     if (tool === 'select') { setSelectedId(''); clearDrawingHints(); return; }
-    const result = tool === 'align' ? { point: localPoint(event) } : drawingPoint(event);
-    const p = result?.point;
-    if (!p) {
-      if (tool === 'DOOR' && points.length && localPoint(event)) setNotice('Ký hiệu cửa chưa vừa trong map. Chọn chiều rộng nhỏ hơn hoặc vị trí khác.');
-      return;
-    }
+    const p = tool === 'align' ? localPoint(event) : assistedPoint(event, { anchor: points.at(-1) })?.point;
+    if (!p) return;
     if (tool === 'align') {
       if (!points.length) { setPoints([p]); return; }
       const angle = straightenRotation(points[0], p, entry.source, rotation);
@@ -239,16 +205,12 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
       setNotice('Đã căn tường theo chiều ngang/dọc. Lưu nháp để giữ góc xoay.');
       return;
     }
-    if (['ROOM', 'CORRIDOR'].includes(tool)) { svgRef.current.setPointerCapture(event.pointerId); drag.current = { rectangle: tool, start: p }; setPoints(viewRectangle(p, p, entry.source, rotation)); }
-    else if (['LABEL', 'LANDMARK'].includes(tool)) add(tool, [p]);
+    if (tool === 'ROOM') { svgRef.current.setPointerCapture(event.pointerId); drag.current = { roomStart: p }; setPoints(viewRectangle(p, p, entry.source, rotation)); }
+    else if (tool === 'LANDMARK') add(tool, [p]);
     else if (tool === 'WALL') {
       if (points.length) add('WALL', [points[0], p], { continueDrawing: true });
       else { setPoints([p]); clearDrawingHints(); }
-    } else if (tool === 'DOOR') {
-      if (points.length) add('DOOR', result.doorPoints || [points[0], p]);
-      else { setPoints([p]); doorEdge.current = result.edge || null; clearDrawingHints(); }
-    }
-    else setPoints(values => [...values, p]);
+    } else if (tool === 'polygon') setPoints(values => [...values, p]);
   };
   const pointerMove = event => {
     lastPointer.current = { clientX: event.clientX, clientY: event.clientY, altKey: event.altKey, shiftKey: event.shiftKey };
@@ -259,38 +221,22 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
       return;
     }
     const raw = localPoint(event); if (!raw) { clearDrawingHints(); return; }
-    if (active.rectangle) {
+    if (active.roomStart) {
       const result = assistedPoint(event, { orthogonal: false }); if (!result) return;
       setDrawingAssist(result.kind ? result : null);
-      setPoints(viewRectangle(active.start, result.point, entry.source, rotation)); return;
+      setPoints(viewRectangle(active.roomStart, result.point, entry.source, rotation)); return;
     }
     const original = active.before.features.find(f => f.id === active.id);
     const first = original.points[0];
     const moving = active.vertex === null;
     const target = moving ? { x: first.x + raw.x - active.start.x, y: first.y + raw.y - active.start.y } : raw;
     const previousVertex = original.points[(active.vertex + original.points.length - 1) % original.points.length];
-    const anchor = moving ? (event.shiftKey ? first : null) : original.type === 'DOOR' && active.vertex === 2 ? null : previousVertex;
-    const result = ['LABEL', 'LANDMARK'].includes(original.type) ? { point: target, kind: null } : assistedPoint(event, { excludeId: original.id, point: target, anchor,
-      orthogonal: original.type !== 'DOOR' });
+    const anchor = moving ? (event.shiftKey ? first : null) : previousVertex;
+    const result = ['LABEL', 'LANDMARK'].includes(original.type) ? { point: target, kind: null } : assistedPoint(event, { excludeId: original.id, point: target, anchor });
     if (!result) return;
     setDrawingAssist(result.kind ? result : null);
     const p = result.point;
-    let values = original.points.map((point, i) => active.vertex === null ? { x: point.x + p.x - first.x, y: point.y + p.y - first.y } : i === active.vertex ? p : point);
-    if (original.type === 'DOOR' && active.vertex === 1 && snapEnabled && !event.altKey) {
-      // An existing threshold on a drawn wall stays on that wall while resizing.
-      const epsilon = Math.max(1, entry.source.widthM, entry.source.heightM) * 1e-8;
-      const edge = getDoorWall(original, active.before.features, epsilon);
-      if (edge) {
-        const end = getWallEdge(raw, [{ id: edge.featureId, type: 'WALL', points: [edge.a, edge.b] }]).point;
-        values = [original.points[0], end, ...(original.points[2] ? [original.points[2]] : [])];
-        setDrawingAssist({ point: end, kind: 'edge', guides: [{ a: edge.a, b: edge.b }] });
-      }
-    }
-    if (original.type === 'DOOR') {
-      const door = doorGeometry({ ...original, points: values }, entry.source);
-      if (!doorFitsMap(door, entry.source)) return;
-      values = [door.hinge, door.closed, door.open];
-    }
+    const values = original.points.map((point, i) => moving ? { x: point.x + p.x - first.x, y: point.y + p.y - first.y } : i === active.vertex ? p : point);
     if (values.some(point => !insideMap(point, entry.source))) return;
     const next = preserveRoomColors(active.before, { ...active.before, features: active.before.features.map(f => f.id === active.id ? { ...f, points: values } : f) });
     current.current = next; setDocument(next);
@@ -299,11 +245,11 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     const active = drag.current; if (!active) return;
     drag.current = null; clearDrawingHints();
     if (active.pan) return;
-    if (active.rectangle) {
+    if (active.roomStart) {
       const result = assistedPoint(event, { orthogonal: false });
-      const values = result && viewRectangle(active.start, result.point, entry.source, rotation);
+      const values = result && viewRectangle(active.roomStart, result.point, entry.source, rotation);
       const area = values && Math.abs(values.reduce((sum, a, i) => { const b = values[(i + 1) % values.length]; return sum + a.x * b.y - b.x * a.y; }, 0));
-      if (values && area > .000001 && values.every(point => insideMap(point, entry.source))) add(active.rectangle, values);
+      if (values && area > .000001 && values.every(point => insideMap(point, entry.source))) add('ROOM', values);
       else { setPoints([]); if (values && area > .000001) setNotice('Vùng vẽ vượt ra ngoài ảnh quét. Kéo vùng nhỏ hơn hoặc dùng Đa giác sát mép map.'); }
     } else if (JSON.stringify(active.before) !== JSON.stringify(current.current)) { setHistory(h => [...h.slice(-49), active.before]); setFuture([]); }
   };
@@ -314,7 +260,8 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     setBusy(true); setError(''); setNotice('');
     try {
       const snapshot = name === 'unpublish' ? current.current : persistRoomColors(current.current), changed = JSON.stringify(snapshot) !== saved;
-      const issues = presentationIssues(snapshot, entry.source); if (issues.length) throw Error(issues[0]);
+      const issues = presentationIssues({ ...snapshot, features: snapshot.features.filter(isVisibleMapFeature) }, entry.source);
+      if (issues.length) throw Error(issues[0]);
       if (name === 'publish') {
         const incomplete = snapshot.features.find(feature => feature.type === 'ROOM' && (!feature.endpointId || !feature.roomCode?.trim() || !(feature.roomName || feature.label)?.trim() || !feature.roomType?.trim()));
         if (incomplete) throw Error(`Phòng "${incomplete.roomName || incomplete.label || 'chưa đặt tên'}" cần đủ mã phòng, tên, loại phòng và điểm đích trước khi áp dụng.`);
@@ -360,7 +307,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
   const discardReload = async () => { if (!dirty || await confirmAction('Bỏ các chỉnh sửa chưa lưu và tải lại?')) setReload(v => v + 1); };
   const pointerCancel = () => {
     if (drag.current?.before) { current.current = drag.current.before; setDocument(drag.current.before); }
-    drag.current = null; setPoints([]); doorEdge.current = null; lastPointer.current = null; clearDrawingHints();
+    drag.current = null; setPoints([]); lastPointer.current = null; clearDrawingHints();
   };
   const pointerLeave = () => { if (!drag.current) { lastPointer.current = null; clearDrawingHints(); } };
   const duplicateSelected = () => {
@@ -416,8 +363,8 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
       if (modifier && key === 'z' && !preview) { event.preventDefault(); event.shiftKey ? redo() : undo(); return; }
       if (modifier && key === 'y' && !preview) { event.preventDefault(); redo(); return; }
       if ((key === 'delete' || key === 'backspace') && selectedId && !preview) { event.preventDefault(); removeSelected(); return; }
-      const shortcuts = { v: 'select', h: 'pan', r: 'ROOM', g: 'CORRIDOR', p: 'polygon', w: 'WALL', d: 'DOOR', t: 'LABEL', l: 'LANDMARK' };
-      if (!modifier && !event.altKey && !preview && shortcuts[key]) { event.preventDefault(); setTool(shortcuts[key]); setPoints([]); }
+      const nextTool = toolShortcuts.get(key);
+      if (!modifier && !event.altKey && !preview && nextTool) { event.preventDefault(); setTool(nextTool); setPoints([]); }
     };
     const keyup = event => {
       if (event.code === 'Space') setSpacePanning(false);
@@ -438,6 +385,6 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     finish, zoom, view, setView, svgRef, pointerDown, pointerMove, pointerUp, featureDown,
     pointerCancel, pointerLeave, expanded, setExpanded, spacePanning, showEndpoints, setShowEndpoints, duplicateSelected,
     rotation, rotate, beginRotation, endRotation, fitBounds, contentRef, showGrid, setShowGrid, autoRotation,
-    snapEnabled, setSnapEnabled, drawingAssist, drawingPreview, doorPreview, removeSelected,
+    snapEnabled, setSnapEnabled, drawingAssist, drawingPreview, removeSelected,
   }} />;
 }

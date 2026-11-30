@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { roomIsOperational } from '../src/features/facility/roomAvailability.js';
+import { mapImage } from './fixtures/map-image.mjs';
 import { chromium, expect } from '@playwright/test';
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXECUTABLE || 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
 await context.addInitScript(() => localStorage.setItem('mediassist-rover.session', JSON.stringify({ tokens: { accessToken: 'test-token' }, account: { accountId: 'admin', role: 'ADMIN', fullName: 'Quản trị viên thử nghiệm' } })));
 const page = await context.newPage(), errors = [], writes = [], reads = [];
+const raster = await mapImage(page, 400, 200);
 page.setDefaultTimeout(12000);
 page.on('pageerror', error => errors.push(error.message));
 const map = { mapId: 'm1', floorId: 'f1', mapName: 'Bản đồ tầng 1', mapCode: 'M1', versionNo: 1, status: 'ACTIVE', widthM: 20, heightM: 10, resolutionMPerPixel: .05, originXM: 0, originYM: 0, originYawRad: 0 };
@@ -30,7 +32,7 @@ await context.route(url => url.pathname.startsWith('/api/'), async route => {
     if (resource === 'rooms' && roomReadGate) await roomReadGate;
     if (resource === 'rooms' && failRead) return reply({ message: 'Danh mục tạm thời không khả dụng' }, 503);
     if (url.pathname.endsWith('/image-metadata')) return reply({ map_id: parts[3], width_px: 400, height_px: 200, resolution_m_per_pixel: .05, origin_x_m: 0, origin_y_m: 0, origin_yaw_rad: 0, navigation_reload_safe: true });
-    if (url.pathname.endsWith('/image.png')) return route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', 'base64') });
+    if (url.pathname.endsWith('/image.png')) return route.fulfill({ contentType: 'image/png', body: raster });
     const rows = state[resource] || [], page = Number(url.searchParams.get('page') || 0), size = Number(url.searchParams.get('size') || 100);
     return reply({ content: rows.slice(page * size, (page + 1) * size), totalPages: Math.ceil(rows.length / size), last: (page + 1) * size >= rows.length });
   }

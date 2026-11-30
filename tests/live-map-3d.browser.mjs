@@ -62,7 +62,7 @@ try{
   // Lit wall edges can contain isolated grey pixels; a padding plane covers a
   // substantial connected area rather than this small antialiasing allowance.
   assert.ok(grayPixels.count<grayPixels.total*.01,`Exterior grey sheet remains: ${grayPixels.count}/${grayPixels.total} pixels`);
-  for(const name of ['Điểm','Vùng']){const button=page.getByRole('button',{name,exact:true});await button.click();await expect(button).toHaveAttribute('aria-pressed','false');await button.click();}
+  for(const name of ['Điểm đích','Vùng']){const button=page.getByRole('button',{name,exact:true});await button.click();await expect(button).toHaveAttribute('aria-pressed','false');await button.click();}
   const original=await canvas.elementHandle();
   published.document.rotationDegrees=52.4;await page.getByRole('button',{name:'Làm mới',exact:true}).click();
   await expect(view).toHaveAttribute('data-map-rotation','52.4');

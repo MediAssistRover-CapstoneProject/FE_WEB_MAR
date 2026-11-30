@@ -7,7 +7,6 @@ import { mapRotation3D, visibleFloorBounds } from '../../../features/operations/
 
 const WALL_HEIGHT = 1.2;
 const OCCUPIED_SHADE = 89;
-const ZONE_COLORS = { KEEP_OUT: '#e11d48', SPEED: '#2563eb', NO_STOP: '#d97706' };
 
 function endpointLabel(name, size) {
   const canvas = document.createElement('canvas');
@@ -235,7 +234,7 @@ export default function LiveMap3D({ asset, position, heading, live, path, destin
     const z = point => (point.y - height / 2) * scale;
     for (const zone of zones) {
       const shape = new THREE.Shape(zone.points.map(point => new THREE.Vector2(x(point), -z(point))));
-      const color = ZONE_COLORS[zone.type] || '#7c3aed';
+      const color = zone.color;
       const area = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({
         color, opacity: .34, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       }));

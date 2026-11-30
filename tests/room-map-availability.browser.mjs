@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
+import { mapImage } from './fixtures/map-image.mjs';
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXECUTABLE || 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
 const base = process.env.TEST_URL || 'http://localhost:5173';
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+const raster = await mapImage(page, 100, 100);
 await page.addInitScript(() => localStorage.setItem('mediassist-rover.session', JSON.stringify({ account: { role: 'ADMIN' }, tokens: { accessToken: 'fixture' } })));
 const errors = [], writes = [];
 page.on('pageerror', error => errors.push(error.message));
@@ -27,7 +29,7 @@ await page.route('**/api/v1/**', async route => {
   }
   if (resource === 'auth') return reply({ role: 'ADMIN' });
   if (parts[4] === 'image-metadata') return reply({ map_id: parts[3], width_px: 100, height_px: 100, resolution_m_per_pixel: .1, origin_x_m: 0, origin_y_m: 0, origin_yaw_rad: 0 });
-  if (parts[4] === 'image.png') return route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', 'base64') });
+  if (parts[4] === 'image.png') return route.fulfill({ contentType: 'image/png', body: raster });
   return reply({ content: state[resource] || [], last: true, totalPages: 1 });
 });
 const list = page.getByRole('complementary', { name: 'Danh sách phòng quản trị' });

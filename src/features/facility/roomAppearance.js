@@ -29,11 +29,6 @@ export function nextRoomColor(points, features) {
   return chooseColor(points, features.filter(feature => feature.type === 'ROOM').map(room => ({ ...room, color: colors[room.id] })));
 }
 
-export function areaColor(feature, roomColors) {
-  if (feature.type === 'ROOM') return roomColors[feature.id];
-  return !feature.color || feature.color === '#e2e8f0' ? '#64748b' : feature.color;
-}
-
 /** Freeze existing display hues before editing, moving or deleting old rooms. */
 export function preserveRoomColors(previous, next) {
   const colors = roomColorsFor(previous.features);

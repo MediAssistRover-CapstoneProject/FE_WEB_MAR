@@ -42,7 +42,6 @@ const svg = page.locator('.mp-canvas'), content = svg.locator('.mp-map-content')
 const layers = page.locator('.mp-layers button');
 const snap = page.getByRole('checkbox', { name: 'Bắt dính', exact: true });
 const wallTool = page.getByRole('button', { name: 'Vẽ tường (W)', exact: true });
-const doorTool = page.getByRole('button', { name: 'Vẽ cửa (D)', exact: true });
 const indicator = content.locator('.mp-snap-indicator');
 const near = (actual, expected, tolerance = .025) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} should be within ${tolerance} of ${expected}`);
 const samePoint = (a, b, tolerance = .025) => { near(a.x, b.x, tolerance); near(a.y, b.y, tolerance); };
@@ -73,7 +72,7 @@ async function finishWall() { await svg.focus(); await page.keyboard.press('Ente
 async function resetDraft(features) {
   entry = { ...entry, revision: entry.revision + 1, draft: { ...entry.draft, features: structuredClone(features) }, published: null, publishedRevision: null, publishedAt: null };
   await page.reload();
-  await expect(layers).toHaveCount(features.length);
+  await expect(layers).toHaveCount(features.filter(f => f.type !== 'DOOR' && f.type !== 'CORRIDOR').length);
 }
 const addedWalls = () => entry.draft.features.filter(f => f.type === 'WALL' && f.id !== wall.id);
 const onReferenceWall = p => near((p.x - 2) * 2 - (p.y - 2) * 4, 0, .02);
@@ -141,7 +140,7 @@ try {
   // Shift means horizontal/vertical in the current view, not in unrotated
   // local map coordinates.
   await wallTool.click();
-  const start = { x: 6.2, y: 1.2 }, startScreen = await screen(start);
+  const start = { x: 4.3, y: 2.6 }, startScreen = await screen(start);
   await page.keyboard.down('Alt'); await click(start); await page.keyboard.up('Alt');
   await page.keyboard.down('Shift');
   await page.mouse.move(startScreen.x + 100, startScreen.y + 18);
@@ -152,33 +151,19 @@ try {
   near(a.y, b.y, 1);
   assert.ok(Math.abs(b.x - a.x) > 75, 'Shift draws a usable horizontal segment');
 
-  // A door drawn near a diagonal wall aligns hinge/jamb to that wall. Pointer
-  // distance off the wall determines neither a skewed threshold nor its width.
-  await doorTool.click();
-  await click({ x: 2.8, y: 2.4 });
-  await move({ x: 5, y: 4 });
-  await expect(content.locator('.mp-drawing-preview')).toBeVisible();
-  await click({ x: 5, y: 4 });
-  await save();
-  let doors = entry.draft.features.filter(f => f.type === 'DOOR');
-  assert.equal(doors.length, 1);
-  const [hinge, closed, open] = doors[0].points;
-  samePoint(hinge, { x: 2.8, y: 2.4 }); samePoint(closed, { x: 5.2, y: 3.6 });
-  onReferenceWall(hinge); onReferenceWall(closed);
-  near(Math.hypot(open.x - hinge.x, open.y - hinge.y), Math.hypot(closed.x - hinge.x, closed.y - hinge.y), .001);
-  await expect(content.locator('[data-feature-id="reference-wall"] .mp-wall-segment')).toHaveCount(2);
-  assert.deepEqual(entry.draft.features.find(f => f.id === wall.id), wall, 'Door placement preserves persisted wall geometry');
-
-  await doorTool.click(); await click({ x: 5.6, y: 3.8 }); await click({ x: 8, y: 5 }); await save();
-  doors = entry.draft.features.filter(f => f.type === 'DOOR');
-  assert.equal(doors.length, 2);
-  samePoint(doors[1].points[1], { x: 6, y: 4 });
+  // A saved door has no effect on the wall stroke in the editor or after publication.
+  const savedDoor = feature('saved-door', 'DOOR', 'Cửa đã lưu', [{ x: 2.8, y: 2.4 }, { x: 5.2, y: 3.6 }, { x: 1.6, y: 4.8 }]);
+  await resetDraft([wall, ...addedWalls(), savedDoor]);
+  await expect(content.locator('[data-feature-id="reference-wall"] > polyline')).toHaveAttribute('points', '2,4 6,2');
+  await expect(content.locator('[data-feature-id="saved-door"]')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
   const published = structuredClone(entry.published);
+  assert.deepEqual(published.features.find(f => f.id === savedDoor.id), savedDoor);
+  assert.deepEqual(published.features.find(f => f.id === wall.id), wall);
   await page.reload();
-  await expect(layers).toHaveCount(published.features.length);
+  await expect(layers).toHaveCount(published.features.length - 1);
   assert.deepEqual(entry.draft, published);
   assert.deepEqual(entry.source, source);
 
@@ -198,12 +183,10 @@ try {
   await page.getByRole('button', { name: 'Vừa khung', exact: true }).click();
   assert.deepEqual(entry.published, published, 'Later view interactions preserve published snapshot');
 
-  // Temporary Space panning must retain an in-progress door's chosen wall.
-  // The second point is deliberately far from that wall so losing attachment
-  // cannot accidentally pass as ordinary proximity snapping.
+  // Space panning must retain the first point of a wall being drawn.
   await resetDraft([wall]);
   await page.getByRole('button', { name: 'Phóng to bản đồ', exact: true }).click();
-  await doorTool.click(); await click({ x: 2.8, y: 2.4 });
+  await wallTool.click(); await click({ x: 2.8, y: 2.4 });
   const panStart = await screen({ x: 5, y: 2.8 });
   const beforePan = await svg.getAttribute('viewBox');
   await page.keyboard.down('Space');
@@ -211,52 +194,29 @@ try {
   await page.mouse.move(panStart.x + 35, panStart.y - 20, { steps: 7 }); await page.mouse.up();
   await page.keyboard.up('Space');
   assert.notEqual(await svg.getAttribute('viewBox'), beforePan, 'Fixture actually pans the zoomed map');
-  await move({ x: 5, y: 4 }); await click({ x: 5, y: 4 }); await save();
-  const pannedDoor = entry.draft.features.find(f => f.type === 'DOOR');
-  assert.ok(pannedDoor, 'Door commits after temporary pan');
-  samePoint(pannedDoor.points[0], { x: 2.8, y: 2.4 });
-  samePoint(pannedDoor.points[1], { x: 5.2, y: 3.6 });
+  await move({ x: 5, y: 4 }); await click({ x: 5, y: 4 }); await finishWall(); await save();
+  assert.equal(addedWalls().length, 1);
+  samePoint(addedWalls()[0].points[0], { x: 2.8, y: 2.4 });
+  samePoint(addedWalls()[0].points[1], { x: 5, y: 4 });
 
-  // At a wall junction, a hinge alone belongs to both walls. Resizing must
-  // choose the wall containing the whole original threshold, not the last
-  // wall returned for that hinge, and retain a manually chosen leaf direction.
-  const junction = feature('junction-wall', 'WALL', 'Tường giao tại bản lề', [{ x: 2, y: 2 }, { x: 2, y: 5 }]);
-  const customHinge = { x: 2, y: 2 }, customClosed = { x: 4, y: 3 };
-  const radians = Math.PI / 6;
-  const customOpen = { x: 2 + 2 * Math.cos(radians) - Math.sin(radians), y: 2 + 2 * Math.sin(radians) + Math.cos(radians) };
-  const customDoor = feature('custom-angle-door', 'DOOR', 'Cửa góc mở riêng', [customHinge, customClosed, customOpen]);
-  await resetDraft([wall, junction, customDoor]);
-  await layers.filter({ hasText: customDoor.label }).click();
-  const jambStart = await screen(customClosed), jambTarget = await screen({ x: 5, y: 4 });
-  await page.mouse.move(jambStart.x, jambStart.y); await page.mouse.down();
-  await page.mouse.move(jambTarget.x, jambTarget.y, { steps: 8 }); await page.mouse.up();
-  await save();
-  const resized = entry.draft.features.find(f => f.id === customDoor.id).points;
-  samePoint(resized[0], customHinge); samePoint(resized[1], { x: 5.2, y: 3.6 });
-  const oldRadius = Math.hypot(customOpen.x - customHinge.x, customOpen.y - customHinge.y);
-  const newRadius = Math.hypot(resized[2].x - resized[0].x, resized[2].y - resized[0].y);
-  near((resized[2].x - resized[0].x) / newRadius, (customOpen.x - customHinge.x) / oldRadius, .001);
-  near((resized[2].y - resized[0].y) / newRadius, (customOpen.y - customHinge.y) / oldRadius, .001);
-  near(newRadius, Math.hypot(resized[1].x - resized[0].x, resized[1].y - resized[0].y), .001);
-  assert.deepEqual(entry.draft.features.find(f => f.id === wall.id), wall);
-  assert.deepEqual(entry.draft.features.find(f => f.id === junction.id), junction);
-  assert.deepEqual(entry.source, source);
+  await resetDraft([wall, savedDoor]);
+  await layers.filter({ hasText: wall.label }).click();
 
   // Undo while a pointer remains held must end that gesture. A later move from
   // the same pointer must not reapply the stale drag document over the undo.
   const name = page.getByLabel('Tên hiển thị', { exact: true });
-  await name.fill('Cửa vừa đổi tên');
-  const heldStart = await screen(resized[1]), heldMove = await screen({ x: 4.5, y: 3.4 });
+  await name.fill('Tường vừa đổi tên');
+  const heldStart = await screen(wall.points[1]), heldMove = await screen({ x: 4.5, y: 3.4 });
   await page.mouse.move(heldStart.x, heldStart.y); await page.mouse.down();
   await page.mouse.move(heldMove.x, heldMove.y, { steps: 5 });
   await page.keyboard.press('Control+z');
-  await expect(name).toHaveValue(customDoor.label);
+  await expect(name).toHaveValue(wall.label);
   const afterUndoMove = await screen({ x: 4, y: 4 });
   await page.mouse.move(afterUndoMove.x, afterUndoMove.y, { steps: 5 }); await page.mouse.up();
-  await expect(name).toHaveValue(customDoor.label);
-  const restoredHandles = await content.locator('[data-feature-id="custom-angle-door"] > circle').evaluateAll(elements => elements.map(element => ({ x: element.cx.baseVal.value, y: 6 - element.cy.baseVal.value })));
-  assert.equal(restoredHandles.length, 3);
-  restoredHandles.forEach((point, index) => samePoint(point, resized[index], .001));
+  await expect(name).toHaveValue(wall.label);
+  const restoredHandles = await content.locator('[data-feature-id="reference-wall"] > circle').evaluateAll(elements => elements.map(element => ({ x: element.cx.baseVal.value, y: 6 - element.cy.baseVal.value })));
+  assert.equal(restoredHandles.length, wall.points.length);
+  restoredHandles.forEach((point, index) => samePoint(point, wall.points[index], .001));
   await expect(page.getByRole('button', { name: 'Lưu nháp', exact: true })).toBeDisabled();
   await page.screenshot({ path: '.workstation-build/map-drawing-assist/desktop.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 950 });
@@ -265,7 +225,7 @@ try {
   await page.screenshot({ path: '.workstation-build/map-drawing-assist/mobile.png', fullPage: true });
   assert.ok(writes.every(item => item.path.startsWith(`/api/v1/maps/${mapId}/presentation`)));
   assert.deepEqual(errors, []);
-  console.log('PASS: vertex/edge snapping, Alt bypass, Shift in rotated view, continuous undoable walls, wall-attached doors/clamping, Space-pan attachment, junction jamb resizing with custom leaf direction, undo during held drag, save/reload/publish, zoom and mobile. All APIs mocked.');
+  console.log('PASS: snapping, free drawing, axis lock, continuous walls, hidden doors, undo during dragging, publishing and mobile layout.');
 } catch (error) {
   await page.screenshot({ path: '.workstation-build/map-drawing-assist/failure.png', fullPage: true });
   throw error;

@@ -83,7 +83,7 @@ try{
   assert.equal(writes.length,0,'View rotation never changes navigation/presentation data');
   await page.locator('.zm-map-panel').screenshot({path:output+'/zone.png'});
   await page.getByRole('button',{name:'Vẽ vùng',exact:true}).click();
-  const triangle=[[3,2],[4,2],[4,3]];
+  const triangle=[[3.4,2.6],[3.8,2.6],[3.8,3.2]];
   for(const [x,y]of triangle){const p=await screen(x,y);await page.mouse.click(p.x,p.y);}
   const vertices=await content.locator('g:not([data-zone-id])>polygon').last().getAttribute('points');
   assert.ok(vertices,'Draft polygon is rendered');

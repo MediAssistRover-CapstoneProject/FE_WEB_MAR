@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { imagePoint, freshMonitorPose, matchingPlan, monitorPoseView } from '../src/features/operations/monitorGeometry.js';
+import { imagePoint, imagePolygon, freshMonitorPose, matchingPlan, monitorPoseView } from '../src/features/operations/monitorGeometry.js';
 
 test('inverse map transform preserves pixel centres with translated rotated maps', () => {
   for (const yaw of [0, Math.PI / 2, -.7]) {
@@ -15,6 +15,15 @@ test('inverse map transform preserves pixel centres with translated rotated maps
     }
     assert.equal(imagePoint({xM:1000,yM:1000},metadata),null);
   }
+});
+
+test('zones crossing the entire raster are clipped while off-map endpoint dots stay hidden', () => {
+  const metadata = { width_px: 10, height_px: 8, pixel_center_to_map: [[1, 0, .5], [0, -1, 7.5]] };
+  const polygon = imagePolygon([[-3, 2], [12, 2], [12, 5], [-3, 5]], metadata);
+  assert.deepEqual(polygon, [{ x: 0, y: 6 }, { x: 10, y: 6 }, { x: 10, y: 3 }, { x: 0, y: 3 }]);
+  assert.deepEqual(imagePolygon([[12, 2], [14, 3], [13, 5]], metadata), []);
+  assert.deepEqual(imagePolygon([[1, 2], [4, 3]], metadata), []);
+  assert.equal(imagePoint({ xM: -3, yM: 2 }, metadata), null);
 });
 
 test('old, disconnected and wrong-map poses are excluded', () => {

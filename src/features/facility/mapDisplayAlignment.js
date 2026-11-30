@@ -9,7 +9,7 @@ export function nearestAlignment(angle, current = 0) {
 export function featureAlignment(features = [], current = 0) {
   let x = 0, y = 0, length = 0;
   for (const feature of features) {
-    if (!['WALL', 'ROOM', 'CORRIDOR'].includes(feature.type) || !Array.isArray(feature.points)) continue;
+    if (!['WALL', 'ROOM'].includes(feature.type) || !Array.isArray(feature.points)) continue;
     const points = feature.points;
     const count = feature.type === 'WALL' ? points.length - 1 : points.length;
     for (let i = 0; i < count; i++) {

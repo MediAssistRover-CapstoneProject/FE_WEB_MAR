@@ -1,11 +1,22 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdir} from 'node:fs/promises';
+import {mapImage} from './fixtures/map-image.mjs';
 const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_EXECUTABLE});
 const context=await browser.newContext({viewport:{width:1440,height:1000}});
 await context.addInitScript(()=>sessionStorage.setItem('mediassist-rover.session',JSON.stringify({tokens:{accessToken:'test-not-a-real-token'},account:{role:'ADMIN'}})));
 const page=await context.newPage(),errors=[],writes=[],reads=[];page.on('pageerror',e=>errors.push(e.message));
+const raster=await mapImage(page,800,400,[[700,0,100,100,'#cdcdcd'],[600,80,1,25,'#000']]);
+const mismatchedRaster=await mapImage(page,1,1);
+let wrongDimensions=false;
+async function screenPoint(canvas,x,y){
+ await canvas.scrollIntoViewIfNeeded();
+ return canvas.locator('.fgp-map-content').evaluate((group,[x,y])=>{const p=new DOMPoint(x,-y).matrixTransform(group.getScreenCTM());return {x:p.x,y:p.y};},[x,y]);
+}
+async function clickMap(canvas,x,y){
+ const p=await screenPoint(canvas,x,y);await page.mouse.click(p.x,p.y);
+}
 const map={mapId:'map-a',floorId:'f1',mapName:'Bản đồ BE thử nghiệm',mapCode:'MAP_A',versionNo:3,status:'DRAFT',widthM:40,heightM:20,resolutionMPerPixel:.05,originXM:-5,originYM:-2,originYawRad:0,frameId:'map'};
 const endpoint=(id,mapId)=>({endpointId:id,mapId,endpointCode:id,endpointName:id==='end-a'?'Điểm quầy A':'Điểm bản đồ khác',endpointType:'WAYPOINT',xM:2,yM:3,yawRad:0,active:true,accessible:true,publicVisible:false});
 const existingZone={zoneId:'zone-existing',mapId:'map-a',zoneCode:'zone_001',zoneName:'Vùng đã cấu hình',zoneType:'SPEED',polygonJson:{points:[[-3,-1],[-2,-1],[-2,0],[-3,0]]},speedLimitMps:.3,capacityLimit:20,calibratedAreaM2:6,cameraSourceRef:'cam-existing',cameraRoiJson:{roi:[0,0,1,1]},active:false,publicVisible:true,description:'Ghi chú cũ'};
@@ -16,8 +27,9 @@ await page.route(url=>url.pathname.startsWith('/api/'),async route=>{
  const reply=(data,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(data)});
  if(method==='GET'){
   reads.push(url.pathname+url.search);
-  if(url.pathname.endsWith('/image-metadata'))return reply({map_id:parts[3],width_px:800,height_px:400,resolution_m_per_pixel:.05,origin_x_m:-5,origin_y_m:-2,origin_yaw_rad:0,navigation_reload_safe:reloadSafe});
-  if(url.pathname.endsWith('/image.png'))return route.fulfill({status:200,contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=','base64')});
+  if(resource==='auth')return reply({role:'ADMIN'});
+  if(url.pathname.endsWith('/image-metadata'))return reply({map_id:parts[3],width_px:800,height_px:400,resolution_m_per_pixel:.05,origin_x_m:-5,origin_y_m:-2,origin_yaw_rad:state.maps.find(m=>m.mapId===parts[3])?.originYawRad??0,navigation_reload_safe:reloadSafe});
+  if(url.pathname.endsWith('/image.png'))return route.fulfill({status:200,contentType:'image/png',body:wrongDimensions?mismatchedRaster:raster});
   // Ensure page 2 is fetched, not a hidden first-page-only implementation.
   if(resource==='endpoints'&&url.searchParams.get('page')==='0')return reply({content:Array.from({length:100},(_,i)=>endpoint('foreign-'+i,'map-other')),last:false,totalPages:2});
   if(resource==='zones')return reply({content:state.zones.filter(zone=>zone.active||url.searchParams.get('includeDeleted')==='true'),last:true,totalPages:1});
@@ -75,6 +87,11 @@ try{
  await page.getByText('Bản đồ quét đã lưu · Bấm vùng hoặc điểm để chỉnh sửa.',{exact:false}).waitFor();
  const zoneCanvas=page.getByRole('img',{name:'Lớp vùng và điểm đích BE theo mét',exact:true});
  await page.getByRole('button',{name:'Vẽ vùng',exact:true}).click();await zoneCanvas.scrollIntoViewIfNeeded();
+ await clickMap(zoneCanvas,32,15);await clickMap(zoneCanvas,-5.5,9);
+ assert.ok(await page.getByRole('button',{name:'Bỏ đỉnh cuối'}).isDisabled(),'Gray and exterior clicks add no vertex');
+ await clickMap(zoneCanvas,24,13);await clickMap(zoneCanvas,26,13);
+ assert.match(await page.locator('.zm-tools').textContent(),/1 đỉnh/,'An edge crossing the one-cell wall is refused');
+ await page.getByRole('button',{name:'Bỏ đỉnh cuối'}).click();await zoneCanvas.scrollIntoViewIfNeeded();
  const zoneBox=await zoneCanvas.boundingBox(),beforeDraw=writes.length;
  for(const [x,y]of[[.2,.35],[.4,.35],[.4,.6],[.2,.6]])await page.mouse.click(zoneBox.x+zoneBox.width*x,zoneBox.y+zoneBox.height*y);
  assert.equal(writes.length,beforeDraw,'Drawing does not save automatically');
@@ -138,7 +155,16 @@ try{
  await page.getByLabel('Giới hạn tốc độ (m/s)',{exact:true}).fill('.9');
  assert.equal(await page.getByLabel('Giới hạn tốc độ (m/s)',{exact:true}).evaluate(input=>input.checkValidity()),false,'SPEED cannot exceed BE limit .8');
  await page.getByLabel('Giới hạn tốc độ (m/s)',{exact:true}).fill('.4');
- await page.getByText('Nhập tọa độ thủ công',{exact:true}).click();await page.getByLabel('Tọa độ vùng (mét)',{exact:true}).fill('{"points":[[0,0],[10,0],[10,8],[0,8]]}');
+ await page.getByText('Nhập tọa độ thủ công',{exact:true}).click();
+ const coordinates=page.getByLabel('Tọa độ vùng (mét)',{exact:true});
+ await coordinates.fill('{"points":[[24,12],[26,12],[26,15],[24,15]]}');
+ assert.ok(await page.getByRole('button',{name:'Lưu vùng',exact:true}).isDisabled(),'A manual polygon enclosing a wall cannot be saved');
+ assert.equal(await page.locator('.zm-map-panel polyline').count(),1,'Only the open boundary is shown while the zone cannot close');
+ await coordinates.fill('{"points":[[0,0],[10,0],[10,8],[0,8]]}');
+ wrongDimensions=true;await page.getByRole('button',{name:'Tải lại ảnh map'}).click();
+ await page.getByRole('alert').filter({hasText:'Hãy tải lại ảnh bản đồ.'}).waitFor();
+ assert.ok(await page.getByRole('button',{name:'Lưu vùng',exact:true}).isDisabled(),'An unreadable floor invalidates the old mask');
+ wrongDimensions=false;await page.getByRole('button',{name:'Tải lại ảnh map'}).click();
  await page.getByText('Nhập tọa độ thủ công',{exact:true}).click();
  await page.getByRole('button',{name:'Lưu vùng',exact:true}).click();await page.getByRole('heading',{name:'Chỉnh sửa vùng',exact:true}).waitFor();
  assert.equal(writes.at(-1).body.zoneType,'SPEED');assert.equal(writes.at(-1).body.speedLimitMps,.4);assert.equal(writes.at(-1).body.zoneCode,'ZONE_003');
@@ -154,15 +180,23 @@ try{
  await page.getByRole('button',{name:'+ Điểm mới',exact:true}).click();
  const canvas=page.getByRole('img',{name:'Lớp vùng và điểm đích BE theo mét',exact:true});
  await canvas.scrollIntoViewIfNeeded();
+ await clickMap(canvas,32,15);await clickMap(canvas,-5.5,9);
+ assert.equal(await page.getByLabel('X (m)',{exact:true}).inputValue(),'','An invalid click leaves the point unset');
  const bounds=await canvas.boundingBox();await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);await page.mouse.down();await page.mouse.move(bounds.x+bounds.width/2+60,bounds.y+bounds.height/2-60,{steps:5});await page.mouse.up();
  let selectedX=Number(await page.getByLabel('X (m)',{exact:true}).inputValue()),selectedY=Number(await page.getByLabel('Y (m)',{exact:true}).inputValue());
  assert.ok(Math.abs(selectedX-15)<.05);assert.ok(Math.abs(selectedY-8)<.05);
  assert.ok(Math.abs(Number(await page.getByLabel('Hướng đến (độ)',{exact:true}).inputValue())-45)<2);
  const previousX=selectedX,previousY=selectedY,previousAngle=await page.getByLabel('Hướng đến (độ)',{exact:true}).inputValue(),previousView=await canvas.getAttribute('viewBox'),writeCount=writes.length;
  const marker=await page.locator('[data-draft-endpoint]').evaluate(node=>{const p=new DOMPoint(0,0).matrixTransform(node.getScreenCTM());return {x:p.x,y:p.y};});
+ const gray=await screenPoint(canvas,32,15);
+ await page.mouse.move(marker.x,marker.y);await page.mouse.down();await page.mouse.move(gray.x,gray.y);await page.mouse.up();
+ assert.equal(Number(await page.getByLabel('X (m)',{exact:true}).inputValue()),previousX,'Dragging onto gray retains the last free position');
  await page.mouse.move(marker.x,marker.y);await page.mouse.down();await page.mouse.move(marker.x+65,marker.y+35,{steps:6});await page.mouse.up();
  selectedX=Number(await page.getByLabel('X (m)',{exact:true}).inputValue());selectedY=Number(await page.getByLabel('Y (m)',{exact:true}).inputValue());
  assert.ok(selectedX>previousX);assert.ok(selectedY<previousY);assert.equal(await page.getByLabel('Hướng đến (độ)',{exact:true}).inputValue(),previousAngle);assert.equal(await canvas.getAttribute('viewBox'),previousView);assert.equal(writes.length,writeCount);
+ await page.getByLabel('X (m)',{exact:true}).fill('32');await page.getByLabel('Y (m)',{exact:true}).fill('15');
+ assert.ok(await page.getByRole('button',{name:'Lưu điểm đích',exact:true}).isDisabled(),'Manual coordinates cannot bypass the white floor');
+ await page.getByLabel('X (m)',{exact:true}).fill(String(selectedX));await page.getByLabel('Y (m)',{exact:true}).fill(String(selectedY));
  await page.getByLabel('Mã điểm',{exact:true}).fill('END_NEW');await page.getByLabel('Tên điểm',{exact:true}).fill('Điểm mới');await page.getByLabel('Hướng đến (độ)',{exact:true}).fill('90');
  await page.getByRole('button',{name:/Lưu điểm đích|Lưu thay đổi/ }).click();await page.getByText('Chỉnh điểm đích',{exact:true}).waitFor();assert.equal(writes.at(-1).body.yawRad,Math.PI/2);
  assert.equal(writes.at(-2).path,'/api/v1/maps/map-a/validate-navigation-point');
@@ -170,8 +204,9 @@ try{
  assert.equal(writes.at(-1).body.mapId,'map-a');assert.equal(writes.at(-1).body.xM,selectedX);assert.equal(writes.at(-1).body.yM,selectedY);
  assert.equal(writes.at(-1).method,'POST');assert.equal(writes.at(-1).body.endpointType,'WAYPOINT');assert.equal(writes.at(-1).body.active,true);assert.equal(writes.at(-1).body.accessible,true);
  const countBefore=writes.length;
- await page.getByLabel('X (m)',{exact:true}).fill('1000');await page.getByRole('button',{name:/Lưu điểm đích|Lưu thay đổi/ }).click();
- await page.getByRole('status').filter({hasText:'Điểm đích phải nằm trong ảnh bản đồ'}).waitFor();assert.equal(writes.length,countBefore);
+ await page.getByLabel('X (m)',{exact:true}).fill('1000');
+ assert.ok(await page.getByRole('button',{name:/Lưu điểm đích|Lưu thay đổi/}).isDisabled());
+ await page.getByRole('alert').filter({hasText:'Chỉ được đặt điểm đích trên phần sàn trắng'}).first().waitFor();assert.equal(writes.length,countBefore);
  const movedX=selectedX+.5,movedY=selectedY+.75;
  await page.getByLabel('X (m)',{exact:true}).fill(String(movedX));await page.getByLabel('Y (m)',{exact:true}).fill(String(movedY));await page.getByLabel('Tên điểm',{exact:true}).fill('Điểm đã sửa');
  await page.getByRole('button',{name:/Lưu điểm đích|Lưu thay đổi/ }).click();await page.getByRole('status').filter({hasText:'Đã lưu thay đổi.'}).waitFor();
@@ -180,7 +215,7 @@ try{
  assert.deepEqual(writes.at(-2).body,{xM:movedX,yM:movedY},'Occupancy validation uses the new position');
  // Edit a different saved point immediately after saving the first one.
  await canvas.scrollIntoViewIfNeeded();
- const secondMarker=await canvas.evaluate(svg=>{const p=new DOMPoint(2,-3).matrixTransform(svg.getScreenCTM());return {x:p.x,y:p.y};});
+ const secondMarker=await screenPoint(canvas,2,3);
  const beforeSecondDrag=writes.length;
  await page.mouse.move(secondMarker.x,secondMarker.y);await page.mouse.down();
  await page.mouse.move(secondMarker.x+65,secondMarker.y+35,{steps:6});await page.mouse.up();
@@ -202,7 +237,7 @@ try{
  await page.getByRole('button',{name:'Đặt lại vị trí / hướng',exact:true}).click();
  await canvas.scrollIntoViewIfNeeded();
  const secondPlacement=await canvas.evaluate(svg=>{
-  const matrix=svg.getScreenCTM();
+  const matrix=svg.querySelector('.fgp-map-content').getScreenCTM();
   const start=new DOMPoint(-1.025,-1.225).matrixTransform(matrix),end=new DOMPoint(-.025,-2.225).matrixTransform(matrix);
   return {start:{x:start.x,y:start.y},end:{x:end.x,y:end.y}};
  });
@@ -303,6 +338,23 @@ try{
  await page.getByRole('button',{name:'Tạo bản đồ tương thích dẫn đường',exact:true}).click();
  await page.getByRole('status').filter({hasText:'Chưa xác nhận được kết quả tạo bản sao'}).waitFor();
  assert.equal(writes.length,beforeUncertain+1);assert.equal(await page.getByRole('button',{name:'Tạo bản đồ tương thích dẫn đường',exact:true}).isDisabled(),true);
+ // Exercise placement on the production route with a rotated source at non-default zoom.
+ const yaw=Math.PI/6,rotated=state.maps.find(m=>m.mapId==='map-a');
+ rotated.originYawRad=yaw;
+ const world=(a,b)=>[rotated.originXM+Math.cos(yaw)*a-Math.sin(yaw)*b,rotated.originYM+Math.sin(yaw)*a+Math.cos(yaw)*b];
+ await page.goto(new URL('/admin/map?mapId=map-a&stage=endpoint',page.url()).href);
+ await page.getByText('Bản đồ quét đã lưu · Bấm vùng hoặc điểm để chỉnh sửa.',{exact:false}).waitFor();
+ await page.getByRole('button',{name:'Phóng to map',exact:true}).click();
+ await page.getByRole('button',{name:'+ Điểm mới',exact:true}).click();
+ const beforeRotated=writes.length;
+ await clickMap(canvas,...world(35.25,15.5));
+ await page.getByRole('alert').filter({hasText:'Chỉ được đặt điểm đích'}).waitFor();
+ assert.equal(await page.getByLabel('X (m)',{exact:true}).inputValue(),'');
+ const [floorX,floorY]=world(20,10);
+ await clickMap(canvas,floorX,floorY);
+ assert.ok(Math.abs(Number(await page.getByLabel('X (m)',{exact:true}).inputValue())-floorX)<.1);
+ assert.ok(Math.abs(Number(await page.getByLabel('Y (m)',{exact:true}).inputValue())-floorY)<.1);
+ assert.equal(writes.length,beforeRotated);
  assert.deepEqual(errors,[]);assert.ok(writes.every(w=>/\/api\/v1\/(maps|zones|endpoints)/.test(w.path)));
  console.log('PASS: paginated API catalog, map scoping, zone + endpoint payloads and responsive sizes. All writes mocked.');
 }catch(e){console.error(errors);await page.screenshot({path:'.workstation-build/facility/failure.png',fullPage:true});throw e;}finally{await browser.close();}

@@ -159,7 +159,7 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
     </div>
     <div className="pt-map-canvas" data-map-view={published ? 'published' : 'original'}>
       {geometry && published && <MapPresentationCanvas source={published.source} document={published.document} preview
-        imageUrl={current.url} opacity={published.document.features.length ? 0 : 1} svgRef={svgRef}
+        imageUrl={current.url} svgRef={svgRef}
         className={`pt-map-svg ${zoom > 1 ? 'pt-map-can-pan' : ''}`} role="group" tabIndex={0}
         aria-label={`Bản đồ ${map.mapName || ''}, thứ tự ${points.length} điểm tuần tra`}
         viewBox={`${publishedView.x + pan.x} ${publishedView.y + pan.y} ${viewWidth} ${viewHeight}`}

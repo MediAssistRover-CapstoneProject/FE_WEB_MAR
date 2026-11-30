@@ -24,17 +24,21 @@ test('vertices take priority over adjacent edges, with a strict distance thresho
   assert.deepEqual(features, before);
 });
 
-test('rooms and corridors include their closing edge; door swings and labels are not snap geometry', () => {
+test('rooms snap along their closing edge while hidden corridors, doors and labels are ignored', () => {
   const room = feature('ROOM', 'room', p(1, 1), p(4, 1), p(4, 4), p(1, 4));
   const corridor = { ...room, type: 'CORRIDOR' };
-  for (const area of [room, corridor]) {
-    const value = snap(p(1.1, 2.5), [area]);
-    assert.equal(value.kind, 'edge'); nearPoint(value.point, p(1, 2.5)); assert.equal(value.edge.index, 3);
+  const edge = snap(p(1.1, 2.5), [room]);
+  assert.equal(edge.kind, 'edge'); nearPoint(edge.point, p(1, 2.5)); assert.equal(edge.edge.index, 3);
+  for (const pointer of [p(1.1, 2.5), p(1.05, 1.05), p(4.05, 5)]) {
+    const result = snap(pointer, [corridor]);
+    assert.equal(result.kind, null);
+    nearPoint(result.point, pointer);
   }
   const door = feature('DOOR', 'door', p(3, 3), p(4, 3), p(3, 4));
-  assert.equal(snap(p(3.05, 4.05), [door]).kind, 'alignment', 'Only the jamb x-coordinate can align, not the open leaf vertex');
-  nearPoint(snap(p(3.05, 4.05), [door]).point, p(3, 4.05));
-  assert.equal(snap(p(3.05, 3.05), [door]).kind, 'vertex');
+  for (const pointer of [p(3.05, 4.05), p(3.05, 3.05), p(3.5, 3.05)]) {
+    assert.equal(snap(pointer, [door]).kind, null);
+    nearPoint(snap(pointer, [door]).point, pointer);
+  }
   assert.equal(snap(p(5.03, 5.03), [feature('LABEL', 'label', p(5, 5))]).kind, null);
 });
 

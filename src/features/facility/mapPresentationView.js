@@ -49,12 +49,15 @@ export function rotationBounds(source, degrees = 0) {
   return { x: minX === 0 ? 0 : minX, y: minY === 0 ? 0 : minY, width: maxX - minX, height: maxY - minY };
 }
 
+export const isVisibleMapFeature = feature => feature.type !== 'DOOR' && feature.type !== 'CORRIDOR';
+
 export function contentBounds(source, features = [], endpoints = [], degrees = 0) {
   const rotBounds = rotationBounds(source, degrees);
-  if (!features || !features.length) return rotBounds;
+  const visible = features?.filter(isVisibleMapFeature);
+  if (!visible?.length) return rotBounds;
 
   const allPoints = [];
-  features.forEach(f => {
+  visible.forEach(f => {
     if (Array.isArray(f.points)) {
       f.points.forEach(p => {
         if (Number.isFinite(p?.x) && Number.isFinite(p?.y)) {

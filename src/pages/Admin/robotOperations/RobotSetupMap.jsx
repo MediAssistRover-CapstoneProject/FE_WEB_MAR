@@ -65,7 +65,7 @@ export default memo(function RobotSetupMap({ asset, presentation, presentationNo
   return <div className="rsu-map-view" data-map-view={presentation ? 'published' : 'original'}>
     <div className="rsu-map-tools"><span>{choosing ? 'Bấm vị trí, kéo theo hướng robot rồi thả' : presentation ? 'Bản đồ đã chỉnh sửa' : 'Bản đồ quét đã lưu'}</span><div><button type="button" aria-label="Thu nhỏ bản đồ thiết lập" onClick={() => setZoom(v => Math.max(1, v / 1.3))}>−</button><button type="button" onClick={() => setZoom(1)}>Vừa khung</button><button type="button" aria-label="Phóng to bản đồ thiết lập" onClick={() => setZoom(v => Math.min(5, v * 1.3))}>+</button></div></div>
     {presentation ? <MapPresentationCanvas source={presentation.source} document={presentation.document} preview svgRef={svgRef}
-      imageUrl={asset.url} opacity={presentation.document.features.length ? 0 : 1}
+      imageUrl={asset.url}
       viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`} role="img" aria-label="Bản đồ thiết lập vận hành" {...pointerEvents}>
       {overlay}
     </MapPresentationCanvas> : <svg ref={svgRef} role="img" aria-label="Bản đồ thiết lập vận hành" viewBox={`${(left + right) / 2 - width / 2} ${-(bottom + top) / 2 - height / 2} ${width} ${height}`} {...pointerEvents}>

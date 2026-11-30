@@ -15,7 +15,7 @@ function project(point, a, b) {
 }
 
 function segments(feature) {
-  if (!['WALL', 'ROOM', 'CORRIDOR'].includes(feature.type) || !Array.isArray(feature.points)) return [];
+  if (!['WALL', 'ROOM'].includes(feature.type) || !Array.isArray(feature.points)) return [];
   const count = feature.points.length, closed = feature.type !== 'WALL';
   return Array.from({ length: Math.max(0, count - (closed ? 0 : 1)) }, (_, index) => ({
     a: feature.points[index], b: feature.points[(index + 1) % count], featureId: feature.id, index,
@@ -84,11 +84,8 @@ export function snapDrawingPoint(point, { features = [], source, rotation = 0, t
   const locked = orthogonal && origin, horizontal = locked && Math.abs(raw.x - origin.x) >= Math.abs(raw.y - origin.y);
   const base = locked ? constrain(point, anchor, source, rotation, horizontal) : copy(point);
   const view = toView(base, source, rotation);
-  const usable = features.filter(feature => excludeId === null || feature.id !== excludeId);
-  const vertices = usable.flatMap(feature => {
-    const points = feature.type === 'DOOR' ? feature.points?.slice(0, 2) : ['ROOM', 'CORRIDOR', 'WALL'].includes(feature.type) ? feature.points : [];
-    return (points || []).filter(p => inside(p, source)).map(p => ({ local: p, view: toView(p, source, rotation) }));
-  });
+  const usable = features.filter(feature => (excludeId === null || feature.id !== excludeId) && ['ROOM', 'WALL'].includes(feature.type));
+  const vertices = usable.flatMap(feature => (feature.points || []).filter(p => inside(p, source)).map(p => ({ local: p, view: toView(p, source, rotation) })));
   const edges = usable.flatMap(segments).filter(edge => inside(edge.a, source) && inside(edge.b, source));
   const allowed = target => !locked || Math.abs(horizontal ? target.y - origin.y : target.x - origin.x) <= epsilon;
   const result = (target, kind, guides = [], edge = null) => ({ point: copy(target), kind, guides, edge });

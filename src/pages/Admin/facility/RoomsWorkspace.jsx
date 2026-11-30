@@ -6,6 +6,7 @@ import { getSession } from '../../../features/auth/session.js';
 import { ROOM_TYPES, isSosRoom, roomTypePatch } from '../../../features/facility/roomDefaults.js';
 import { ENDPOINT_CATEGORIES } from '../../../features/facility/facilityContract.js';
 import { saveValidatedEndpoint } from '../../../features/facility/navigationPoint.js';
+import { endpointFloorIssue } from '../../../features/facility/mapFloor.js';
 import { endpointRoomPayload, newRoomForm, roomForm, roomPayload, roomTypeLabel } from '../../../features/facility/roomEditing.js';
 import { roomIsOperational } from '../../../features/facility/roomAvailability.js';
 import FacilityGeometryPreview from '../FacilityGeometryPreview.jsx';
@@ -36,6 +37,8 @@ export default function RoomsWorkspace({ onCountChange, onDirtyChange, onBusyCha
   const [form, setForm] = useState(null), [editing, setEditing] = useState(false);
   const [creating, setCreating] = useState(false), [catalogStale, setCatalogStale] = useState(false);
   const [pointId, setPointId] = useState(''), [pointForm, setPointForm] = useState(null), [drawing, setDrawing] = useState(false);
+  const [floor, setFloor] = useState(null);
+  const floorIssue = endpointFloorIssue(floor, mapId, pointForm);
   const [linkMode, setLinkMode] = useState(''), [targetId, setTargetId] = useState('');
   const writeLock = useRef(false), mounted = useRef(true);
   const { rooms, maps, floors, endpoints, groups, zones } = catalog;
@@ -195,6 +198,7 @@ export default function RoomsWorkspace({ onCountChange, onDirtyChange, onBusyCha
   };
   const savePoint = event => {
     event.preventDefault();
+    if (floorIssue) return;
     write(async () => {
       const result = await saveValidatedEndpoint(api, pointForm, map, zones, rooms);
       if (result?.endpointId !== point.endpointId || result.mapId !== mapId || result.roomId !== selectedId) throw Error('Máy chủ chưa xác nhận đúng điểm của phòng. Hãy tải lại để kiểm tra.');
@@ -334,14 +338,15 @@ export default function RoomsWorkspace({ onCountChange, onDirtyChange, onBusyCha
           {linkMode && <form className="rw-link-form" aria-label="Chọn điểm cho phòng" onSubmit={saveLink}><fieldset disabled={pointLocked} className="rw-fieldset"><legend>{linkMode === 'replace' ? 'Đổi điểm hiện tại' : 'Gắn thêm điểm đến'}</legend><Field label="Chọn endpoint mới"><select required value={targetId} onChange={event => setTargetId(event.target.value)}><option value="">Chọn điểm trên bản đồ này</option>{endpoints.filter(point => point.mapId === mapId && point.roomId !== selectedId).map(point => <option key={point.endpointId} value={point.endpointId} disabled={!!point.roomId || !point.active || !point.accessible}>{point.endpointName} · {point.endpointCode}{point.roomId ? ` · Đang thuộc ${rooms.find(room => room.roomId === point.roomId)?.roomName || 'phòng khác'}` : !point.active ? ' · Ngừng sử dụng' : !point.accessible ? ' · Không thể tiếp cận' : ''}</option>)}</select></Field><p className="lo-muted">{linkMode === 'replace' ? 'Điểm mới sẽ được gắn vào phòng, sau đó bỏ liên kết điểm đang chọn. Các điểm khác của phòng được giữ nguyên.' : 'Điểm hiện có của phòng được giữ nguyên.'} Chỉ chọn được điểm chưa thuộc phòng khác.</p><div className="rw-actions"><button type="submit" className="lo-button lo-primary" disabled={!targetId}>{busy ? 'Đang cập nhật…' : 'Lưu liên kết điểm'}</button><button type="button" className="lo-button" onClick={resetPoint}>Hủy chọn điểm</button></div></fieldset></form>}
 
           {pointForm && <div className="rw-point-form">
-            <EndpointLifecycle point={point} locked={pointLocked} busy={busy} hasUnsavedChanges={pointDirty} onToggleActive={togglePointActive} />
+            <EndpointLifecycle point={point} locked={pointLocked || (!point.active && !!floorIssue)} busy={busy} hasUnsavedChanges={pointDirty} onToggleActive={togglePointActive} />
             <form aria-label="Chỉnh sửa điểm đến" onSubmit={savePoint}><fieldset className="rw-fieldset" disabled={pointLocked}><legend>Chỉnh điểm đích</legend>
               <EndpointFields endpoint={pointForm} setEndpoint={setPointForm} mapId={mapId} zones={zones} rooms={rooms.filter(room => room.floorId === map?.floorId)} fixedRoom={room} />
               <button type="button" className="lo-button" onClick={() => setDrawing(value => !value)}>{drawing ? 'Hủy đặt điểm' : 'Đặt lại vị trí / hướng'}</button>
-              <div className="rw-save"><span>{pointDirty ? 'Điểm có thay đổi chưa lưu' : 'Điểm chưa thay đổi'}</span><button type="button" className="lo-button" onClick={async () => { if (!pointDirty || await confirmAction('Bỏ thay đổi của điểm?')) resetPoint(); }}>Bỏ thay đổi</button><button type="submit" className="lo-button lo-primary" disabled={!pointDirty}>{busy ? 'Đang lưu…' : 'Lưu thay đổi'}</button></div>
+              {floorIssue && <p className="ls-error" role="alert">{floorIssue}</p>}
+              <div className="rw-save"><span>{pointDirty ? 'Điểm có thay đổi chưa lưu' : 'Điểm chưa thay đổi'}</span><button type="button" className="lo-button" onClick={async () => { if (!pointDirty || await confirmAction('Bỏ thay đổi của điểm?')) resetPoint(); }}>Bỏ thay đổi</button><button type="submit" className="lo-button lo-primary" disabled={!pointDirty || !!floorIssue}>{busy ? 'Đang lưu…' : 'Lưu thay đổi'}</button></div>
             </fieldset></form>
           </div>}
-          {map && <details className="rw-map-preview" open={drawing || undefined}><summary>Xem vị trí trên bản đồ</summary><FacilityGeometryPreview map={map} zones={zones} endpoints={linked} endpointEdit={pointForm || point} showInactiveEndpoints drawing={drawing && !pointLocked} allowDraftMove={!!pointForm && !pointLocked} onPoint={value => { if (pointForm) setPointForm(current => ({ ...current, ...value })); }} onPlacementEnd={() => setDrawing(false)} /><Link className="lo-text-button" to={`/admin/map?mapId=${encodeURIComponent(mapId)}`}>Mở Map Studio →</Link></details>}
+          {map && <details className="rw-map-preview" open={drawing || undefined}><summary>Xem vị trí trên bản đồ</summary><FacilityGeometryPreview map={map} zones={zones} endpoints={linked} endpointEdit={pointForm || point} onFloorChange={setFloor} showInactiveEndpoints drawing={drawing && !pointLocked} allowDraftMove={!!pointForm && !pointLocked} onPoint={value => { if (pointForm) setPointForm(current => ({ ...current, ...value })); }} onPlacementEnd={() => setDrawing(false)} /><Link className="lo-text-button" to={`/admin/map?mapId=${encodeURIComponent(mapId)}`}>Mở Map Studio →</Link></details>}
         </section>}
       </article> : <article className="lo-detail"><div className="lo-empty"><h3>Chưa có phòng</h3><p>{canEdit ? 'Bấm Thêm phòng để tạo phòng mới hoặc tạo phòng trong Map Studio.' : 'Chưa có phòng trong danh mục.'}</p><Link className="lo-button lo-primary" to="/admin/map">Mở Map Studio</Link></div></article>}
     </div>}

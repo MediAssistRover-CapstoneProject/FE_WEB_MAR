@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
+import { mapImage } from './fixtures/map-image.mjs';
 
 const base = process.env.TEST_URL || 'http://localhost:5173';
 const localChrome = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -12,6 +13,7 @@ await context.addInitScript(() => sessionStorage.setItem('mediassist-rover.sessi
   tokens: { accessToken: 'fixture' }, account: { role: 'ADMIN' },
 })));
 const page = await context.newPage();
+const raster = await mapImage(page, 100, 100);
 const reads = [], writes = [], errors = [];
 page.on('pageerror', error => errors.push(error.message));
 const maps = ['a', 'b'].map(mapId => ({
@@ -52,8 +54,7 @@ await context.route('**/api/v1/**', async route => {
       map_id: id, width_px: 100, height_px: 100, resolution_m_per_pixel: 0.1, origin_x_m: 0,
       origin_y_m: 0, origin_yaw_rad: 0, navigation_reload_safe: true,
     });
-    if (action === 'image.png') return route.fulfill({ contentType: 'image/png',
-      body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', 'base64') });
+    if (action === 'image.png') return route.fulfill({ contentType: 'image/png', body: raster });
     const withInactive = url.searchParams.get('includeDeleted') === 'true';
     const visibleGroups = groups.filter(row => row.active || withInactive);
     if (resource === 'endpoint-groups' && id) {

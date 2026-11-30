@@ -2,17 +2,45 @@ import { mapGeometry } from '../facility/mapCoordinates.js';
 import { setupContext, setupLivePose } from '../robotOperations/robotSetup.js';
 
 // Image coordinates refer to cell centres. SVG coordinates refer to cell edges.
-export function imagePoint(point, metadata) {
+function projectToImage(point, metadata) {
   if (!point || !metadata || ![point.xM, point.yM].every(Number.isFinite)) return null;
   const matrix = metadata.pixel_center_to_map;
-  if (!Array.isArray(matrix) || matrix.length < 2) return null;
+  if (!Array.isArray(matrix?.[0]) || !Array.isArray(matrix[1])) return null;
   const [[a, b, tx], [c, d, ty]] = matrix;
   const det = a * d - b * c;
   if (![a, b, c, d, tx, ty, det].every(Number.isFinite) || Math.abs(det) < 1e-12) return null;
   const dx = point.xM - tx, dy = point.yM - ty;
   const x = (d * dx - b * dy) / det + .5;
   const y = (-c * dx + a * dy) / det + .5;
-  return x >= 0 && y >= 0 && x <= metadata.width_px && y <= metadata.height_px ? { x, y } : null;
+  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+}
+
+export function imagePoint(point, metadata) {
+  const pixel = projectToImage(point, metadata);
+  return pixel && pixel.x >= 0 && pixel.y >= 0 && pixel.x <= metadata.width_px && pixel.y <= metadata.height_px ? pixel : null;
+}
+
+// A zone can cross the raster boundary even when none of its vertices is inside.
+function clipEdge(points, distance) {
+  const clipped = [];
+  let previous = points.at(-1);
+  for (const point of points) {
+    const from = distance(previous), to = distance(point);
+    if (from * to < 0) {
+      const t = from / (from - to);
+      clipped.push({ x: previous.x + t * (point.x - previous.x), y: previous.y + t * (point.y - previous.y) });
+    }
+    if (to >= 0) clipped.push(point);
+    previous = point;
+  }
+  return clipped;
+}
+
+export function imagePolygon(vertices, metadata) {
+  const pixels = vertices.map(([xM, yM]) => projectToImage({ xM, yM }, metadata));
+  if (pixels.length < 3 || pixels.some(point => !point)) return [];
+  const edges = [p => p.x, p => metadata.width_px - p.x, p => p.y, p => metadata.height_px - p.y];
+  return edges.reduce(clipEdge, pixels);
 }
 
 export function freshMonitorPose(snapshot, now = Date.now()) {

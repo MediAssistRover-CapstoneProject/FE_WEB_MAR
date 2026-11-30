@@ -10,6 +10,7 @@ test('each map gets its own wall angle, preserving the nearest manual quarter tu
     near(featureAlignment(features), -angle);
     near(featureAlignment(features, 90), 90 - angle);
     assert.equal(featureAlignment([{ type: 'LABEL', points: features[0].points }]), null);
+    assert.equal(featureAlignment([{ type: 'CORRIDOR', points: features[0].points }]), null);
   }
   assert.equal(nearestAlignment(null), null);
   near(nearestAlignment(-37.6, -127), -127.6);

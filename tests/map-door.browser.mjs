@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
 
 const base = process.env.MAP_TEST_URL || 'http://127.0.0.1:5175';
 const mapId = '11111111-1111-4111-8111-111111111111';
 const source = { mapId, assetHash: 'd'.repeat(64), widthM: 10, heightM: 6, resolutionMPerPixel: .05, originXM: -2, originYM: 3, originYawRad: .4, frameId: 'map', widthPx: 200, heightPx: 120 };
-let entry = { source: structuredClone(source), revision: 0, draft: { schemaVersion: 1, backgroundColor: '#ffffff', rotationDegrees: 0, features: [] }, published: null, publishedRevision: null, publishedAt: null, sourceChanged: false };
+const savedDoor = { id: 'saved-door', type: 'DOOR', label: 'Cửa đã vẽ', color: '#334155', lineWidthM: .02, fontSizeM: .15, endpointId: null,
+  points: [{ x: 3, y: 2 }, { x: 4.2, y: 2 }, { x: 3, y: 3.2 }] };
+const oldDoor = { ...savedDoor, id: 'two-point-door', label: 'Cửa hai điểm', points: [{ x: 9, y: 5 }, { x: 9.5, y: 5 }] };
+const corridor = { ...savedDoor, id: 'saved-corridor', type: 'CORRIDOR', label: 'Hành lang đã vẽ',
+  points: [{ x: 1, y: 1 }, { x: 7, y: 1 }, { x: 7, y: 2 }, { x: 1, y: 2 }] };
+const wall = { ...savedDoor, id: 'wall', type: 'WALL', label: 'Tường hành lang', points: [{ x: 1, y: 2 }, { x: 7, y: 2 }] };
+const landmark = { ...savedDoor, id: 'lobby', type: 'LANDMARK', label: 'Cửa tiếp đón', points: [{ x: 4, y: 4 }] };
+let entry = { source: structuredClone(source), revision: 1, draft: { schemaVersion: 1, backgroundColor: '#ffffff', rotationDegrees: 0, features: [wall, savedDoor, corridor, landmark, oldDoor] }, published: null, publishedRevision: null, publishedAt: null, sourceChanged: false };
 const writes = [], errors = [];
-await mkdir('.workstation-build/map-door', { recursive: true });
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXECUTABLE || 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
 const page = await browser.newPage({ viewport: { width: 1600, height: 1050 } });
 page.on('pageerror', error => errors.push(error.message));
@@ -32,126 +37,74 @@ await page.route('**/*', async route => {
   return respond(entry);
 });
 const svg = page.locator('.mp-canvas'), content = svg.locator('.mp-map-content');
-const symbol = content.locator('.mp-door-symbol'), leaf = symbol.locator('.mp-door-leaf'), arc = symbol.locator('.mp-door-swing');
-const near = (actual, expected, tolerance = .025) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} should be within ${tolerance} of ${expected}`);
-const samePoint = (a, b, tolerance = .025) => { near(a.x, b.x, tolerance); near(a.y, b.y, tolerance); };
-async function point(x, y) {
-  return content.evaluate((element, p) => { const value = new DOMPoint(p.x, 6 - p.y).matrixTransform(element.getScreenCTM()); return { x: value.x, y: value.y }; }, { x, y });
-}
-async function clickPoint(x, y) { const p = await point(x, y); await page.mouse.click(p.x, p.y); }
-async function dragPoint(a, b) {
-  const start = await point(a.x, a.y), end = await point(b.x, b.y);
-  await page.mouse.move(start.x, start.y); await page.mouse.down(); await page.mouse.move(end.x, end.y, { steps: 7 }); await page.mouse.up();
-}
-async function endpoints(locator) {
-  return locator.evaluate(element => {
-    const read = p => ({ x: p.x, y: 6 - p.y });
-    if (element.tagName.toLowerCase() === 'line') return [read({ x: element.x1.baseVal.value, y: element.y1.baseVal.value }), read({ x: element.x2.baseVal.value, y: element.y2.baseVal.value })];
-    return [read(element.getPointAtLength(0)), read(element.getPointAtLength(element.getTotalLength()))];
-  });
-}
-async function handles() {
-  return symbol.locator('..').locator(':scope > circle').evaluateAll(elements => elements.map(element => ({ x: element.cx.baseVal.value, y: 6 - element.cy.baseVal.value })));
-}
-async function save() {
-  await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu bản nháp' })).toBeVisible();
+const layers = page.locator('.mp-layers button');
+const layerCount = page.locator('.mp-layers-heading span');
+async function expectLegacyShapesHidden() {
+  await expect(content.locator('[data-feature-id="saved-door"], [data-feature-id="two-point-door"], [data-feature-id="saved-corridor"], .mp-door-symbol')).toHaveCount(0);
+  await expect(layers.filter({ hasText: savedDoor.label })).toHaveCount(0);
+  await expect(layers.filter({ hasText: oldDoor.label })).toHaveCount(0);
+  await expect(layers.filter({ hasText: corridor.label })).toHaveCount(0);
+  await expect(content.getByText(corridor.label, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Đổi phía mở|Đổi bên bản lề/ })).toHaveCount(0);
 }
 try {
   await page.goto(`${base}/admin/map?mapId=${mapId}&stage=presentation`);
-  await expect(content.locator('image')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Vẽ cửa (D)', exact: true }).click();
-  await clickPoint(3, 2); await clickPoint(4.2, 2);
-  await expect(symbol).toHaveCount(1);
-  await expect(arc).toHaveAttribute('d', /A/i);
-  await expect(symbol.locator('.mp-door-threshold')).toHaveCount(1);
-  const initialLeaf = await endpoints(leaf);
-  samePoint(initialLeaf[0], { x: 3, y: 2 });
-  samePoint(initialLeaf[1], { x: 3, y: 3.2 });
-  await expect(symbol.locator('..').locator(':scope > circle')).toHaveCount(3);
-  await expect(page.getByLabel('Tên hiển thị', { exact: true })).toHaveValue('');
-  await page.getByLabel('Tên hiển thị', { exact: true }).fill('Cửa phòng khám');
-  assert.equal(writes.length, 0, 'Drawing a door does not save until requested');
-  await page.screenshot({ path: '.workstation-build/map-door/open-door-desktop.png', fullPage: true });
+  const toolbar = page.getByRole('toolbar', { name: 'Công cụ chỉnh bản đồ' });
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar.getByRole('button', { name: /cửa|nhãn|hành lang/i })).toHaveCount(0);
+  await svg.focus(); await page.keyboard.press('d'); await page.keyboard.press('g');
+  await expect(toolbar.getByRole('button', { name: 'Chọn (V)', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expectLegacyShapesHidden();
+  await expect(layerCount).toHaveText('2');
+  await expect(layers).toHaveCount(2);
+  await expect(content.locator('[data-feature-id="wall"] > polyline')).toHaveAttribute('points', '1,4 7,4');
+  await expect(content.getByText(wall.label, { exact: true })).toBeVisible();
+  await expect(content.getByText(landmark.label, { exact: true })).toBeVisible();
+  assert.equal(writes.length, 0);
 
-  // Opening side and hinge changes are independent, undoable geometry edits.
-  const flip = page.getByRole('button', { name: 'Đổi phía mở', exact: true });
-  const hinge = page.getByRole('button', { name: 'Đổi bên bản lề', exact: true });
-  await flip.click();
-  samePoint((await endpoints(leaf))[1], { x: 3, y: .8 });
-  await page.getByRole('button', { name: '↶ Hoàn tác', exact: true }).click();
-  samePoint((await endpoints(leaf))[1], initialLeaf[1]);
-  await page.getByRole('button', { name: '↷ Làm lại', exact: true }).click();
-  samePoint((await endpoints(leaf))[1], { x: 3, y: .8 });
-  await hinge.click();
-  const hinged = await endpoints(leaf);
-  samePoint(hinged[0], { x: 4.2, y: 2 });
-  samePoint(hinged[1], { x: 4.2, y: .8 });
-  await save();
-  assert.equal(entry.draft.features[0].type, 'DOOR');
-  assert.equal(entry.draft.features[0].points.length, 3);
-  const savedPoints = structuredClone(entry.draft.features[0].points);
-  await page.reload();
-  await expect(symbol).toHaveCount(1);
-  samePoint((await endpoints(leaf))[0], savedPoints[0]);
-  samePoint((await endpoints(leaf))[1], savedPoints[2]);
+  // A place named "Cửa" remains a regular landmark. Saving the visible edit preserves older records.
+  await layers.filter({ hasText: landmark.label }).click();
+  const renamed = 'Cửa tiếp đón chính';
+  await page.getByLabel('Tên hiển thị', { exact: true }).fill(renamed);
+  await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu bản nháp' })).toBeVisible();
+  assert.deepEqual(entry.draft.features.filter(f => f.type === 'DOOR'), [savedDoor, oldDoor]);
+  assert.deepEqual(entry.draft.features.find(f => f.id === corridor.id), corridor);
+  assert.equal(entry.draft.features.find(f => f.id === landmark.id).label, renamed);
 
-  // Preview and published snapshots render the same architectural glyph.
-  await page.getByRole('checkbox', { name: 'Xem bản đẹp', exact: true }).check();
-  await expect(symbol).toHaveCount(1);
-  await expect(arc).toHaveAttribute('d', /A/i);
+  await page.getByRole('checkbox', { name: 'Xem bản đẹp' }).check();
+  await expect(content.getByText(renamed, { exact: true })).toBeVisible();
+  await expectLegacyShapesHidden();
   await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
-  assert.deepEqual(entry.published.features[0].points, savedPoints);
-  await page.getByRole('checkbox', { name: 'Xem bản đẹp', exact: true }).uncheck();
+  assert.deepEqual(entry.published.features, entry.draft.features);
+  await page.reload();
+  await expect(layerCount).toHaveText('2');
+  await expectLegacyShapesHidden();
 
-  // Whole-door and open-leaf vertex dragging keep local coordinates correct after rotation.
-  const angle = page.getByLabel('Góc xoay bản đồ', { exact: true });
-  await angle.fill('20'); await angle.press('Enter');
-  await expect(content).toHaveAttribute('transform', 'rotate(20 5 3)');
-  await page.locator('.mp-layers button').filter({ hasText: 'Cửa phòng khám' }).click();
-  const original = await handles();
-  assert.equal(original.length, 3);
-  await dragPoint({ x: (original[0].x + original[2].x) / 2, y: (original[0].y + original[2].y) / 2 }, { x: (original[0].x + original[2].x) / 2 + .5, y: (original[0].y + original[2].y) / 2 + .3 });
-  const shifted = await handles();
-  shifted.forEach((value, index) => samePoint(value, { x: original[index].x + .5, y: original[index].y + .3 }));
-  const radius = Math.hypot(shifted[1].x - shifted[0].x, shifted[1].y - shifted[0].y);
-  const openTarget = { x: shifted[0].x + radius * Math.cos(Math.PI / 4), y: shifted[0].y + radius * Math.sin(Math.PI / 4) };
-  await dragPoint(shifted[2], openTarget);
-  const adjusted = await handles();
-  samePoint(adjusted[2], openTarget);
-  near(Math.hypot(adjusted[2].x - adjusted[0].x, adjusted[2].y - adjusted[0].y), radius);
-  samePoint((await endpoints(leaf))[1], adjusted[2]);
-  await save();
-  assert.deepEqual(entry.published.features[0].points, savedPoints, 'Later door edits do not change the published snapshot');
+  const writeCount = writes.length;
+  entry = { ...entry, draft: { ...entry.draft, features: [savedDoor, corridor, oldDoor] }, published: null, publishedRevision: null };
+  await page.setViewportSize({ width: 390, height: 950 });
   await page.reload();
-  samePoint((await endpoints(leaf))[1], adjusted[2]);
-  for (const width of [1024, 390]) {
-    await page.setViewportSize({ width, height: 950 });
-    await page.locator('.mp-layers button').filter({ hasText: 'Cửa phòng khám' }).click();
-    await expect(flip).toBeVisible(); await expect(hinge).toBeVisible();
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Door editor fits ' + width);
-    await page.screenshot({ path: `.workstation-build/map-door/open-door-${width}.png`, fullPage: true });
-  }
-
-  // Existing two-point doors become open-door symbols without rewriting saved data.
-  entry = { ...entry, revision: entry.revision + 1, draft: { schemaVersion: 1, backgroundColor: '#ffffff', rotationDegrees: 0, features: [{ id: 'legacy-door', type: 'DOOR', label: 'Cửa cũ', color: '#334155', points: [{ x: 2, y: 2 }, { x: 3, y: 2 }], lineWidthM: .02, fontSizeM: .15, endpointId: null }] }, published: null, publishedRevision: null, publishedAt: null };
-  const beforeLegacy = writes.length;
-  await page.setViewportSize({ width: 1600, height: 1050 });
-  await page.reload();
-  await expect(symbol).toHaveCount(1);
-  await expect(arc).toHaveAttribute('d', /A/i);
-  samePoint((await endpoints(leaf))[0], { x: 2, y: 2 });
-  samePoint((await endpoints(leaf))[1], { x: 2, y: 3 });
-  assert.equal(entry.draft.features[0].points.length, 2);
-  assert.equal(writes.length, beforeLegacy);
-  await page.locator('.mp-layers button').filter({ hasText: 'Cửa cũ' }).click();
-  await flip.click(); await save();
-  assert.equal(entry.draft.features[0].points.length, 3);
-  await page.reload();
-  samePoint((await endpoints(leaf))[1], { x: 2, y: 1 });
-  assert.deepEqual(entry.source, source);
-  assert.ok(writes.every(item => item.path.includes('/presentation')));
+  await expect(layerCount).toHaveText('0');
+  await expect(layers).toHaveCount(0);
+  await expect(svg).toHaveAttribute('viewBox', '0 0 10 6');
+  await expect(svg.locator('image')).toHaveCount(1);
+  await expectLegacyShapesHidden();
+  await svg.focus(); await page.keyboard.press('r'); await page.keyboard.press('g');
+  await expect(toolbar.getByRole('button', { name: 'Vẽ phòng (R)', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await svg.scrollIntoViewIfNeeded();
+  const [start, end] = await content.evaluate(el => [new DOMPoint(2, 2), new DOMPoint(4, 4)].map(p => {
+    const { x, y } = p.matrixTransform(el.getScreenCTM());
+    return { x, y };
+  }));
+  await page.mouse.move(start.x, start.y); await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 5 }); await page.mouse.up();
+  await expect(content.locator('[data-feature-id] > polygon')).toHaveCount(1);
+  await expect(layerCount).toHaveText('1');
+  await expect(page.getByLabel('Màu phòng', { exact: true })).toBeVisible();
+  await expectLegacyShapesHidden();
+  assert.equal(writes.length, writeCount);
   assert.deepEqual(errors, []);
-  console.log('PASS: architectural open-door glyph, opening/hinge controls, undo/redo, save/reload, preview/publish, rotated dragging, legacy doors and mobile layout. All APIs mocked.');
+  console.log('Corridor and door removal passed for editor layers, shortcuts, room drawing, preview, save, publish and reload.');
 } finally { await browser.close(); }

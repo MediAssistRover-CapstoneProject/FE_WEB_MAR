@@ -4,7 +4,8 @@ import { Link } from 'react-router-dom';
 import { readCatalog } from '../../../features/api/backendApi.js';
 import { request } from '../../../features/robotOperations/api.js';
 import { loadSavedMap } from '../../../features/robotOperations/savedMap.js';
-import { imagePoint, matchingPlan, monitorPoseScope, monitorPoseView } from '../../../features/operations/monitorGeometry.js';
+import { imagePoint, imagePolygon, matchingPlan, monitorPoseScope, monitorPoseView } from '../../../features/operations/monitorGeometry.js';
+import { ZONE_CATEGORIES } from '../../../features/facility/facilityContract.js';
 import { matchingPresentation, presentationViewport } from '../../../features/operations/monitorPresentation.js';
 import MapPresentationCanvas from '../MapPresentationCanvas.jsx';
 import { polygonPoints } from '../FacilityGeometryPreview.jsx';
@@ -23,6 +24,21 @@ import './robotMonitor.css';
 
 const dateTime = value => value ? new Date(value).toLocaleString('vi-VN') : 'Chưa ghi nhận';
 const LiveMap3D = lazy(() => import('./LiveMap3D.jsx'));
+const zoneColors = { KEEP_OUT: '#e11d48', SPEED: '#2563eb', NO_STOP: '#d97706' };
+
+const FacilityOverlay = memo(function FacilityOverlay({ zones, endpoints, radius }) {
+  return <g className="rm-facility-overlay">
+    {zones.map(zone => <polygon key={zone.id} data-zone-id={zone.id}
+      points={zone.points.map(p => `${p.x},${p.y}`).join(' ')}
+      fill={zone.color} fillOpacity={.2} stroke={zone.color} strokeWidth={1.5} strokeLinejoin="round" vectorEffect="non-scaling-stroke">
+      <title>{[zone.name, ZONE_CATEGORIES[zone.type]].filter(Boolean).join(' · ') || 'Vùng'}</title>
+    </polygon>)}
+    {endpoints.map(({ id, point, name }) => <circle key={id} data-endpoint-id={id}
+      cx={point.x} cy={point.y} r={radius * .6} fill="#078b83" stroke="white" strokeWidth={1.3} vectorEffect="non-scaling-stroke">
+      <title>{name || 'Điểm đích'}</title>
+    </circle>)}
+  </g>;
+});
 
 function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, stepDetail, serverClockOffsetMs }) {
   const [maps, setMaps] = useState([]);
@@ -41,21 +57,24 @@ function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, s
   const [showPoints, setShowPoints] = useState(true);
   const [showZones, setShowZones] = useState(true);
   useEffect(() => {
-    if (!mapId || viewMode !== '3d') return;
+    if (!mapId) return;
     const controller = new AbortController();
     let timer;
     const load = async () => {
       try {
         const rows = await readCatalog('GET /api/v1/zones', { signal: controller.signal });
-        if (!controller.signal.aborted) setZoneData({ mapId, rows });
+        if (!controller.signal.aborted) setZoneData({ mapId, assetHash, rows });
       } catch {
-        if (!controller.signal.aborted) setZoneData({ mapId, error: true });
+        if (!controller.signal.aborted) setZoneData(previous => ({
+          mapId, assetHash, error: true,
+          rows: previous?.mapId === mapId && previous.assetHash === assetHash ? previous.rows : [],
+        }));
       }
       if (!controller.signal.aborted && auto) timer = setTimeout(load, 60000);
     };
     load();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [viewMode, mapId, assetHash, revision, auto]);
+  }, [mapId, assetHash, revision, auto]);
   useEffect(() => {
     const controller = new AbortController();
     let timer;
@@ -125,15 +144,18 @@ function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, s
   const meta = saved && saved.mapId === mapId ? saved.metadata : null;
   const mapPoints = useMemo(() => showPoints && meta ? endpoints
     .filter(item => item.mapId === mapId && item.active !== false)
-    .map(item => ({ point: imagePoint(item, meta), name: item.endpointName || item.endpointCode }))
+    .map(item => ({ id: item.endpointId, point: imagePoint(item, meta), name: item.endpointName || item.endpointCode }))
     .filter(item => item.point) : [], [endpoints, mapId, meta, showPoints]);
-  const mapZones = useMemo(() => showZones && meta && zoneData?.mapId === mapId ? (zoneData.rows || [])
+  const currentZones = zoneData && zoneData.mapId === mapId && zoneData.assetHash === assetHash ? zoneData : null;
+  const mapZones = useMemo(() => showZones && meta && currentZones ? currentZones.rows
     .filter(item => item.mapId === mapId && item.active !== false)
     .map(item => ({
-      type: item.zoneType,
-      points: polygonPoints(item.polygonJson).map(([xM, yM]) => imagePoint({ xM, yM }, meta)),
+      id: item.zoneId, name: item.zoneName || item.zoneCode, type: item.zoneType,
+      color: zoneColors[item.zoneType] || '#7c3aed',
+      points: imagePolygon(polygonPoints(item.polygonJson), meta),
     }))
-    .filter(item => item.points.length >= 3 && item.points.every(Boolean)) : [], [mapId, meta, showZones, zoneData]);
+    .filter(item => item.points.length >= 3) : [], [mapId, meta, showZones, currentZones]);
+  const visibleZoneTypes = useMemo(() => [...new Set(mapZones.map(zone => zone.type))], [mapZones]);
   const clientNow = Date.now();
   const view = monitorPoseView(remembered.current, { snapshot, livePose, metadata: meta, job, fresh, now: clientNow, serverNow: clientNow + (serverClockOffsetMs ?? 0) });
   remembered.current = view.memory;
@@ -159,8 +181,9 @@ function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, s
   const published = matchingPresentation(presentation, meta);
   const presentationView = published && presentationViewport(published, zoom, follow ? followCenter.current?.position : null);
   const overlay = <g className="rm-navigation-overlay">
+    <FacilityOverlay zones={mapZones} endpoints={mapPoints} radius={radius} />
     {validPlan && <polyline className="rm-plan" points={planPoints.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#2563eb" strokeWidth={radius * .35} strokeDasharray={radius + ' ' + radius * .6} />}
-    {destination && <g className="rm-destination" transform={`translate(${destination.x} ${destination.y})`}><circle r={radius} fill="#f59e0b" stroke="white" strokeWidth={radius * .2} /><title>Điểm đến</title></g>}
+    {destination && <g className="rm-destination" transform={`translate(${destination.x} ${destination.y})`}><title>{`Đích nhiệm vụ · ${endpoint.endpointName || endpoint.endpointCode || 'Điểm đến'}`}</title><circle r={radius} fill="#f59e0b" stroke="white" strokeWidth={radius * .2} /></g>}
     {displayPosition && <g className={view.live ? "rm-position" : "rm-position-stale"} transform={`translate(${displayPosition.x} ${displayPosition.y}) rotate(${-(displayPose.yawRad - meta.origin_yaw_rad) * 180 / Math.PI})`}>
       <title>{view.live ? "Vị trí robot hiện tại" : "Vị trí ghi nhận gần nhất · không còn trực tiếp"}</title>
       <MapRobotMarker length={radius * 2.8} live={view.live} />
@@ -172,11 +195,11 @@ function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, s
         <button type="button" aria-pressed={viewMode === '2d'} onClick={() => setViewMode('2d')}>2D</button>
         <button type="button" aria-pressed={viewMode === '3d'} onClick={() => setViewMode('3d')}>3D</button>
       </div>
-      {viewMode === '3d' && <div className="rm-view-switch" role="group" aria-label="Lớp bản đồ 3D">
-        <button type="button" aria-pressed={showPoints} onClick={() => setShowPoints(value => !value)}>Điểm</button>
+      <div className="rm-view-switch" role="group" aria-label="Lớp bản đồ">
         <button type="button" aria-pressed={showZones} onClick={() => setShowZones(value => !value)}>Vùng</button>
-        <button type="button" onClick={() => setViewReset(value => value + 1)}>Căn thẳng</button>
-      </div>}
+        <button type="button" aria-pressed={showPoints} onClick={() => setShowPoints(value => !value)}>Điểm đích</button>
+        {viewMode === '3d' && <button type="button" onClick={() => setViewReset(value => value + 1)}>Căn thẳng</button>}
+      </div>
       {viewMode === '2d' && <><button type="button" aria-pressed={follow} disabled={!position} onClick={() => { setFollow(!follow); setZoom(value => Math.max(value, 2)); }}>Theo robot</button>
       <button type="button" aria-label="Thu nhỏ bản đồ" disabled={!saved || zoom <= 1} onClick={() => setZoom(value => Math.max(1, value - .5))}>−</button>
       <button type="button" aria-label="Phóng to bản đồ" disabled={!saved || zoom >= 5} onClick={() => setZoom(value => Math.min(5, value + .5))}>+</button></>}
@@ -187,21 +210,24 @@ function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, s
         <LiveMap3D asset={saved} position={displayPosition} heading={displayPose?.yawRad - meta.origin_yaw_rad}
           live={view.live} path={validPlan ? planPoints : null} destination={destination} endpoints={mapPoints} zones={mapZones}
           rotationDegrees={published?.document.rotationDegrees ?? null} viewReset={viewReset} />
-      </Suspense> : saved && published ? <MapPresentationCanvas source={published.source} document={published.document} preview
-        imageUrl={saved.url} opacity={published.document.features.length ? 0 : 1}
+      </Suspense> : saved && published ? <MapPresentationCanvas source={published.source} document={published.document} preview labelsAboveOverlays
+        imageUrl={saved.url}
         viewBox={[presentationView.x, presentationView.y, presentationView.width, presentationView.height].join(' ')}
-        role="img" aria-label="Bản đồ đã chỉnh sửa, vị trí robot và lộ trình từ máy chủ">
+        role="img" aria-label="Bản đồ đã chỉnh sửa với vùng, điểm đích, vị trí robot và lộ trình">
         <g transform={`scale(${published.source.widthM / width} ${published.source.heightM / height})`}>{overlay}</g>
-      </MapPresentationCanvas> : saved ? <svg viewBox={[left, top, viewWidth, viewHeight].join(' ')} role="img" aria-label="Bản đồ, vị trí robot và lộ trình từ máy chủ">
+      </MapPresentationCanvas> : saved ? <svg viewBox={[left, top, viewWidth, viewHeight].join(' ')} role="img" aria-label="Bản đồ với vùng, điểm đích, vị trí robot và lộ trình">
         <image href={saved.url} width={width} height={height} />
         {overlay}
       </svg> : <div className="rm-placeholder"><span>⌖</span><p>{error || catalogError || (mapId ? 'Đang tải ảnh bản đồ…' : maps.length > 1 ? 'Chọn bản đồ đang hoạt động để theo dõi.' : 'Chưa có bản đồ đang hoạt động trên máy chủ.')}</p>{error && <button onClick={() => setRetry(n => n + 1)}>Tải lại bản đồ</button>}</div>}
     </div>
-    {viewMode === '3d' && showZones && zoneData?.mapId === mapId && zoneData?.error &&
-      <p className="rm-caption" role="status">Chưa tải được vùng trên bản đồ. Hãy bấm Làm mới để thử lại.</p>}
+    {showZones && currentZones?.error && <p className="rm-caption" role="status">Chưa cập nhật được vùng trên bản đồ. Hãy bấm Làm mới để thử lại.</p>}
     {saved && viewMode === '3d' && <p className="rm-caption">Mặt bằng 3D từ ảnh gốc. Chiều cao vật cản minh họa 1,2 m. Kéo để xoay, cuộn để thu phóng.</p>}
     {saved && viewMode === '2d' && <p className="rm-caption rm-presentation-status" role="status">{published ? 'Đang dùng giao diện bản đồ đã áp dụng.' : presentationNotice || 'Giao diện không khớp phiên bản map này. Đang hiển thị map gốc.'} {!published && mapId && <Link to={`/admin/map?mapId=${encodeURIComponent(mapId)}&stage=presentation`}>Mở chỉnh sửa và áp dụng bản đồ →</Link>}</p>}
-    <div className="rm-legend"><span><i className="rm-blue" />Đường dự kiến</span><span>● Điểm đến</span></div>
+    <div className="rm-legend">
+      {visibleZoneTypes.map(type => <span key={type}><i className="rm-zone-key" style={{ color: zoneColors[type] || '#7c3aed' }} />{ZONE_CATEGORIES[type] || 'Vùng'}</span>)}
+      {mapPoints.length > 0 && <span><i className="rm-endpoint-key" />Điểm đích</span>}
+      <span><i className="rm-goal-key" />Đích nhiệm vụ</span><span><i className="rm-blue" />Đường dự kiến</span>
+    </div>
     <p className="rm-caption rm-pose-caption">
       <span title={position ? 'Vị trí robot đang cập nhật.' : displayPosition ? 'Đang giữ vị trí ghi nhận gần nhất; chưa có vị trí trực tiếp.' : 'Chưa có vị trí robot còn hiệu lực trên bản đồ này.'}>{position ? 'Vị trí robot đang cập nhật.' : displayPosition ? `Vị trí gần nhất lúc ${new Date(displayPose.capturedAt).toLocaleTimeString('vi-VN')} · ${Math.floor(view.ageMs / 1000)} giây trước` : 'Chưa có vị trí robot trên bản đồ này.'}</span>
       <span>{validPlan ? 'Đường dự kiến của bước hiện tại.' : 'Chờ cập nhật đường đi.'}</span>

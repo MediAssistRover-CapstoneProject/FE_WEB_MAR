@@ -50,7 +50,7 @@ export function presentationIssues(document, source) {
     if (['ROOM', 'CORRIDOR'].includes(feature.type)) {
       let area = 0;
       feature.points.forEach((a, i) => { const b = feature.points[(i + 1) % feature.points.length]; area += a.x * b.y - b.x * a.y; });
-      if (feature.points.length < 3 || Math.abs(area) < .000001) errors.push('Phòng/hành lang phải có diện tích.');
+      if (feature.points.length < 3 || Math.abs(area) < .000001) errors.push(`${featureNames[feature.type]} phải có diện tích.`);
     }
   }
   return errors;
