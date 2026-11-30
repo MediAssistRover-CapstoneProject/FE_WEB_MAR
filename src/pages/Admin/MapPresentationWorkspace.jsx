@@ -32,7 +32,7 @@ export default function MapPresentationWorkspace(props) {
     error, notice, history, future, undo, redo, action, discardReload, update, change,
     finish, zoom, view, setView, svgRef, pointerDown, pointerMove, pointerUp, pointerLeave, featureDown,
     pointerCancel, expanded, setExpanded, spacePanning, showEndpoints, setShowEndpoints, duplicateSelected,
-    rotation, rotate, beginRotation, endRotation, fitBounds, contentRef, showGrid, setShowGrid,
+    rotation, rotate, beginRotation, endRotation, fitBounds, contentRef, showGrid, setShowGrid, autoRotation,
     snapEnabled, setSnapEnabled, drawingAssist, drawingPreview, doorPreview, removeSelected,
   } = props;
   const area = selected && ['ROOM', 'CORRIDOR'].includes(selected.type);
@@ -76,7 +76,7 @@ export default function MapPresentationWorkspace(props) {
           <div className="mp-history"><button aria-label="↶ Hoàn tác" title="Hoàn tác · Ctrl + Z" disabled={!history.length || locked || preview} onClick={undo}>↶ <span>Hoàn tác</span></button><button aria-label="↷ Làm lại" title="Làm lại · Ctrl + Shift + Z" disabled={!future.length || locked || preview} onClick={redo}>↷ <span>Làm lại</span></button></div>
           <div className="mp-zoom"><button aria-label="Thu nhỏ bản đồ" title="Thu nhỏ" onClick={() => zoom(1.3)}>−</button><span className="mp-zoom-value">{zoomPercent}%</span><button aria-label="Phóng to bản đồ" title="Phóng to" onClick={() => zoom(1 / 1.3)}>+</button><button onClick={() => setView(fitBounds)}>Vừa khung</button><button aria-label={expanded ? 'Thu gọn vùng vẽ' : 'Mở rộng vùng vẽ'} title={expanded ? 'Thu gọn' : 'Mở rộng vùng vẽ'} onClick={() => setExpanded(!expanded)}>{expanded ? '↙' : '⛶'}</button></div>
         </div>
-        <MapRotationControls rotation={rotation} rotate={rotate} beginRotation={beginRotation} endRotation={endRotation} disabled={locked || preview} aligning={tool === 'align'} onAlign={() => chooseTool(tool === 'align' ? 'select' : 'align')} showGrid={showGrid} setShowGrid={setShowGrid}/>
+        <MapRotationControls rotation={rotation} rotate={rotate} beginRotation={beginRotation} endRotation={endRotation} disabled={locked || preview} aligning={tool === 'align'} onAlign={() => chooseTool(tool === 'align' ? 'select' : 'align')} showGrid={showGrid} setShowGrid={setShowGrid} autoRotation={autoRotation}/>
         <div className="mp-tool-hint"><span className="mp-tool-dot" /><strong>{spacePanning ? 'Kéo bản đồ' : preview ? 'Xem trước bản đồ' : activeTool?.[1]}</strong><span>{spacePanning ? 'Thả Space để trở lại công cụ trước.' : preview ? 'Bỏ chọn Xem trước để tiếp tục chỉnh sửa.' : activeTool?.[3]}</span></div>
         {imageError && <p className="mp-error">Không tải được ảnh nền: {imageError}</p>}
         <div className="mp-scroll"><MapPresentationCanvas source={entry.source} document={document} imageUrl={imageUrl} opacity={opacity} endpoints={showEndpoints ? endpoints : []} selectedId={selectedId} preview={preview} points={points} drawingTool={tool} drawingAssist={drawingAssist} drawingPreview={drawingPreview} doorPreview={doorPreview} svgRef={svgRef} contentRef={contentRef} showGrid={showGrid} viewBox={view ? `${view.x} ${view.y} ${view.width} ${view.height}` : undefined} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerLeave={pointerLeave} onPointerCancel={pointerCancel} onFeatureDown={featureDown} onVertexDown={(event, feature, index) => featureDown(event, feature, index)} /></div>

@@ -1,0 +1,7 @@
+.fgp-toolbar { padding:8px 10px; flex-wrap:wrap; gap:8px; }
+.fgp-toolbar label { display:flex; align-items:center; gap:6px; margin-left:auto; font-size:12px; }
+.fgp-toolbar span { font-size:12px; color:#64748b; }
+.fgp-endpoint-label.is-hidden { opacity:0; }
+.fgp-marker:hover .fgp-endpoint-label,.fgp-marker:focus .fgp-endpoint-label { opacity:1; }
+.fgp-marker:focus { outline:none; }
+.fgp-marker:focus>g>circle:first-child { stroke:#2563eb; stroke-width:1.5; }

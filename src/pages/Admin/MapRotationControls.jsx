@@ -3,7 +3,7 @@ import { normalizeRotation } from '../../features/facility/mapPresentationView.j
 
 const angleText = value => String(Number(value.toFixed(2)));
 
-export default function MapRotationControls({ rotation, rotate, beginRotation, endRotation, disabled, aligning, onAlign, showGrid, setShowGrid }) {
+export default function MapRotationControls({ rotation, rotate, beginRotation, endRotation, disabled, aligning, onAlign, showGrid, setShowGrid, autoRotation = null }) {
   const [text, setText] = useState(angleText(rotation));
   useEffect(() => { setText(angleText(rotation)); }, [rotation]);
   const commit = () => {
@@ -24,7 +24,7 @@ export default function MapRotationControls({ rotation, rotate, beginRotation, e
       <button type="button" aria-label="Xoay trái 90 độ" title="Xoay trái 90°" disabled={disabled} onClick={() => rotate(rotation - 90)}>−90°</button>
       <button type="button" aria-label="Xoay phải 90 độ" title="Xoay phải 90°" disabled={disabled} onClick={() => rotate(rotation + 90)}>+90°</button>
       <button type="button" disabled={disabled || rotation === 0} onClick={() => rotate(0)}>Về 0°</button>
-      <button type="button" style={{fontWeight: 600, color: '#2563eb', background: '#eff6ff'}} disabled={disabled || Math.abs(rotation - (-19.9)) < 0.05} onClick={() => rotate(-19.9)} title="Căn thẳng chuẩn theo phòng (-19.9°)">Căn thẳng (-19.9°)</button>
+      <button type="button" disabled={disabled || autoRotation === null || Math.abs(normalizeRotation(rotation - autoRotation)) < .05} onClick={() => rotate(autoRotation)} title="Căn theo hướng tường của bản đồ này">Căn thẳng tự động</button>
     </div>
     <button type="button" className={'mp-align-button' + (aligning ? ' is-active' : '')} aria-label="Căn theo tường" aria-pressed={aligning} disabled={disabled} onClick={onAlign}>⌖ Căn theo tường</button>
     <label className="mp-grid-toggle"><input type="checkbox" checked={showGrid} onChange={event => setShowGrid(event.target.checked)}/>Lưới căn</label>

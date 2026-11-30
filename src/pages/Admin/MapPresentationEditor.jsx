@@ -5,6 +5,8 @@ import { getSession } from '../../features/auth/session.js';
 import { allFacilityPages, facilityApi } from '../../features/facility/facilityApi.js';
 import { insideMap, mapPresentationApi, newFeature, presentationIssues } from '../../features/facility/mapPresentation.js';
 import { fromView, normalizeRotation, rotationBounds, straightenRotation, viewRectangle, contentBounds } from '../../features/facility/mapPresentationView.js';
+import { featureAlignment, nearestAlignment } from '../../features/facility/mapDisplayAlignment.js';
+import useMapImageAlignment from '../../features/facility/useMapImageAlignment.js';
 import { doorFitsMap, doorGeometry } from '../../features/facility/doorGeometry.js';
 import { doorOnWall, getDoorWall, getWallEdge, snapDrawingPoint } from '../../features/facility/mapDrawingAssist.js';
 import { nextRoomColor, nextRoomName, persistRoomColors, preserveRoomColors } from '../../features/facility/roomAppearance.js';
@@ -32,7 +34,21 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
   const selected = document?.features.find(f => f.id === selectedId);
   const removedRooms = removedPublishedRooms(entry?.published, document, endpoints);
   const rotation = document?.rotationDegrees ?? 0;
-  const fitBounds = entry ? contentBounds(entry.source, document?.features, endpoints, rotation) : null;
+  const displayImage = useMapImageAlignment(imageUrl), imageAngle = displayImage.angle;
+  const autoRotation = featureAlignment(document?.features, rotation) ?? nearestAlignment(imageAngle, rotation);
+  const initialAlignment = useRef('');
+  useEffect(() => {
+    const key = `${mapId}:${reload}`;
+    if (!entry || imageAngle === null || initialAlignment.current === key) return;
+    initialAlignment.current = key;
+    // Only a brand-new scan is automatically oriented. Saved/manual edits win.
+    const draft = current.current;
+    if (entry.revision || draft?.features.length || draft?.rotationDegrees || !imageAngle) return;
+    const next = { ...draft, rotationDegrees: imageAngle };
+    current.current = next; setDocument(next);
+    setNotice('Đã căn thẳng góc nhìn theo map quét. Lưu nháp để giữ hướng này.');
+  }, [entry, imageAngle, mapId, reload]);
+  const fitBounds = entry ? opacity > 0 ? rotationBounds(entry.source, rotation) : contentBounds(entry.source, document?.features, endpoints, rotation) : null;
   const clearDrawingHints = () => { setDrawingAssist(null); setDrawingPreview(values => values.length ? [] : values); setDoorPreview(null); };
   useEffect(() => {
     doorEdge.current = null; lastPointer.current = null; clearDrawingHints();
@@ -53,7 +69,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
       roomCatalog.current = roomRows;
       const hydratedDraft = hydrateRoomFeatures(value.draft, mapEndpoints, mapRooms, value.published);
       setEntry(value); setDocument(hydratedDraft); setSaved(JSON.stringify(value.draft)); setEndpoints(mapEndpoints); setRooms(mapRooms);
-      setView(contentBounds(value.source, hydratedDraft?.features || value.draft?.features, mapEndpoints, value.draft.rotationDegrees ?? 0));
+      setView(opacity > 0 ? rotationBounds(value.source, value.draft.rotationDegrees ?? 0) : contentBounds(value.source, hydratedDraft?.features || value.draft?.features, mapEndpoints, value.draft.rotationDegrees ?? 0));
     }).catch(e => { if (!controller.signal.aborted) setError(e.message); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     apiRequest(`/api/v1/maps/${encodeURIComponent(mapId)}/image.png`, { signal: controller.signal, responseType: 'blob' }).then(blob => {
       if (!controller.signal.aborted) { url = URL.createObjectURL(blob); setImageUrl(url); }
@@ -61,8 +77,8 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     return () => { controller.abort(); if (url) URL.revokeObjectURL(url); };
   }, [mapId, reload]);
   useEffect(() => {
-    if (entry) setView(contentBounds(entry.source, document?.features, endpoints, rotation));
-  }, [entry?.source.widthM, entry?.source.heightM, rotation]);
+    if (entry) setView(opacity > 0 ? rotationBounds(entry.source, rotation) : contentBounds(entry.source, document?.features, endpoints, rotation));
+  }, [entry?.source.widthM, entry?.source.heightM, rotation, opacity > 0]);
   useEffect(() => {
     if (!dirty) return;
     const warn = e => { e.preventDefault(); e.returnValue = ''; };
@@ -417,11 +433,11 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
   const locked = busy || entry.sourceChanged;
   return <MapPresentationWorkspace {...{
     entry, document, selected, selectedId, setSelectedId, tool, setTool, points, setPoints,
-    busy, dirty, locked, preview, setPreview, opacity, setOpacity, endpoints, rooms, imageUrl, imageError,
+    busy, dirty, locked, preview, setPreview, opacity, setOpacity, endpoints, rooms, imageUrl: displayImage.url, imageError,
     error, notice, removedRooms, history, future, undo, redo, action, discardReload, update, change,
     finish, zoom, view, setView, svgRef, pointerDown, pointerMove, pointerUp, featureDown,
     pointerCancel, pointerLeave, expanded, setExpanded, spacePanning, showEndpoints, setShowEndpoints, duplicateSelected,
-    rotation, rotate, beginRotation, endRotation, fitBounds, contentRef, showGrid, setShowGrid,
+    rotation, rotate, beginRotation, endRotation, fitBounds, contentRef, showGrid, setShowGrid, autoRotation,
     snapEnabled, setSnapEnabled, drawingAssist, drawingPreview, doorPreview, removeSelected,
   }} />;
 }

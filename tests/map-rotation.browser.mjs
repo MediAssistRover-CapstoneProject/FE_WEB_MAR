@@ -94,7 +94,7 @@ try {
   assert.equal(writes.length, 0, 'Changing view angle does not write before saving');
   assert.deepEqual(entry.draft.features, [wall, marker], 'Rotation does not change stored local feature coordinates');
   assert.deepEqual(entry.source, source, 'Rotation does not change source origin/yaw/hash/dimensions');
-  const endpointCircle = content.locator('g').filter({ has: page.locator('title').filter({ hasText: endpoint.endpointName }) }).locator('circle');
+  const endpointCircle = content.locator('g').filter({ has: page.locator('title').filter({ hasText: endpoint.endpointName }) }).locator('circle').first();
   near(Number(await endpointCircle.getAttribute('cx')), 2, 1e-10);
   near(Number(await endpointCircle.getAttribute('cy')), 5, 1e-10);
   const textMatrices = await content.locator('text').evaluateAll(elements => elements.map(element => {
@@ -121,7 +121,8 @@ try {
     const a = displayed[i], b = displayed[(i + 1) % displayed.length];
     assert.ok(Math.abs(a.x - b.x) < .02 || Math.abs(a.y - b.y) < .02, 'Drawn room edges align with display axes');
   }
-  await page.getByLabel('Tên hiển thị', { exact: true }).fill('Phòng đã căn');
+  await page.getByLabel('Tên phòng *', { exact: true }).fill('Phòng đã căn');
+  await page.getByLabel(/Endpoint của phòng/).selectOption(endpointId);
 
   // Vertex drag uses the inverse content transform while retaining source units.
   await page.locator('.mp-layers button').filter({ hasText: 'Mốc kiểm tra' }).click();

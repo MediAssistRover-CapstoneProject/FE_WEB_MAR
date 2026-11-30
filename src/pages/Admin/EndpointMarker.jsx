@@ -1,4 +1,4 @@
-export default function EndpointMarker({ point, unit, draft = false }) {
+export default function EndpointMarker({ point, unit, draft = false, displayRotation = 0, showLabel = true }) {
   const inactive = point.active === false;
   const color = inactive ? '#64748b' : draft ? '#d97706' : '#15803d';
   const name = point.endpointName || point.endpointCode || 'Điểm mới';
@@ -13,8 +13,8 @@ export default function EndpointMarker({ point, unit, draft = false }) {
     </g>
     <circle r="12" fill="white" stroke={color} strokeWidth="1.5" style={{filter:'drop-shadow(0 2px 2px #0f172a25)'}}/>
     <circle r="8.5" fill={color}/>
-    {point.endpointType==='CHARGER' ? <path d="M1 -6 L-4 1 H0 L-1 6 L5 -1 H1 Z" fill="white"/> : point.endpointType==='PARK' ? <text textAnchor="middle" y="4" fill="white" fontSize="11" fontWeight="700">P</text> : <><circle r="3" fill="white"/><circle r="5.5" fill="none" stroke="white" strokeOpacity=".5" strokeWidth="1"/></>}
-    <g transform="translate(17 -35)" pointerEvents="none">
+    {point.endpointType==='CHARGER' ? <path transform={`rotate(${-displayRotation})`} d="M1 -6 L-4 1 H0 L-1 6 L5 -1 H1 Z" fill="white"/> : point.endpointType==='PARK' ? <text transform={`rotate(${-displayRotation})`} textAnchor="middle" y="4" fill="white" fontSize="11" fontWeight="700">P</text> : <><circle r="3" fill="white"/><circle r="5.5" fill="none" stroke="white" strokeOpacity=".5" strokeWidth="1"/></>}
+    <g className={'fgp-endpoint-label'+(showLabel?'':' is-hidden')} transform={`rotate(${-displayRotation}) translate(17 -35)`} pointerEvents="none">
       <rect width={width} height="25" rx="7" fill="white" stroke={inactive?'#cbd5e1':draft?'#fcd34d':'#bbf7d0'} strokeWidth="1" style={{filter:'drop-shadow(0 2px 3px #0f172a18)'}}/>
       <circle cx="9" cy="12.5" r="2.5" fill={color}/>
       <text x="16" y="16.5" fontFamily="Inter,Arial,sans-serif" fontSize="11" fontWeight="600" fill="#1e293b">{label}</text>

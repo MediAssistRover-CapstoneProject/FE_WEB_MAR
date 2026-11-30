@@ -8,6 +8,7 @@ import MapDoorSymbol from './MapDoorSymbol.jsx';
 
 export default function MapPresentationCanvas({ source, document, imageUrl, opacity = 0, endpoints = [], selectedId, preview, points = [], drawingTool, drawingAssist = null, drawingPreview = [], doorPreview = null, onFeatureDown, onVertexDown, svgRef, contentRef, showGrid = false, children, ...events }) {
   const gridId = useId(), rotation = document.rotationDegrees ?? 0, bounds = rotationBounds(source, rotation);
+  const [paperX, paperY, paperWidth, paperHeight] = String(events.viewBox || `0 0 ${source.widthM} ${source.heightM}`).split(/[\s,]+/).map(Number);
   const screen = p => svgPoint(p, source);
   const pointString = values => values.map(p => { const v = screen(p); return `${v.x},${v.y}`; }).join(' ');
   const markerSize = Math.max(source.widthM, source.heightM) / 220, gridSpacing = Math.max(source.widthM, source.heightM) / 20;
@@ -43,8 +44,8 @@ export default function MapPresentationCanvas({ source, document, imageUrl, opac
       </g>;
     }), [document, source, selectedId, preview, onFeatureDown, onVertexDown, pixel, doorPreview]);
   return <svg ref={svgRef} tabIndex={0} className="mp-canvas" viewBox={`0 0 ${source.widthM} ${source.heightM}`} aria-label="Bản đồ đang chỉnh giao diện" {...events}>
+    <rect className="mp-map-paper" x={paperX} y={paperY} width={paperWidth} height={paperHeight} fill={document.backgroundColor} pointerEvents="none" />
     <g ref={contentRef} className="mp-map-content" transform={`rotate(${rotation} ${source.widthM / 2} ${source.heightM / 2})`}>
-    <rect width={source.widthM} height={source.heightM} fill={document.backgroundColor} />
     {imageUrl && opacity > 0 && <image href={imageUrl} width={source.widthM} height={source.heightM} opacity={opacity} preserveAspectRatio="none" pointerEvents="none" />}
     {featureNodes}
     {endpoints.filter(e => e.active && e.accessible).map(endpoint => {
