@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest } from '../../features/api/client.js';
 import { getSession } from '../../features/auth/session.js';
 import { allFacilityPages, facilityApi } from '../../features/facility/facilityApi.js';
-import { insideMap, mapPresentationApi, newFeature, presentationIssues, worldToLocal } from '../../features/facility/mapPresentation.js';
+import { insideMap, mapPresentationApi, newFeature, newFeatureId, presentationFeatureKind, presentationIssues, worldToLocal } from '../../features/facility/mapPresentation.js';
 import { clipMapPolygon, mapZoneShapes } from '../../features/facility/mapZones.js';
 import { fromView, normalizeRotation, rotationBounds, straightenRotation, viewRectangle, contentBounds, isVisibleMapFeature } from '../../features/facility/mapPresentationView.js';
 import { featureAlignment, nearestAlignment } from '../../features/facility/mapDisplayAlignment.js';
@@ -189,7 +189,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     return insideMap(result.point, entry.source) ? result : null;
   };
   const showDrawingHover = event => {
-    if (preview || busy || entry.sourceChanged || spacePanning || !['WALL', 'polygon', 'ROOM', 'LANDMARK'].includes(tool)) { clearDrawingHints(); return; }
+    if (preview || busy || entry.sourceChanged || spacePanning || !['WALL', 'polygon', 'ROOM', 'CHARGER'].includes(tool)) { clearDrawingHints(); return; }
     const result = assistedPoint(event, { anchor: points.at(-1) });
     if (!result) { clearDrawingHints(); return; }
     setDrawingAssist(result.kind ? result : null);
@@ -235,7 +235,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
       return;
     }
     if (tool === 'ROOM') { svgRef.current.setPointerCapture(event.pointerId); drag.current = { roomStart: p }; setPoints(viewRectangle(p, p, entry.source, rotation)); }
-    else if (tool === 'LANDMARK') add(tool, [p]);
+    else if (tool === 'CHARGER') add(tool, [p]);
     else if (tool === 'WALL') {
       if (points.length) add('WALL', [points[0], p], { continueDrawing: true });
       else { setPoints([p]); clearDrawingHints(); }
@@ -344,7 +344,9 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     if (document.features.length >= 500) { setError('Tối đa 500 đối tượng.'); return; }
     const dx = Math.min(.15, entry.source.widthM - Math.max(...selected.points.map(p => p.x)));
     const dy = Math.min(.15, entry.source.heightM - Math.max(...selected.points.map(p => p.y)));
-    const clone = { ...selected, id: crypto.randomUUID(), label: selected.label ? (selected.label + ' (bản sao)').slice(0, 120) : '', points: selected.points.map(p => ({ x: p.x + dx, y: p.y + dy })) };
+    const kind = presentationFeatureKind(selected);
+    const clone = { ...selected, id: newFeatureId(kind), label: selected.label ? (selected.label + ' (bản sao)').slice(0, 120) : '', points: selected.points.map(p => ({ x: p.x + dx, y: p.y + dy })) };
+    if (kind === 'CHARGER') clone.endpointId = null;
     if (clone.type === 'ROOM') {
       clone.color = nextRoomColor(clone.points, document.features); clone.roomId = null; clone.endpointId = null;
       if (isSosRoom(clone.roomType)) clone.roomType = 'GENERAL';

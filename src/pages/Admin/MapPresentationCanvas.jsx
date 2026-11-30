@@ -1,20 +1,43 @@
-import { useId, useMemo } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import MapZonePolygons from '../../components/MapZonePolygons.jsx';
-import { featureCenter, svgPoint, worldToLocal, insideMap } from '../../features/facility/mapPresentation.js';
+import { featureCenter, svgPoint, worldToLocal, insideMap, presentationFeatureKind } from '../../features/facility/mapPresentation.js';
 import { isVisibleMapFeature, rotationBounds } from '../../features/facility/mapPresentationView.js';
 import { endpointRadius } from '../../features/facility/mapMarkerSize.js';
 import { nextRoomColor, roomColorsFor } from '../../features/facility/roomAppearance.js';
 
+function ChargingStation({ point, rotation, radius, label, color = '#047857', fontSize = radius, selected }) {
+  return <g data-charging-station="true" role="img" aria-label={label || 'Trạm sạc'} transform={`translate(${point.x} ${point.y}) rotate(${-rotation})`}>
+    <title>{label || 'Trạm sạc'}</title>
+    <g transform={`scale(${radius / 10})`}>
+      {selected && <rect x="-16" y="-17" width="32" height="34" rx="6" fill="none" stroke="#2563eb" strokeWidth="1.5" strokeDasharray="3 2" vectorEffect="non-scaling-stroke" />}
+      <path d="M-10 7V-9a3 3 0 0 1 3-3H7a3 3 0 0 1 3 3V7l3 2v3h-26V9z" fill={color} stroke="white" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M1.8-9-4.4.8h4L-1 6.5 5.1-3h-4z" fill="white" />
+      <path d="M-7 8.6H7" stroke="white" strokeOpacity=".7" strokeWidth="1.3" strokeLinecap="round" />
+    </g>
+    {label && <text y={radius * 1.55 + fontSize * .85} textAnchor="middle" fontSize={fontSize} fontWeight="700" fill="#0f172a" stroke="white" strokeWidth={fontSize * .28} paintOrder="stroke" strokeLinejoin="round" pointerEvents="none">{label}</text>}
+  </g>;
+}
+
 export default function MapPresentationCanvas({ source, document, imageUrl, opacity, endpoints = [], endpointSpan, zones = [], selectedId, preview, points = [], drawingTool, drawingAssist = null, drawingPreview = [], onFeatureDown, onVertexDown, svgRef, contentRef, showGrid = false, labelsAboveOverlays = false, children, afterLabels, ...events }) {
   const gridId = useId(), rotation = document.rotationDegrees ?? 0, bounds = rotationBounds(source, rotation);
   const [paperX, paperY, paperWidth, paperHeight] = String(events.viewBox || `0 0 ${source.widthM} ${source.heightM}`).split(/[\s,]+/).map(Number);
+  const localSvgRef = useRef(null), canvasRef = svgRef ?? localSvgRef;
+  const [viewport, setViewport] = useState(null);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width && height) setViewport({ width, height });
+    });
+    observer.observe(canvasRef.current);
+    return () => observer.disconnect();
+  }, [canvasRef]);
   const screen = p => svgPoint(p, source);
   const pointString = values => values.map(p => { const v = screen(p); return `${v.x},${v.y}`; }).join(' ');
   const mapSpan = Math.max(source.widthM, source.heightM), gridSpacing = mapSpan / 20;
   const pinRadius = endpointRadius(Math.min(mapSpan, endpointSpan ?? mapSpan));
   const markerSize = Math.min(mapSpan / 220, Math.max(paperWidth, paperHeight) / 150);
-  const matrix = contentRef?.current?.getScreenCTM();
-  const pixel = matrix ? 1 / Math.hypot(matrix.a, matrix.b) : Math.max(source.widthM, source.heightM) / 800;
+  const pixel = viewport ? Math.max(paperWidth / viewport.width, paperHeight / viewport.height) : mapSpan / 800;
+  const stationRadius = Math.max(pinRadius, 9 * pixel), minStationFont = 11 * pixel;
   const hasDrawingPreview = drawingPreview.length > 1 && drawingPreview.some(point => Math.hypot(point.x - drawingPreview[0].x, point.y - drawingPreview[0].y) > 1e-9);
   const snapPoint = drawingAssist?.kind && screen(drawingAssist.point);
   const snapLabels = { vertex: 'Đỉnh', edge: 'Cạnh', alignment: 'Căn hàng', axis: 'Ngang/dọc' };
@@ -23,10 +46,17 @@ export default function MapPresentationCanvas({ source, document, imageUrl, opac
   const roomColors = roomColorsFor(features);
   const pendingArea = ['ROOM', 'polygon'].includes(drawingTool) && points.length >= 3;
   const pendingColor = pendingArea && nextRoomColor(points, features);
-  const { featureNodes, foregroundLabels } = useMemo(() => {
-    const foregroundLabels = [];
+  const { featureNodes, foregroundLabels, stations, linkedChargers } = useMemo(() => {
+    const foregroundLabels = [], stations = [], linkedChargers = new Set();
     const featureNodes = features.map(feature => {
-      const center = screen(featureCenter(feature)), polygon = feature.type === 'ROOM', single = ['LABEL', 'LANDMARK'].includes(feature.type), selected = selectedId === feature.id && !preview;
+      const center = screen(featureCenter(feature)), polygon = feature.type === 'ROOM', single = feature.type === 'LABEL', selected = selectedId === feature.id && !preview;
+      if (presentationFeatureKind(feature) === 'CHARGER') {
+        if (feature.endpointId) linkedChargers.add(feature.endpointId);
+        stations.push(<g key={feature.id} data-feature-id={feature.id} pointerEvents={onFeatureDown && !preview ? undefined : 'none'} onPointerDown={event => onFeatureDown?.(event, feature)} style={{ cursor: onFeatureDown && !preview ? 'move' : undefined }}>
+          <ChargingStation point={center} rotation={rotation} radius={stationRadius} label={feature.label} color={feature.color} fontSize={Math.max(feature.fontSizeM, minStationFont)} selected={selected} />
+        </g>);
+        return null;
+      }
       const color = roomColors[feature.id];
       const label = feature.label && <text key={feature.id} x={center.x} y={center.y} transform={`rotate(${-rotation} ${center.x} ${center.y})`}
         textAnchor="middle" dominantBaseline="central" fontSize={feature.fontSizeM} fontWeight="700" fill={single ? feature.color : '#0f172a'}
@@ -36,14 +66,25 @@ export default function MapPresentationCanvas({ source, document, imageUrl, opac
         {!single && (polygon
           ? <polygon points={pointString(feature.points)} fill={color} fillOpacity={selected ? .26 : .16} stroke={color} strokeOpacity={selected ? 1 : .88} strokeWidth={selected ? 2 : 1.4} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
           : <polyline points={pointString(feature.points)} fill="none" stroke={feature.color} strokeWidth={feature.lineWidthM} strokeLinecap="round" strokeLinejoin="round" />)}
-        {feature.type === 'LANDMARK' && <circle cx={center.x} cy={center.y} r={feature.fontSizeM * .85} fill={feature.color} opacity={.15} />}
         {!labelsAboveOverlays && label}
         {selected && feature.points.map((p, index) => { const v = screen(p); return <circle key={index} cx={v.x} cy={v.y} r={markerSize * .8} fill="white" stroke="#60a5fa" strokeWidth={1} vectorEffect="non-scaling-stroke" onPointerDown={event => onVertexDown?.(event, feature, index)} style={{ cursor: 'crosshair' }}><title>{`Đỉnh ${index + 1}`}</title></circle>; })}
       </g>;
     });
-    return { featureNodes, foregroundLabels };
-  }, [features, source, rotation, selectedId, preview, onFeatureDown, onVertexDown, labelsAboveOverlays, markerSize]);
-  return <svg ref={svgRef} tabIndex={0} className="mp-canvas" viewBox={`0 0 ${source.widthM} ${source.heightM}`} aria-label="Bản đồ đang chỉnh giao diện" {...events}>
+    return { featureNodes, foregroundLabels, stations, linkedChargers };
+  }, [features, source, rotation, selectedId, preview, onFeatureDown, onVertexDown, labelsAboveOverlays, markerSize, stationRadius, minStationFont]);
+  const endpointDots = [], chargerEndpoints = [];
+  for (const endpoint of endpoints) {
+    if (!endpoint.active || !endpoint.accessible) continue;
+    const local = worldToLocal(endpoint, source);
+    if (!insideMap(local, source)) continue;
+    const p = screen(local);
+    if (endpoint.endpointType === 'CHARGER' && !linkedChargers.has(endpoint.endpointId)) {
+      chargerEndpoints.push(<g key={endpoint.endpointId} data-endpoint-id={endpoint.endpointId} pointerEvents="none"><ChargingStation point={p} rotation={rotation} radius={stationRadius} fontSize={Math.max(stationRadius, minStationFont)} label={endpoint.endpointName || 'Trạm sạc'} /></g>);
+    } else {
+      endpointDots.push(<g key={endpoint.endpointId} data-endpoint-id={endpoint.endpointId} pointerEvents="none"><circle cx={p.x} cy={p.y} r={pinRadius} fill="#2563eb" stroke="white" strokeWidth={1.8} vectorEffect="non-scaling-stroke" /><title>{endpoint.endpointName}</title></g>);
+    }
+  }
+  return <svg ref={canvasRef} tabIndex={0} className="mp-canvas" viewBox={`0 0 ${source.widthM} ${source.heightM}`} aria-label="Bản đồ đang chỉnh giao diện" {...events}>
     <rect className="mp-map-paper" x={paperX} y={paperY} width={paperWidth} height={paperHeight} fill={document.backgroundColor} pointerEvents="none" />
     <g ref={contentRef} className="mp-map-content" transform={`rotate(${rotation} ${source.widthM / 2} ${source.heightM / 2})`}>
     {imageUrl && imageOpacity > 0 && <image href={imageUrl} width={source.widthM} height={source.heightM} opacity={imageOpacity} preserveAspectRatio="none" style={{ imageRendering: 'pixelated' }} pointerEvents="none" />}
@@ -51,11 +92,9 @@ export default function MapPresentationCanvas({ source, document, imageUrl, opac
       <MapZonePolygons zones={zones} formatPoints={pointString} />
     </g>}
     {featureNodes}
-    {endpoints.filter(e => e.active && e.accessible).map(endpoint => {
-      const local = worldToLocal(endpoint, source); if (!insideMap(local, source)) return null;
-      const p = screen(local);
-      return <g key={endpoint.endpointId} data-endpoint-id={endpoint.endpointId} pointerEvents="none"><circle cx={p.x} cy={p.y} r={pinRadius} fill="#2563eb" stroke="white" strokeWidth={1.8} vectorEffect="non-scaling-stroke" /><title>{endpoint.endpointName}</title></g>;
-    })}
+    {endpointDots}
+    {chargerEndpoints}
+    {stations}
     {!preview && <g className="mp-drawing-overlays" pointerEvents="none" aria-hidden="true">
       {drawingAssist?.edge && (() => { const a = screen(drawingAssist.edge.a), b = screen(drawingAssist.edge.b); return <line className="mp-snap-edge" x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#0d9488" strokeWidth={4} strokeOpacity={.3} vectorEffect="non-scaling-stroke" />; })()}
       {drawingAssist?.guides?.map((guide, i) => { const a = screen(guide.a), b = screen(guide.b); return <line key={i} className="mp-snap-guide" x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#0d9488" strokeWidth={1} strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />; })}

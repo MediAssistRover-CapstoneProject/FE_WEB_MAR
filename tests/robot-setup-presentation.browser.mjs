@@ -14,7 +14,7 @@ const source = { mapId, assetHash: hash, widthM: 10, heightM: 6, widthPx: 200, h
 const metadata = { map_id: mapId, asset_hash: hash, width_px: 200, height_px: 120,
   resolution_m_per_pixel: .05, origin_x_m: -2, origin_y_m: 3, origin_yaw_rad: .4, frame_id: 'map', navigation_reload_safe: true };
 // width_m/height_m are deliberately absent: setup computes physical geometry from the PNG grid.
-const feature = (featureId, label, x, y = 2) => ({ id: featureId, type: 'LANDMARK', label, color: '#334155',
+const feature = (featureId, label, x, y = 2) => ({ id: featureId, type: 'LABEL', label, color: '#334155',
   points: [{ x, y }], fontSizeM: .15, lineWidthM: .03, endpointId: null });
 let published = { source: structuredClone(source), revision: 3, document: { schemaVersion: 1,
   backgroundColor: '#ffffff', rotationDegrees: -20,
@@ -88,8 +88,8 @@ try {
   await expect(map().locator('.mp-map-content')).toHaveAttribute('transform', 'rotate(-20 5 3)');
   await expect(map().locator('[data-pose="verified"]')).toHaveCount(1);
   await expect(map().locator('[data-seed-endpoint]')).toHaveCount(1);
-  closeTo(await markerPoint('[data-pose="verified"]'), await featurePoint('robot-marker', { x: 4, y: 4 }), .01, 'live pose aligns with edited landmark');
-  closeTo(await markerPoint('[data-seed-endpoint]'), await featurePoint('endpoint-marker', { x: 7, y: 4 }), .01, 'saved endpoint aligns with edited landmark');
+  closeTo(await markerPoint('[data-pose="verified"]'), await featurePoint('robot-marker', { x: 4, y: 4 }), .01, 'live pose aligns with the map label');
+  closeTo(await markerPoint('[data-seed-endpoint]'), await featurePoint('endpoint-marker', { x: 7, y: 4 }), .01, 'saved endpoint aligns with the map label');
   const initialView = await svg().getAttribute('viewBox');
   await button('Phóng to bản đồ thiết lập').click();
   await expect(svg()).not.toHaveAttribute('viewBox', initialView);

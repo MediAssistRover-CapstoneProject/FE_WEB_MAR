@@ -1,4 +1,4 @@
-import { insideMap, worldToLocal } from './mapPresentation.js';
+import { insideMap, presentationFeatureKind, worldToLocal } from './mapPresentation.js';
 import { fullMapOutline } from './mapDisplayImage.js';
 
 // Presentation transforms never change the map's local grid or ROS coordinates.
@@ -52,7 +52,7 @@ export function rotationBounds(source, degrees = 0) {
   return { x: minX === 0 ? 0 : minX, y: minY === 0 ? 0 : minY, width: maxX - minX, height: maxY - minY };
 }
 
-export const isVisibleMapFeature = feature => feature.type !== 'DOOR' && feature.type !== 'CORRIDOR';
+export const isVisibleMapFeature = feature => !['DOOR', 'CORRIDOR', 'LANDMARK'].includes(presentationFeatureKind(feature));
 
 export function contentBounds(source, features = [], endpoints = [], degrees = 0, { outline = [], localPoints = [] } = {}) {
   const full = rotationBounds(source, degrees);

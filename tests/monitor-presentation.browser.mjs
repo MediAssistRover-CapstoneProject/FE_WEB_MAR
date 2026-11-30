@@ -11,14 +11,15 @@ const r = .05, c = Math.cos(.4), s = Math.sin(.4), h = 120;
 const metadata = { map_id: id(1), asset_hash: source.assetHash, width_m: 10, height_m: 6, width_px: 200, height_px: 120,
   resolution_m_per_pixel: r, origin_x_m: -2, origin_y_m: 3, origin_yaw_rad: .4, frame_id: 'map',
   pixel_center_to_map: [[r*c, r*s, -2+r*c*.5-r*s*(h-.5)], [r*s, -r*c, 3+r*s*.5+r*c*(h-.5)], [0, 0, 1]] };
-const feature = (name, x) => ({ id: name, type: 'LANDMARK', label: name === 'robot-marker' ? 'Vị trí trên bản đã sửa' : 'Điểm đích đã sửa',
+const feature = (name, x) => ({ id: name, type: 'LABEL', label: name === 'robot-marker' ? 'Vị trí trên bản đã sửa' : 'Điểm đích đã sửa',
   color: '#334155', points: [{ x, y: 2 }], fontSizeM: .15, lineWidthM: .03, endpointId: null });
 const room = { id: 'exam-room', type: 'ROOM', label: 'Phòng khám Nội tổng quát', color: '#334155',
   points: [{ x: 1, y: 2 }, { x: 3, y: 2 }, { x: 3, y: 4 }, { x: 1, y: 4 }], fontSizeM: .22, lineWidthM: .03, endpointId: id(8) };
 const savedDoor = { ...room, id: 'saved-door', type: 'DOOR', label: 'Ký hiệu cửa cũ', points: [{ x: 1, y: 1 }, { x: 2, y: 1 }] };
 const savedCorridor = { ...room, id: 'saved-corridor', type: 'CORRIDOR', label: 'Lối đi đã vẽ' };
+const savedLandmark = { ...feature('old-sign', 9), type: 'LANDMARK', label: 'Ký hiệu cũ' };
 let published = { source: structuredClone(source), revision: 3, document: { schemaVersion: 1, backgroundColor: '#ffffff',
-  rotationDegrees: -20, features: [room, savedDoor, savedCorridor, feature('robot-marker', 4), feature('destination-marker', 7)] } }, presentationStatus = 200;
+  rotationDegrees: -20, features: [room, savedDoor, savedCorridor, savedLandmark, feature('robot-marker', 4), feature('destination-marker', 7)] } }, presentationStatus = 200;
 const robot = { robotId: id(2), currentMapId: id(1), robotName: 'MAR-01', status: 'BUSY' };
 const job = { jobId: id(3), robotId: id(2), status: 'RUNNING', jobCode: 'MAP-TEST', schemaVersion: 3, beOrchestrated: true, inputJson: { endpointId: id(5) } };
 const endpoint = { endpointId: id(5), mapId: id(1), endpointName: 'Quầy tiếp đón', active: true, ...localToWorld({ x: 7, y: 2 }, source) };
@@ -87,7 +88,7 @@ try {
   await expect(canvas.locator('.rm-position')).toHaveCount(1);
   await expect(canvas.locator('.rm-plan')).toHaveCount(1);
   await expect(canvas.locator('image')).toHaveCount(0);
-  await expect(canvas.locator('[data-feature-id="saved-door"], [data-feature-id="saved-corridor"]')).toHaveCount(0);
+  await expect(canvas.locator('[data-feature-id="saved-door"], [data-feature-id="saved-corridor"], [data-feature-id="old-sign"]')).toHaveCount(0);
   const zoneLayer = canvas.locator('polygon[data-zone-id]'), pointLayer = canvas.locator('circle[data-endpoint-id]');
   await expect(zoneLayer).toHaveCount(2);
   await expect(pointLayer).toHaveCount(2);
@@ -162,7 +163,7 @@ try {
   await expect(canvas).toHaveAttribute('data-map-view', 'published');
   await expect(canvas.locator('image')).toHaveCount(1);
   await expect(canvas.locator('.mp-map-content')).toHaveAttribute('transform', 'rotate(-20 5 3)');
-  published.document.features = [savedDoor, savedCorridor]; published.document.rotationDegrees = -25; await refresh();
+  published.document.features = [savedDoor, savedCorridor, savedLandmark]; published.document.rotationDegrees = -25; await refresh();
   await expect(canvas.locator('.mp-map-content')).toHaveAttribute('transform', 'rotate(-25 5 3)');
   await expect(canvas.locator('image')).toHaveCount(1);
   await expect(canvas.locator('[data-feature-id]')).toHaveCount(0);

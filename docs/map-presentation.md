@@ -2,7 +2,7 @@
 
 Mở **Bản đồ → Thư viện bản đồ → Chỉnh giao diện map**, hoặc tab **Chỉnh giao diện** sau khi chọn map đã quét. Đường dẫn: `/admin/map?mapId=<UUID>&stage=presentation`.
 
-Map LiDAR thật được tải làm ảnh nền. Kéo để vẽ phòng. Với đa giác và tường, bấm lần lượt các đỉnh. Với ký hiệu, bấm vào vị trí cần đặt. Chọn đối tượng để kéo, sửa từng đỉnh, tên, màu, kích thước chữ, thứ tự lớp hoặc gắn endpoint có thật thuộc map. Có hoàn tác/làm lại, phóng to, vừa khung và công cụ kéo bản đồ. Thanh độ mờ giúp đối chiếu với ảnh thô. Bật **Xem bản đẹp** để ẩn nền thô và kiểm tra phần đã vẽ.
+Map LiDAR thật được tải làm ảnh nền. Kéo để vẽ phòng. Với đa giác và tường, bấm lần lượt các đỉnh. Chọn **Trạm sạc** rồi bấm vào vị trí cần đặt trên bản đồ. Chọn đối tượng để kéo, sửa từng đỉnh, tên, màu, kích thước chữ, thứ tự lớp hoặc gắn endpoint có thật thuộc map. Có hoàn tác/làm lại, phóng to, vừa khung và công cụ kéo bản đồ. Thanh độ mờ giúp đối chiếu với ảnh thô. Bật **Xem bản đẹp** để ẩn nền thô và kiểm tra phần đã vẽ.
 
 **Bắt dính** giúp đặt đỉnh mới theo góc, cạnh hoặc đường gióng của phòng và tường đã vẽ. Khi thu phóng bản đồ, khoảng bắt dính tính bằng pixel trên màn hình. Giữ **Alt** để vẽ tự do hoặc **Shift** để khóa đoạn vẽ theo trục ngang hoặc dọc của màn hình, kể cả khi xoay bản đồ.
 
@@ -18,9 +18,9 @@ Thanh công cụ nằm ngang trên canvas. Bảng thuộc tính bên phải hi�
 
 Với bản đã áp dụng góc xoay, **Về 0° → Áp dụng bản đồ** đưa bản xuất bản về hướng gốc, kể cả khi không có đối tượng. Bản mới trống ở góc 0° vẫn chưa cần xuất bản. Khi nhập góc, Enter áp dụng giá trị; Ctrl+S lưu cả góc vừa nhập.
 
-Cuộn chuột để zoom tại con trỏ hoặc giữ **Space + kéo** để di chuyển map. Dùng **V** để chọn, **H** để kéo map, **R** để vẽ phòng, **P** để vẽ đa giác, **W** để vẽ tường và **L** để đặt ký hiệu. **Ctrl+S** lưu nháp, **Ctrl+Z / Ctrl+Shift+Z** hoàn tác/làm lại, **Delete** xóa đối tượng đang chọn. Phím vẽ không kích hoạt khi đang nhập tên hoặc tọa độ. Có nút nhân bản, ẩn/hiện điểm đích và mở rộng vùng vẽ.
+Cuộn chuột để zoom tại con trỏ hoặc giữ **Space + kéo** để di chuyển map. Dùng **V** để chọn, **H** để kéo map, **R** để vẽ phòng, **P** để vẽ đa giác, **W** để vẽ tường và **C** để đặt trạm sạc. **Ctrl+S** lưu nháp, **Ctrl+Z / Ctrl+Shift+Z** hoàn tác/làm lại, **Delete** xóa đối tượng đang chọn. Phím vẽ không kích hoạt khi đang nhập tên hoặc tọa độ. Có nút nhân bản, ẩn/hiện điểm đích và mở rộng vùng vẽ.
 
-**Điểm đích:** chỉ hiện để đối chiếu vị trí khi chỉnh sửa. **Xem trước** luôn ẩn các chấm endpoint, kể cả điểm đã gắn với phòng/ký hiệu; tùy chọn **Điểm đích** được bỏ chọn và khóa trong chế độ này. Khi thoát xem trước, tùy chọn trở về trạng thái trước đó. Việc ẩn/hiện không thay đổi tọa độ hoặc liên kết endpoint.
+Bật **Điểm đích** để xem các điểm đã lưu trên bản đồ. Điểm sạc có biểu tượng tia sét.
 
 Đây là công cụ vẽ/chỉnh lớp trình bày trên map đã quét, chưa tự nhận diện phòng/tường từ ảnh LiDAR. Không xóa vật cản hoặc thay đổi ảnh PGM/YAML điều hướng. Nếu ẩn map thô, những phần chưa vẽ lại sẽ chưa xuất hiện trong bản đẹp.
 
@@ -40,7 +40,7 @@ Tất cả nằm dưới `/api/v1/maps/{mapId}/presentation`:
 
 `document` có `schemaVersion: 1`, `backgroundColor` dạng `#RRGGBB`, `features` (tối đa 500). Mỗi feature có `id`, `type` (`ROOM`, `CORRIDOR`, `WALL`, `DOOR`, `LABEL`, `LANDMARK`), `label`, `color`, `points: [{x,y}]`, `lineWidthM`, `fontSizeM`, `endpointId` hoặc null.
 
-Trình chỉnh sửa và bản đồ đã áp dụng bỏ qua các đối tượng `DOOR` và `CORRIDOR` trong bản vẽ cũ. Phòng, ký hiệu, vùng vận hành và điểm đích được hiển thị theo loại đối tượng, kể cả khi tên có chữ “Cửa” hoặc “Hành lang”.
+Bản vẽ cũ vẫn lưu cửa, hành lang và ký hiệu thông thường. Trình chỉnh sửa và bản đồ đã áp dụng ẩn các đối tượng này. Trạm sạc hiển thị theo loại đối tượng, kể cả khi đổi tên.
 
 `rotationDegrees` là góc hiển thị theo chiều kim đồng hồ trong SVG, giới hạn −180…180°. Trường thiếu/null ở bản vẽ cũ mặc định 0°. Đây là metadata trình bày, không cộng vào `source.originYawRad`. Lưu trong JSON hiện có, không cần migration bảng. Cần triển khai BE có DTO `rotationDegrees` cùng FE; nếu BE cũ bỏ góc khi lưu, FE báo lỗi và giữ bản chỉnh chưa lưu để thử lại sau khi cập nhật BE.
 

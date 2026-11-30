@@ -10,8 +10,9 @@ const oldDoor = { ...savedDoor, id: 'two-point-door', label: 'Cửa hai điểm'
 const corridor = { ...savedDoor, id: 'saved-corridor', type: 'CORRIDOR', label: 'Hành lang đã vẽ',
   points: [{ x: 1, y: 1 }, { x: 7, y: 1 }, { x: 7, y: 2 }, { x: 1, y: 2 }] };
 const wall = { ...savedDoor, id: 'wall', type: 'WALL', label: 'Tường hành lang', points: [{ x: 1, y: 2 }, { x: 7, y: 2 }] };
-const landmark = { ...savedDoor, id: 'lobby', type: 'LANDMARK', label: 'Cửa tiếp đón', points: [{ x: 4, y: 4 }] };
-let entry = { source: structuredClone(source), revision: 1, draft: { schemaVersion: 1, backgroundColor: '#ffffff', rotationDegrees: 0, features: [wall, savedDoor, corridor, landmark, oldDoor] }, published: null, publishedRevision: null, publishedAt: null, sourceChanged: false };
+const lobbyLabel = { ...savedDoor, id: 'lobby', type: 'LABEL', label: 'Cửa tiếp đón', points: [{ x: 4, y: 4 }] };
+const savedLandmark = { ...lobbyLabel, id: 'legacy-symbol', type: 'LANDMARK', label: 'Ký hiệu lối vào' };
+let entry = { source: structuredClone(source), revision: 1, draft: { schemaVersion: 1, backgroundColor: '#ffffff', rotationDegrees: 0, features: [wall, savedDoor, corridor, lobbyLabel, oldDoor, savedLandmark] }, published: null, publishedRevision: null, publishedAt: null, sourceChanged: false };
 const writes = [], errors = [];
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXECUTABLE || 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
 const page = await browser.newPage({ viewport: { width: 1600, height: 1050 } });
@@ -40,10 +41,11 @@ const svg = page.locator('.mp-canvas'), content = svg.locator('.mp-map-content')
 const layers = page.locator('.mp-layers button');
 const layerCount = page.locator('.mp-layers-heading span');
 async function expectLegacyShapesHidden() {
-  await expect(content.locator('[data-feature-id="saved-door"], [data-feature-id="two-point-door"], [data-feature-id="saved-corridor"], .mp-door-symbol')).toHaveCount(0);
+  await expect(content.locator('[data-feature-id="saved-door"], [data-feature-id="two-point-door"], [data-feature-id="saved-corridor"], [data-feature-id="legacy-symbol"], .mp-door-symbol')).toHaveCount(0);
   await expect(layers.filter({ hasText: savedDoor.label })).toHaveCount(0);
   await expect(layers.filter({ hasText: oldDoor.label })).toHaveCount(0);
   await expect(layers.filter({ hasText: corridor.label })).toHaveCount(0);
+  await expect(layers.filter({ hasText: savedLandmark.label })).toHaveCount(0);
   await expect(content.getByText(corridor.label, { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Đổi phía mở|Đổi bên bản lề/ })).toHaveCount(0);
 }
@@ -59,18 +61,19 @@ try {
   await expect(layers).toHaveCount(2);
   await expect(content.locator('[data-feature-id="wall"] > polyline')).toHaveAttribute('points', '1,4 7,4');
   await expect(content.getByText(wall.label, { exact: true })).toBeVisible();
-  await expect(content.getByText(landmark.label, { exact: true })).toBeVisible();
+  await expect(content.getByText(lobbyLabel.label, { exact: true })).toBeVisible();
   assert.equal(writes.length, 0);
 
-  // A place named "Cửa" remains a regular landmark. Saving the visible edit preserves older records.
-  await layers.filter({ hasText: landmark.label }).click();
+  // A label can include "Cửa". Saving its edit preserves hidden features.
+  await layers.filter({ hasText: lobbyLabel.label }).click();
   const renamed = 'Cửa tiếp đón chính';
   await page.getByLabel('Tên hiển thị', { exact: true }).fill(renamed);
   await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Đã lưu bản nháp' })).toBeVisible();
   assert.deepEqual(entry.draft.features.filter(f => f.type === 'DOOR'), [savedDoor, oldDoor]);
   assert.deepEqual(entry.draft.features.find(f => f.id === corridor.id), corridor);
-  assert.equal(entry.draft.features.find(f => f.id === landmark.id).label, renamed);
+  assert.deepEqual(entry.draft.features.find(f => f.id === savedLandmark.id), savedLandmark);
+  assert.equal(entry.draft.features.find(f => f.id === lobbyLabel.id).label, renamed);
 
   await page.getByRole('checkbox', { name: 'Xem bản đẹp' }).check();
   await expect(content.getByText(renamed, { exact: true })).toBeVisible();
@@ -83,7 +86,7 @@ try {
   await expectLegacyShapesHidden();
 
   const writeCount = writes.length;
-  entry = { ...entry, draft: { ...entry.draft, features: [savedDoor, corridor, oldDoor] }, published: null, publishedRevision: null };
+  entry = { ...entry, draft: { ...entry.draft, features: [savedDoor, corridor, oldDoor, savedLandmark] }, published: null, publishedRevision: null };
   await page.setViewportSize({ width: 390, height: 950 });
   await page.reload();
   await expect(layerCount).toHaveText('0');

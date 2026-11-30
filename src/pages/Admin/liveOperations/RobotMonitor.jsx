@@ -243,6 +243,7 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
           rotationDegrees={published?.document.rotationDegrees ?? null} viewReset={viewReset} />
       </Suspense> : saved && published ? <MapPresentationCanvas source={published.source} document={published.document} preview labelsAboveOverlays
         imageUrl={scan.url || saved.url}
+        endpointSpan={fittedSpan / pixelsPerMeter}
         viewBox={viewBox}
         role={charger ? 'group' : 'img'} aria-label="Bản đồ đã chỉnh sửa với vùng, điểm đích, vị trí robot và lộ trình">
         <g transform={`scale(${published.source.widthM / width} ${published.source.heightM / height})`}>{overlay}</g>

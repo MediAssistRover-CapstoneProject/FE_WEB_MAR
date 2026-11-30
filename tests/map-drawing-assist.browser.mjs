@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
+import { localToWorld } from '../src/features/facility/mapPresentation.js';
 
 const base = process.env.MAP_TEST_URL || 'http://127.0.0.1:5175';
 const mapId = '11111111-1111-4111-8111-111111111111';
@@ -10,6 +11,7 @@ const wall = feature('reference-wall', 'WALL', 'Tường chéo mẫu', [{ x: 2, 
 const room = feature('reference-room', 'ROOM', 'Phòng mẫu', [{ x: 1, y: 1 }, { x: 3, y: 1 }, { x: 3, y: 2 }, { x: 1, y: 2 }]);
 let entry = { source: structuredClone(source), revision: 1, draft: { schemaVersion: 1, backgroundColor: '#ffffff', rotationDegrees: 20, features: [structuredClone(wall), structuredClone(room)] }, published: null, publishedRevision: null, publishedAt: null, sourceChanged: false };
 const writes = [], errors = [];
+let endpoints = [];
 await mkdir('.workstation-build/map-drawing-assist', { recursive: true });
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXECUTABLE || 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
 const page = await browser.newPage({ viewport: { width: 1600, height: 1050 } });
@@ -23,6 +25,7 @@ await page.route('**/*', async route => {
     if (path.endsWith('/image.png')) return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600"><rect width="1000" height="600" fill="#eef2f7"/><path d="M200 400 600 200M100 500H300V400H100Z" fill="white" stroke="#334155" stroke-width="4"/></svg>' });
     if (path === `/api/v1/maps/${mapId}/presentation`) return respond(entry);
     if (path === '/api/v1/maps') return respond({ content: [{ ...source, mapName: 'Map vẽ nhanh', mapCode: 'F1', versionNo: 1, status: 'ACTIVE' }], totalPages: 1, last: true });
+    if (path === '/api/v1/endpoints') return respond({ content: endpoints, totalPages: 1, last: true });
     return respond({ content: [], totalPages: 1, last: true });
   }
   assert.ok(path.startsWith(`/api/v1/maps/${mapId}/presentation`), `Drawing must only write presentation: ${request.method()} ${path}`);
@@ -69,10 +72,10 @@ async function save() {
   await expect(page.getByRole('status').filter({ hasText: 'Đã lưu bản nháp' })).toBeVisible();
 }
 async function finishWall() { await svg.focus(); await page.keyboard.press('Enter'); }
-async function resetDraft(features) {
+async function resetDraft(features, visibleCount = features.length) {
   entry = { ...entry, revision: entry.revision + 1, draft: { ...entry.draft, features: structuredClone(features) }, published: null, publishedRevision: null, publishedAt: null };
   await page.reload();
-  await expect(layers).toHaveCount(features.filter(f => f.type !== 'DOOR' && f.type !== 'CORRIDOR').length);
+  await expect(layers).toHaveCount(visibleCount);
 }
 const addedWalls = () => entry.draft.features.filter(f => f.type === 'WALL' && f.id !== wall.id);
 const onReferenceWall = p => near((p.x - 2) * 2 - (p.y - 2) * 4, 0, .02);
@@ -153,7 +156,7 @@ try {
 
   // A saved door has no effect on the wall stroke in the editor or after publication.
   const savedDoor = feature('saved-door', 'DOOR', 'Cửa đã lưu', [{ x: 2.8, y: 2.4 }, { x: 5.2, y: 3.6 }, { x: 1.6, y: 4.8 }]);
-  await resetDraft([wall, ...addedWalls(), savedDoor]);
+  await resetDraft([wall, ...addedWalls(), savedDoor], 1 + addedWalls().length);
   await expect(content.locator('[data-feature-id="reference-wall"] > polyline')).toHaveAttribute('points', '2,4 6,2');
   await expect(content.locator('[data-feature-id="saved-door"]')).toHaveCount(0);
 
@@ -199,7 +202,7 @@ try {
   samePoint(addedWalls()[0].points[0], { x: 2.8, y: 2.4 });
   samePoint(addedWalls()[0].points[1], { x: 5, y: 4 });
 
-  await resetDraft([wall, savedDoor]);
+  await resetDraft([wall, savedDoor], 1);
   await layers.filter({ hasText: wall.label }).click();
 
   // Undo while a pointer remains held must end that gesture. A later move from
@@ -223,9 +226,72 @@ try {
   await expect(snap).toBeVisible();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Smart drawing controls fit mobile');
   await page.screenshot({ path: '.workstation-build/map-drawing-assist/mobile.png', fullPage: true });
+
+  const stationPoint = { x: 4.4, y: 2.3 };
+  const chargerId = '22222222-2222-4222-8222-222222222222';
+  endpoints = [
+    { endpointId: chargerId, endpointType: 'CHARGER', endpointName: 'Đế sạc tầng 1', ...localToWorld(stationPoint, source) },
+    { endpointId: 'waypoint', endpointType: 'WAYPOINT', endpointName: 'Điểm thường', ...localToWorld({ x: 3.2, y: 3 }, source) },
+  ].map(point => ({ ...point, mapId, active: true, accessible: true }));
+  const landmark = feature('charger-sign', 'LANDMARK', 'Trạm sạc', [{ x: 5, y: 3.6 }]);
+  await page.setViewportSize({ width: 1600, height: 1050 });
+  await resetDraft([wall, landmark], 1);
+  await expect(content.locator('[data-feature-id="charger-sign"]')).toHaveCount(0);
+  await expect(page.getByRole('toolbar').getByRole('button', { name: /ký hiệu/i })).toHaveCount(0);
+  await svg.focus();
+  await page.keyboard.press('l');
+  await click(stationPoint);
+  await expect(layers).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Chọn (V)', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const glyph = '[data-charging-station="true"]';
+  const placedStations = content.locator(`[data-feature-id] ${glyph}`);
+  await expect(content.locator(`[data-endpoint-id="${chargerId}"] ${glyph}`)).toBeVisible();
+  await expect(content.locator(`[data-endpoint-id="waypoint"] ${glyph}`)).toHaveCount(0);
+  await expect(placedStations).toHaveCount(0);
+  await page.getByRole('toolbar').getByRole('button', { name: /trạm sạc/i }).click();
+  await click(stationPoint);
+  await expect(placedStations).toHaveCount(1);
+  await page.getByRole('button', { name: '↶ Hoàn tác', exact: true }).click();
+  await expect(placedStations).toHaveCount(0);
+  await page.getByRole('button', { name: '↷ Làm lại', exact: true }).click();
+  await expect(placedStations).toHaveCount(1);
+  await click(stationPoint);
+  await name.fill('Sạc tầng 1');
+  const linkCharger = page.getByRole('combobox', { name: /^Điểm sạc liên kết/ });
+  await expect(linkCharger.locator('option[value="waypoint"]')).toHaveCount(0);
+  await linkCharger.selectOption(chargerId);
+  await expect(content.locator(`[data-endpoint-id="${chargerId}"] ${glyph}`)).toHaveCount(0);
+  const showEndpoints = page.getByRole('checkbox', { name: 'Điểm đích', exact: true });
+  await showEndpoints.uncheck();
+  await expect(placedStations).toHaveCount(1);
+  await showEndpoints.check();
+  await page.getByRole('button', { name: /Nhân bản/ }).click();
+  await expect(placedStations).toHaveCount(2);
+  const copy = await screen({ x: stationPoint.x + .15, y: stationPoint.y + .15 });
+  const movedPoint = { x: 6.25, y: 2.15 };
+  const moved = await screen(movedPoint);
+  await page.mouse.move(copy.x, copy.y); await page.mouse.down();
+  await page.mouse.move(moved.x, moved.y, { steps: 8 }); await page.mouse.up();
+  await save();
+  const stations = entry.draft.features.filter(item => item.id !== wall.id && item.id !== landmark.id);
+  assert.equal(stations.length, 2);
+  assert.notEqual(stations[0].id, stations[1].id);
+  assert.equal(stations[0].endpointId, chargerId);
+  assert.equal(stations[1].endpointId, null);
+  assert.equal(stations[0].label, 'Sạc tầng 1');
+  samePoint(stations[0].points[0], stationPoint);
+  samePoint(stations[1].points[0], movedPoint);
+  await page.reload();
+  await expect(placedStations).toHaveCount(2);
+  await expect(content.locator('[data-feature-id="charger-sign"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
+  assert.deepEqual(entry.published.features, entry.draft.features);
+  assert.deepEqual(entry.published.features.find(f => f.id === landmark.id), landmark);
+  await svg.screenshot({ path: '.workstation-build/map-drawing-assist/charging-stations.png' });
   assert.ok(writes.every(item => item.path.startsWith(`/api/v1/maps/${mapId}/presentation`)));
   assert.deepEqual(errors, []);
-  console.log('PASS: snapping, free drawing, axis lock, continuous walls, hidden doors, undo during dragging, publishing and mobile layout.');
+  console.log('PASS: drawing, mobile layout, charger icons, placement, undo/redo, linking, duplication, save/reload and publication.');
 } catch (error) {
   await page.screenshot({ path: '.workstation-build/map-drawing-assist/failure.png', fullPage: true });
   throw error;

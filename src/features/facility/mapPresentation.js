@@ -10,7 +10,16 @@ export const mapPresentationApi = {
   unpublish: (id, expectedRevision) => apiRequest(`${path(id)}/unpublish`, { method: 'POST', body: { expectedRevision }, retry: false }),
 };
 
-export const featureNames = { ROOM: 'Phòng', CORRIDOR: 'Hành lang', WALL: 'Tường', DOOR: 'Cửa', LABEL: 'Nhãn', LANDMARK: 'Ký hiệu' };
+export const featureNames = { ROOM: 'Phòng', CORRIDOR: 'Hành lang', WALL: 'Tường', DOOR: 'Cửa', LABEL: 'Nhãn', LANDMARK: 'Ký hiệu', CHARGER: 'Trạm sạc' };
+// The v1 presentation API stores single-point symbols as LANDMARKs and preserves their IDs.
+const chargerLandmarkId = /^charger-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export function presentationFeatureKind(feature) {
+  return feature.type === 'LANDMARK' && chargerLandmarkId.test(feature.id) ? 'CHARGER' : feature.type;
+}
+export function newFeatureId(kind) {
+  const id = crypto.randomUUID();
+  return kind === 'CHARGER' ? 'charger-' + id : id;
+}
 export function worldToLocal(point, source) {
   const dx = point.xM - source.originXM, dy = point.yM - source.originYM;
   const c = Math.cos(source.originYawRad), s = Math.sin(source.originYawRad);
@@ -26,9 +35,10 @@ export const featureCenter = feature => ({ x: feature.points.reduce((n, p) => n 
 export function rectangle(a, b) {
   return [{ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y) }, { x: Math.max(a.x, b.x), y: Math.min(a.y, b.y) }, { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y) }, { x: Math.min(a.x, b.x), y: Math.max(a.y, b.y) }];
 }
-export function newFeature(type, points, source) {
+export function newFeature(kind, points, source) {
+  const type = kind === 'CHARGER' ? 'LANDMARK' : kind;
   const scale = Math.max(.05, Math.min(source.widthM, source.heightM) / 35);
-  return { id: crypto.randomUUID(), type, label: type === 'DOOR' ? '' : featureNames[type], color: ({ ROOM: '#dbeafe', CORRIDOR: '#e2e8f0', WALL: '#334155', DOOR: '#334155', LABEL: '#334155', LANDMARK: '#7c3aed' })[type], points, lineWidthM: type === 'DOOR' ? .02 : Math.min(2, Math.max(.01, Math.round(scale / 3 * 100) / 100)), fontSizeM: Math.min(5, Math.max(.05, Math.round(scale * 100) / 100)), endpointId: null,
+  return { id: newFeatureId(kind), type, label: type === 'DOOR' ? '' : featureNames[kind], color: ({ ROOM: '#dbeafe', CORRIDOR: '#e2e8f0', WALL: '#334155', DOOR: '#334155', LABEL: '#334155', LANDMARK: '#7c3aed', CHARGER: '#047857' })[kind], points, lineWidthM: type === 'DOOR' ? .02 : Math.min(2, Math.max(.01, Math.round(scale / 3 * 100) / 100)), fontSizeM: Math.min(5, Math.max(.05, Math.round(scale * 100) / 100)), endpointId: null,
     roomId: null, roomCode: null, roomName: null, roomType: null, departmentCode: type === 'ROOM' ? DEFAULT_ROOM_DEPARTMENT_CODE : null, roomDescription: null, roomPublicVisible: null };
 }
 export function presentationIssues(document, source) {

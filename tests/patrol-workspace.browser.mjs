@@ -25,8 +25,8 @@ const published = {
   document: { schemaVersion: 1, backgroundColor: '#f8fafc', rotationDegrees: 0, features: [
     { id: 'hospital-room', type: 'ROOM', label: 'Phòng tiếp đón', color: '#dbeafe', points: [{ x: .7, y: .6 }, { x: 3, y: .6 }, { x: 3, y: 2 }, { x: .7, y: 2 }], fontSizeM: .2, lineWidthM: .04 },
     { id: 'hospital-wall', type: 'WALL', label: '', color: '#334155', points: [{ x: .7, y: .6 }, { x: 9.3, y: .6 }, { x: 9.3, y: 5.4 }], fontSizeM: .2, lineWidthM: .06 },
-    { id: 'robot-alignment', type: 'LANDMARK', label: 'Vị trí robot', color: '#64748b', points: [{ x: 2.8, y: 3 }], fontSizeM: .12, lineWidthM: .03 },
-    { id: 'checkpoint-alignment', type: 'LANDMARK', label: 'Điểm tiếp đón', color: '#64748b', points: [{ x: 1.5, y: 3 }], fontSizeM: .12, lineWidthM: .03 },
+    { id: 'robot-alignment', type: 'LABEL', label: 'Vị trí robot', color: '#64748b', points: [{ x: 2.8, y: 3 }], fontSizeM: .12, lineWidthM: .03 },
+    { id: 'checkpoint-alignment', type: 'LABEL', label: 'Điểm tiếp đón', color: '#64748b', points: [{ x: 1.5, y: 3 }], fontSizeM: .12, lineWidthM: .03 },
   ] },
 };
 let catalogFailure = false, empty = false, jobs = [], schedules = [], holds = [], round = 1, failCreateResponse = false, createdWorkflow = null;
