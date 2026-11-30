@@ -1,5 +1,5 @@
 import PatrolCheckpointProgress from '../../../components/PatrolCheckpointProgress.jsx';
-import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { readCatalog } from '../../../features/api/backendApi.js';
 import { request } from '../../../features/robotOperations/api.js';
@@ -20,7 +20,7 @@ import { useRobotRealtime } from '../../../features/operations/useRobotRealtime.
 import { robotConnection } from '../../../features/operations/robotConnection.js';
 import MissionProgress from './MissionProgress.jsx';
 import OperationsIcon from './OperationsIcon.jsx';
-import RobotBattery from './RobotBattery.jsx';
+import RobotBattery, { useRobotBatteryRead } from './RobotBattery.jsx';
 import MapRobotMarker from '../../../components/MapRobotMarker.jsx';
 import BrandMark from '../../../components/BrandMark.jsx';
 import './robotMonitor.css';
@@ -38,7 +38,7 @@ const FacilityOverlay = memo(function FacilityOverlay({ zones, endpoints, radius
   </g>;
 });
 
-function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, stepDetail, serverClockOffsetMs }) {
+function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revision, auto, stepDetail, serverClockOffsetMs }) {
   const [maps, setMaps] = useState([]);
   const [catalogError, setCatalogError] = useState('');
   const [chosenMapId, setChosenMapId] = useState('');
@@ -54,6 +54,8 @@ function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, s
   const [zoneData, setZoneData] = useState(null);
   const [showPoints, setShowPoints] = useState(true);
   const [showZones, setShowZones] = useState(true);
+  const [openChargerId, setOpenChargerId] = useState(null);
+  const chargerInfoId = useId();
   useEffect(() => {
     if (!mapId) return;
     const controller = new AbortController();
@@ -146,6 +148,9 @@ function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, s
     .map(item => ({ id: item.endpointId, point: imagePoint(item, meta), name: item.endpointName || item.endpointCode }))
     .filter(item => item.point) : [], [endpoints, mapId, meta]);
   const mapPoints = showPoints ? savedPoints : [];
+  const charger = savedPoints.find(item => item.id === chargerId);
+  const chargerOpen = viewMode === '2d' && !!charger && openChargerId === charger.id;
+  useEffect(() => setOpenChargerId(null), [mapId, chargerId, viewMode]);
   const currentZones = zoneData && zoneData.mapId === mapId && zoneData.assetHash === assetHash ? zoneData : null;
   const savedZones = useMemo(() => meta && currentZones
     ? mapZoneShapes(currentZones.rows, mapId, vertices => imagePolygon(vertices, meta)) : [], [mapId, meta, currentZones]);
@@ -194,6 +199,21 @@ function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, s
       <title>{view.live ? "Vị trí robot hiện tại" : "Vị trí ghi nhận gần nhất · không còn trực tiếp"}</title>
       <MapRobotMarker length={radius * 2.8} live={view.live} />
     </g>}
+    {charger && <g className="rm-charger-target" transform={`translate(${charger.point.x} ${charger.point.y}) rotate(${-rotation}) scale(${radius})`}
+      role="button" tabIndex={0} aria-label={`Điểm sạc · ${charger.name || 'Đã chọn'}`} aria-expanded={chargerOpen} aria-controls={chargerInfoId}
+      onClick={() => setOpenChargerId(chargerOpen ? null : charger.id)} onKeyDown={event => {
+        if (event.key === 'Escape') setOpenChargerId(null);
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setOpenChargerId(chargerOpen ? null : charger.id); }
+      }}>
+      <title>{`Điểm sạc · ${charger.name || 'Đã chọn'}`}</title>
+      <circle r="1.5" fill="transparent" stroke="transparent" strokeWidth="26" vectorEffect="non-scaling-stroke" />
+      <circle r="1.5" fill="none" stroke="white" strokeWidth=".65" />
+      <circle r="1.5" fill="none" stroke="#6d28d9" strokeWidth=".32" />
+      <g transform="translate(1.25 -1.25)">
+        <circle r="1.15" fill="#6d28d9" stroke="white" strokeWidth=".2" />
+        <path d="M .34 -.85 L -.62 .12 H -.1 L -.31 .85 L .68 -.22 H .1 Z" fill="white" />
+      </g>
+    </g>}
   </g>;
   return <section className="rm-card rm-map">
     <header><div className="rm-card-title"><span className="rm-card-icon"><OperationsIcon name="map" /></span><div><h3>Bản đồ trực tiếp</h3><small>{activeMap ? activeMap.mapName + ' · Đang hoạt động · v' + activeMap.versionNo : 'Chưa chọn bản đồ đang hoạt động'}</small></div></div><div className="rm-tools">{maps.length > 1 && <select aria-label="Bản đồ đang hoạt động" value={mapId || ''} onChange={event => setChosenMapId(event.target.value)}><option value="">Chọn bản đồ</option>{maps.map(map => <option key={map.mapId} value={map.mapId}>{map.mapName}</option>)}</select>}
@@ -216,16 +236,20 @@ function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, s
       {saved && viewMode === '3d' ? <Suspense fallback={<p role="status">Đang tải trình xem 3D…</p>}>
         <LiveMap3D asset={saved} position={displayPosition} heading={displayPose?.yawRad - meta.origin_yaw_rad}
           live={view.live} path={validPlan ? planPoints : null} destination={destination} endpoints={mapPoints} zones={mapZones}
+          charger={charger}
           rotationDegrees={published?.document.rotationDegrees ?? null} viewReset={viewReset} />
       </Suspense> : saved && published ? <MapPresentationCanvas source={published.source} document={published.document} preview labelsAboveOverlays
         imageUrl={scan.url || saved.url}
         viewBox={viewBox}
-        role="img" aria-label="Bản đồ đã chỉnh sửa với vùng, điểm đích, vị trí robot và lộ trình">
+        role={charger ? 'group' : 'img'} aria-label="Bản đồ đã chỉnh sửa với vùng, điểm đích, vị trí robot và lộ trình">
         <g transform={`scale(${published.source.widthM / width} ${published.source.heightM / height})`}>{overlay}</g>
-      </MapPresentationCanvas> : saved ? <svg viewBox={viewBox} role="img" aria-label="Bản đồ với vùng, điểm đích, vị trí robot và lộ trình">
+      </MapPresentationCanvas> : saved ? <svg viewBox={viewBox} role={charger ? 'group' : 'img'} aria-label="Bản đồ với vùng, điểm đích, vị trí robot và lộ trình">
         <image href={scan.url || saved.url} width={width} height={height} style={{ imageRendering: 'pixelated' }} />
         {overlay}
       </svg> : <div className="rm-placeholder"><span>⌖</span><p>{error || catalogError || (mapId ? 'Đang tải ảnh bản đồ…' : maps.length > 1 ? 'Chọn bản đồ đang hoạt động để theo dõi.' : 'Chưa có bản đồ đang hoạt động trên máy chủ.')}</p>{error && <button onClick={() => setRetry(n => n + 1)}>Tải lại bản đồ</button>}</div>}
+    </div>
+    <div id={chargerInfoId} hidden={!chargerOpen} className="rm-charger-info" role="status">
+      {chargerOpen && <>Điểm sạc robot đang hướng tới · <strong>{charger.name || 'Điểm sạc đã chọn'}</strong></>}
     </div>
     {showZones && currentZones?.error && <p className="rm-caption" role="status">Chưa cập nhật được vùng trên bản đồ. Hãy bấm Làm mới để thử lại.</p>}
     {saved && viewMode === '3d' && <p className="rm-caption">Mặt bằng 3D từ ảnh gốc. Chiều cao vật cản minh họa 1,2 m. Kéo để xoay, cuộn để thu phóng.</p>}
@@ -233,6 +257,7 @@ function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, s
     <div className="rm-legend">
       {visibleZoneTypes.map(type => <span key={type}><i className="rm-zone-key" style={{ color: zoneColors[type] || '#7c3aed' }} />{ZONE_CATEGORIES[type] || 'Vùng'}</span>)}
       {mapPoints.length > 0 && <span><i className="rm-endpoint-key" />Điểm đích</span>}
+      {charger && <span><i className="rm-charger-key" />Điểm sạc{viewMode === '3d' && charger.name && ` · ${charger.name}`}</span>}
       <span><i className="rm-goal-key" />Đích nhiệm vụ</span><span><i className="rm-blue" />Đường dự kiến</span>
     </div>
     <p className="rm-caption rm-pose-caption">
@@ -246,6 +271,11 @@ export default function RobotMonitor({ jobs, catalogs, auto, revision, onOpen, o
   const robotId = catalogs.robots[0]?.robotId;
   const { snapshot, livePose, error, receivedAt, serverClockOffsetMs } = useRobotRealtime(robotId, auto, revision);
   const [now, setNow] = useState(Date.now()), [tab, setTab] = useState('queue');
+  const policyReading = useRobotBatteryRead(robotId, 'battery-policy', auto, revision);
+  const policyUnavailable = !!policyReading?.error || !!policyReading?.data && now - policyReading.receivedAt > 60000;
+  const policy = policyUnavailable ? null : policyReading?.data;
+  const chargerId = ['RETURN_REQUESTED', 'WAITING_FOR_STOP', 'RETURNING'].includes(policy?.state) ? policy.chargerEndpointId : null;
+  const charger = chargerId && (policy.eligibleChargers?.find(item => item.endpointId === chargerId) || catalogs.endpoints.find(item => item.endpointId === chargerId));
   const [schedules, setSchedules] = useState([]), [scheduleError, setScheduleError] = useState('');
 
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
@@ -292,10 +322,12 @@ export default function RobotMonitor({ jobs, catalogs, auto, revision, onOpen, o
   return <div className="rm-monitor">
     <div className={`rm-robot-bar is-${connection.phase}`}>
       <div className="rm-robot-identity"><span className="rm-robot-avatar"><BrandMark /></span><div><small>ROBOT ĐANG THEO DÕI</small><div className="rm-robot-name"><strong>{[robot?.robotName, robot?.robotCode].find(value => value?.trim() && value.trim().toLowerCase() !== 'string') || 'Robot'}</strong><span className={'rm-pill ' + (connection.connected ? 'is-good' : '')}>{connection.connected ? vi(robot?.status) : connection.phase === 'syncing' ? 'Đang đồng bộ' : 'Chưa có kết nối mới'}</span></div></div></div>
-      <div className="rm-robot-telemetry"><div title={connection.detail + (error ? ` ${error}` : '')}><OperationsIcon name="signal" /><span><small>Kết nối</small><strong>{connection.label}</strong></span></div><RobotBattery key={robotId} robotId={robotId} auto={auto} revision={revision} now={now} /><div className="rm-robot-updated"><OperationsIcon name="time" /><span><small>Lần nhận gần nhất</small><strong>{receivedAt ? new Date(receivedAt).toLocaleTimeString('vi-VN') : 'Đang chờ dữ liệu'}</strong></span></div></div>
+      <div className="rm-robot-telemetry"><div title={connection.detail + (error ? ` ${error}` : '')}><OperationsIcon name="signal" /><span><small>Kết nối</small><strong>{connection.label}</strong></span></div>
+        <RobotBattery key={robotId} robotId={robotId} auto={auto} revision={revision} now={now} policy={policy} policyUnavailable={policyUnavailable} chargerName={charger?.endpointName || charger?.endpointCode} />
+        <div className="rm-robot-updated"><OperationsIcon name="time" /><span><small>Lần nhận gần nhất</small><strong>{receivedAt ? new Date(receivedAt).toLocaleTimeString('vi-VN') : 'Đang chờ dữ liệu'}</strong></span></div></div>
     </div>
     <div className="rm-layout"><div className="rm-left">
-      <RobotMap snapshot={snapshot} livePose={livePose} job={current} endpoints={catalogs.endpoints} fresh={connection.connected} revision={revision} auto={auto} serverClockOffsetMs={serverClockOffsetMs}
+      <RobotMap snapshot={snapshot} livePose={livePose} job={current} endpoints={catalogs.endpoints} chargerId={chargerId} fresh={connection.connected} revision={revision} auto={auto} serverClockOffsetMs={serverClockOffsetMs}
         stepDetail={<MissionProgress current={current} detail={detail} catalogs={catalogs} stale={dataFreshness(detailReceivedAt, now, !!detailError).stale} connected={!!connected} auto={auto} />} />
     </div><aside className="rm-right"><RobotCamera key={robotId} robotId={robotId} placeholderIcon={<OperationsIcon name="camera" />} /><CurrentMission role={role} onCancel={onCancel} current={current} catalogs={catalogs} detail={detail} error={detailError} onOpen={onOpen} /></aside></div>
       <section className="rm-card rm-queue"><header><div className="rm-card-title"><span className="rm-card-icon"><OperationsIcon name="list" /></span><div><h3>Danh sách công việc</h3><small>Các lượt chạy của robot đang theo dõi</small></div></div><span className="rm-card-count">{tab === 'scheduled' ? upcoming.length : rows.length} công việc</span></header>

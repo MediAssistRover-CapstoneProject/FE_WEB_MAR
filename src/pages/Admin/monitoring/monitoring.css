@@ -58,11 +58,14 @@
 .mw-page .mw-alert-row:hover { border-color: #b6ceee; background: #fbfdff; }
 .mw-page .mw-alert-row.is-selected { border-color: #9bbef0; background: #eff5ff; box-shadow: inset 3px 0 #5389de; }
 .mw-row-top, .mw-row-bottom { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-.mw-row-top time, .mw-row-bottom > span:last-child { font-size: 10px; color: #8598af; }
+.mw-row-top time, .mw-row-bottom > span:not(.mw-badge) { font-size: 10px; color: #8598af; }
 .mw-alert-row > strong { display: block; margin-top: 12px; font-size: 13px; line-height: 1.6; }
 .mw-alert-row > p { margin-top: 7px; font-size: 12px; line-height: 1.7; color: #768ba4; overflow-wrap: anywhere; }
 .mw-alert-row > small { display: block; margin-top: 9px; color: #8598af; font-size: 10px; }
 .mw-row-bottom { margin-top: 13px; }
+.mw-alert-entry { position: relative; }
+.mw-alert-entry > .mw-link { position: absolute; right: 16px; bottom: 14px; }
+.mw-alert-entry:has(> .mw-link) .mw-row-bottom { padding-right: 82px; min-height: 24px; }
 .mw-badge { display: inline-flex; align-items: center; padding: 4px 8px; border: 1px solid #dbe8fa; border-radius: 6px; background: #eef4ff; color: #5680b6; font-size: 10px; line-height: 1.5; white-space: nowrap; }
 .mw-danger { color: #b35165; border-color: #f1d9e0; background: #fff0f3; }
 .mw-warning { color: #a07836; border-color: #f1e2c7; background: #fff8e9; }

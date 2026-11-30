@@ -10,6 +10,8 @@ const id = n => `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`;
 const robotId = id(1), mapId = id(2), jobId = id(3), stepId = id(4), workflowId = id(5), hash = 'a'.repeat(64);
 const robot = { robotId, robotName: 'MAR-01', robotCode: 'MAR-01', status: 'BUSY', currentMapId: mapId, mapAssetHash: hash, batteryPercent: 82 };
 const endpoint = { endpointId: id(6), endpointName: 'Phòng 305', mapId, xM: 7.6, yM: 1.2, active: true, accessible: true };
+const charger = { ...endpoint, endpointId: id(46), endpointName: 'Trạm sạc A', endpointType: 'CHARGER', xM: 2.1 };
+const otherCharger = { ...charger, endpointId: id(47), mapId: id(41), endpointName: 'Trạm sạc tầng khác' };
 const job = { jobId, robotId, workflowId, jobCode: 'JOB-20261110-032', status: 'RUNNING', rowVersion: 1, schemaVersion: 3, beOrchestrated: true, selectedJobStepId: stepId, queuedAt: new Date().toISOString(), inputJson: { endpointId: endpoint.endpointId } };
 const steps = [
   { jobStepId: id(7), executionSequenceNo: 1, stepCodeSnapshot: 'PICKUP', stepTypeSnapshot: 'HANDLE_PAYLOAD', status: 'SUCCEEDED' },
@@ -18,6 +20,7 @@ const steps = [
 ];
 let connected = true;
 let battery = { robotId, batteryPercent: 76, fresh: true, ageSec: 1, estimateStatus: 'ESTIMATED' }, batteryStatus = 200;
+let policy = { robotId, state: 'NORMAL', lowThreshold: 10, criticalThreshold: 5, eligibleChargers: [charger] }, policyStatus = 200;
 const jobs = [job, ...[9, 10].map(n => ({ ...job, jobId: id(n), jobCode: `JOB-QUEUE-${n}`, robotId: null, status: 'QUEUED', priority: n, selectedJobStepId: null })),
   { ...job, jobId: id(11), status: 'RECOVERY_REQUIRED', robotId: id(50) }, { ...job, jobId: id(12), status: 'SUCCEEDED' }];
 const writes = [], errors = [];
@@ -51,6 +54,7 @@ await page.route('**/*', async route => {
     assert.equal(req.headers().authorization, 'Bearer fixture');
     return reply(battery, batteryStatus);
   }
+  if (path === `/api/v1/robots/${robotId}/battery-policy`) return reply(policy, policyStatus);
   if (path.endsWith('/snapshot')) return reply({ observedAt: new Date().toISOString(), robot, mqttConnected: connected, heartbeatFresh: connected, dispatchReady: connected, activeJobId: jobId, selectedJobStepId: stepId,
     navigationSession: { sessionId: id(13), state: 'READY', mapId, initialization: { revision: 1 } },
     latestPose: { robotId, jobId, mapId, frameId: 'map', fresh: true, xM: 3.1, yM: 3.0, yawRad: 0, capturedAt: new Date().toISOString() },
@@ -63,7 +67,7 @@ await page.route('**/*', async route => {
   const selected = jobs.find(item => path === `/api/v1/jobs/${item.jobId}`);
   if (selected) return reply({ job: selected, steps: selected.jobId === jobId ? steps : [] });
   if (path === '/api/v1/workflows/published') return reply([{ workflowId, workflowName: 'Giao thuốc đến phòng bệnh' }]);
-  if (path === '/api/v1/endpoints') return list([endpoint]);
+  if (path === '/api/v1/endpoints') return list([endpoint, charger, otherCharger]);
   return list([]);
 });
 try {
@@ -75,6 +79,7 @@ try {
   await expect(page.locator('.lo-explorer')).not.toHaveAttribute('open', '');
   await expect(page.locator('.lo-metric strong')).toHaveText(['3', '2', '1', '1']);
   await expect(page.locator('.rm-robot-battery strong')).toHaveText('76%');
+  await expect(page.locator('a.rm-robot-battery')).toHaveAttribute('href', `/admin/robots?tab=battery&robotId=${robotId}`);
   const checkMonitorLayout = async width => {
     const connection = await page.locator('.rm-robot-telemetry > div').first().boundingBox();
     const batteryBounds = await page.locator('.rm-robot-battery').boundingBox();
@@ -149,13 +154,45 @@ try {
   // Battery uses its dedicated endpoint, updates automatically and never treats missing values as 0%.
   battery = { ...battery, batteryPercent: 18 };
   await expect(page.locator('.rm-robot-battery strong')).toHaveText('18%', { timeout: 20000 });
-  await expect(page.locator('.rm-robot-battery')).toHaveClass(/is-low/);
-  await expect(page.locator('.rm-battery-note')).toHaveText('Pin yếu');
-  await page.screenshot({ path: `${output}/battery-low.png`, fullPage: true });
+  await expect(page.locator('.rm-robot-battery')).toHaveClass(/is-good/);
   const refreshBattery = async (value, status = 200) => {
     battery = value; batteryStatus = status;
     await page.getByRole('button', { name: 'Làm mới', exact: true }).click();
   };
+  await refreshBattery({ ...battery, batteryPercent: 10.01 });
+  await expect(page.locator('.rm-robot-battery strong')).toHaveText('10.01%');
+  await expect(page.locator('.rm-robot-battery')).toHaveClass(/is-good/);
+  await refreshBattery({ ...battery, batteryPercent: 10 });
+  await expect(page.locator('.rm-robot-battery')).toHaveClass(/is-low/);
+  await expect(page.locator('.rm-battery-note')).toHaveText('Pin thấp');
+  await page.screenshot({ path: `${output}/battery-low.png`, fullPage: true });
+  policy = { ...policy, state: 'RETURNING', chargerEndpointId: charger.endpointId };
+  await refreshBattery({ ...battery, batteryPercent: 5 });
+  await expect(page.locator('.rm-robot-battery')).toHaveClass(/is-critical/);
+  await expect(page.locator('.rm-robot-battery')).toContainText('Đang về điểm sạc · Trạm sạc A');
+  await expect(page.locator('.rm-charger-target title')).toHaveText('Điểm sạc · Trạm sạc A');
+  const station = page.getByRole('button', { name: 'Điểm sạc · Trạm sạc A', exact: true });
+  await station.click();
+  await expect(page.locator('.rm-charger-info')).toContainText('Trạm sạc A');
+  await station.press('Escape');
+  await expect(page.locator('.rm-charger-info')).toBeHidden();
+  await station.press('Enter');
+  await expect(station).toHaveAttribute('aria-expanded', 'true');
+  policy = { ...policy, chargerEndpointId: otherCharger.endpointId, eligibleChargers: [otherCharger] };
+  await refreshBattery(battery);
+  await expect(page.locator('.rm-charger-target')).toHaveCount(0);
+  await expect(page.locator('.rm-charger-info')).toBeHidden();
+  policy = { ...policy, state: 'BLOCKED', blockedReason: 'MISSING_CHARGER' };
+  await refreshBattery(battery);
+  await expect(page.locator('.rm-robot-battery')).toContainText('Chưa cấu hình điểm sạc');
+  policy = { ...policy, state: 'NORMAL', blockedReason: null, lowThreshold: 15, criticalThreshold: 7 };
+  await refreshBattery({ ...battery, batteryPercent: 13 });
+  await expect(page.locator('.rm-robot-battery')).toHaveClass(/is-low/);
+  policyStatus = 503;
+  await refreshBattery({ ...battery, batteryPercent: 60 });
+  await expect(page.locator('.rm-robot-battery strong')).toHaveText('60%');
+  await expect(page.locator('.rm-robot-battery')).toContainText('Chưa cập nhật trạng thái về sạc');
+  policyStatus = 200;
   await refreshBattery({ ...battery, batteryPercent: 0 });
   await expect(page.locator('.rm-robot-battery strong')).toHaveText('0%');
   await refreshBattery({ ...battery, batteryPercent: null });
@@ -163,10 +200,10 @@ try {
   await expect(page.locator('.rm-battery-note')).toHaveText('Chưa có dữ liệu');
   await expect(page.locator('.rm-robot-battery')).not.toHaveClass(/is-low/);
   await refreshBattery({ ...battery, batteryPercent: '76.4', fresh: false, estimateStatus: 'STALE' });
-  await expect(page.locator('.rm-robot-battery strong')).toHaveText('76%');
+  await expect(page.locator('.rm-robot-battery strong')).toHaveText('76.4%');
   await expect(page.locator('.rm-battery-note')).toHaveText('Dữ liệu cũ');
   await refreshBattery({ message: 'Battery temporarily unavailable' }, 503);
-  await expect(page.locator('.rm-robot-battery strong')).toHaveText('76%');
+  await expect(page.locator('.rm-robot-battery strong')).toHaveText('76.4%');
   await expect(page.locator('.rm-battery-note')).toHaveText('Lần gần nhất · Lỗi cập nhật');
   await refreshBattery({ robotId: id(99), batteryPercent: 99, fresh: true });
   await expect(page.locator('.rm-robot-battery')).toHaveAttribute('title', 'Dữ liệu pin không khớp robot.');

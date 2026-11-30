@@ -12,9 +12,11 @@ let responseAccount = account;
 const robotId = id(2), workflowId = id(3), zoneId = id(4), mapId = id(5), jobId = id(6);
 const now = () => new Date().toISOString();
 const alerts = [
-  { alertId: id(11), rowVersion: 1, notificationType: 'LOW_BATTERY', severity: 'WARNING', status: 'OPEN', message: 'Robot cần được đưa về vị trí sạc.', requireAck: true, ackPolicy: 'ANY', createdAt: now(), recipients: [{ accountId: account.accountId }] },
+  { alertId: id(11), rowVersion: 1, notificationType: 'LOW_BATTERY', severity: 'WARNING', status: 'OPEN', message: 'Robot cần được đưa về vị trí sạc.', requireAck: true, ackPolicy: 'ANY', createdAt: now(), dataJson: { robot_id: robotId, robot_code: 'MAR-01' }, recipients: [{ accountId: account.accountId }] },
   { alertId: id(12), rowVersion: 1, notificationType: 'DELIVERY_ARRIVED', severity: 'INFO', status: 'OPEN', message: 'Robot đã đến phòng 305.', requireAck: false, createdAt: now(), recipients: [] },
   { alertId: id(13), rowVersion: 1, notificationType: 'WORKFLOW_FAILURE', severity: 'CRITICAL', status: 'OPEN', message: 'Công việc cần đối soát.', requireAck: true, createdAt: now(), dataJson: { job_id: jobId }, recipients: [{ accountId: account.accountId }] },
+  { alertId: id(14), notificationType: 'CRITICAL_BATTERY', severity: 'CRITICAL', status: 'OPEN', message: 'Mức pin đã chạm ngưỡng nguy cấp.', createdAt: now(), dataJson: { robot_id: robotId } },
+  { alertId: id(15), notificationType: 'BATTERY_RETURN_BLOCKED', severity: 'CRITICAL', status: 'OPEN', message: 'Chưa có điểm sạc hợp lệ.', createdAt: now(), dataJson: { robot_id: robotId } },
 ];
 const auditRows = Array.from({ length: 45 }, (_, index) => ({ auditLogId: id(100 + index), accountId: index === 0 ? id(77) : index % 2 ? account.accountId : id(88), actorUsername: index === 0 ? 'other-admin' : index % 2 ? 'admin' : 'staff', actionCode: index % 2 ? 'TOKEN_REFRESHED' : 'WORKFLOW_PUBLISHED', entityType: index % 2 ? 'Account' : 'Workflow', entityId: workflowId, occurredAt: now(), beforeData: { status: 'DRAFT' }, afterData: { status: 'PUBLISHED' } }));
 const detection = { detectionEventId: id(201), robotId, mapId, zoneId, eventType: 'SUSPECTED_FALL', confidenceScore: .92, xM: 2.2, yM: 3.1, locationBasis: 'OBJECT', evidenceRef: 'javascript:alert(1)', detectedAt: now() };
@@ -67,9 +69,39 @@ const screenshot = async name => { await page.screenshot({ path: `${output}/${na
 const confirm = async () => { const dialog = page.getByRole('dialog'); await dialog.getByRole('checkbox').check(); await dialog.getByRole('button', { name: 'Xác nhận', exact: true }).click(); };
 try {
   await mkdir(output, { recursive: true });
-  await page.goto(`${base}/admin/alerts`);
+  const otherRobotAlerts = Array.from({ length: 102 }, (_, index) => ({
+    ...alerts[0], alertId: id(500 + index), message: 'Pin thấp ở robot khác',
+    dataJson: { robot_id: id(99), robot_code: 'MAR-99' },
+  }));
+  alerts.unshift(...otherRobotAlerts);
+  await page.goto(`${base}/admin/alerts?type=BATTERY&status=OPEN&robotId=${robotId}`);
+  await expect(page.locator('.mw-alert-row')).toHaveCount(3);
+  await expect(page.locator('.mw-pagination')).toContainText('3 kết quả · Trang 1 / 1');
+  await expect(page.getByText('Cảnh báo pin của MAR-01')).toBeVisible();
+  await expect(page.getByText('Pin thấp ở robot khác')).toHaveCount(0);
+  assert.ok(reads.some(row => row.query.type === 'LOW_BATTERY' && row.query.page === '1'), 'finds the linked robot beyond the first server page');
+  assert.ok(reads.every(row => !row.query.robotId), 'the API has no robotId alert filter');
+  await page.getByRole('navigation', { name: 'Trạng thái cảnh báo' }).getByRole('button', { name: 'Đã tiếp nhận', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`robotId=${robotId}`));
+  await page.getByRole('navigation', { name: 'Trạng thái cảnh báo' }).getByRole('button', { name: 'Đang mở', exact: true }).click();
+  await expect(page.locator('.mw-alert-row')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Xem tất cả robot' }).click();
+  await expect(page.getByRole('button', { name: /Pin thấp ở robot khác/ }).first()).toBeVisible();
+  assert.equal(new URL(page.url()).searchParams.get('robotId'), null);
+  alerts.splice(0, otherRobotAlerts.length);
+  await page.goto(`${base}/admin/alerts?type=BATTERY&status=OPEN`);
+  await expect(page.getByLabel('Loại thông báo', { exact: true })).toHaveValue('BATTERY');
+  await expect(page.locator('.mw-alert-row')).toHaveCount(3);
+  await expect(page.getByRole('region', { name: 'Danh sách cảnh báo' }).getByRole('link', { name: 'Xem robot MAR-01', exact: true })).toHaveAttribute('href', `/admin/robots?tab=battery&robotId=${robotId}`);
+  await expect(page.getByRole('button', { name: /Pin robot nguy cấp/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Về sạc bị chặn/ })).toBeVisible();
+  assert.ok(!reads.some(row => row.query.type === 'BATTERY'));
   await page.getByRole('button', { name: /Pin robot thấp/ }).click();
   const detail = page.getByRole('region', { name: 'Chi tiết cảnh báo', exact: true });
+  await expect(detail.getByRole('link', { name: /Xem robot/ })).toHaveAttribute('href', `/admin/robots?tab=battery&robotId=${robotId}`);
+  await page.getByRole('button', { name: 'Đặt lại', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Robot đã đến điểm giao/ })).toBeVisible();
+  await page.getByRole('button', { name: /Pin robot thấp/ }).click();
   await expect(detail.getByRole('button', { name: 'Tiếp nhận', exact: true })).toBeEnabled();
   await expect(detail.getByRole('button', { name: 'Xử lý xong', exact: true })).toHaveCount(0);
   await expect(detail.getByRole('button', { name: 'Đóng cảnh báo', exact: true })).toHaveCount(0);

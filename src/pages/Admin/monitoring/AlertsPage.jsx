@@ -1,58 +1,100 @@
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useStaffAlertEvents } from '../../../features/monitoring/useStaffAlertEvents.js';
 import { useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { getSession } from '../../../features/auth/session.js';
 import { callBackend } from '../../../features/api/backendApi.js';
 import { vi } from '../../../i18n/vi.js';
-import { alertSignature, alertStates, availableAlertActions, dateQuery, newerAlert, notificationLabels, severityLabels } from '../../../features/monitoring/monitoringModel.js';
+import { alertSignature, alertStates, availableAlertActions, batteryAlertTypes, dateQuery, newerAlert, notificationLabels, severityLabels } from '../../../features/monitoring/monitoringModel.js';
+import { readAlertPage } from '../../../features/monitoring/monitoringApi.js';
+import { batteryDetailsUrl } from '../../../features/robotOperations/batteryPolicy.js';
 import { useMonitoringData } from '../../../features/monitoring/useMonitoringData.js';
 import { Badge, DateFields, Empty, Facts, FeedError, FeedStatus, Field, Filters, Frame, Metrics, Modal, Notice, Pager, RefreshButton, revealDetail, RelatedJob, SelectField, Tabs, Technical, number, stamp } from './shared.jsx';
 
 const actionLabels = { acknowledge: 'Tiếp nhận', resolve: 'Xử lý xong', close: 'Đóng cảnh báo' };
 const titleFor = alert => notificationLabels[alert?.notificationType] || vi(alert?.notificationType || 'Cảnh báo hệ thống');
+const typeFilters = { BATTERY: 'Pin robot', ...notificationLabels };
+const batteryRobot = alert => batteryAlertTypes.includes(alert?.notificationType) ? alert.dataJson?.robot_id : null;
+const isBatteryFilter = type => type === 'BATTERY' || batteryAlertTypes.includes(type);
 export default function AlertsPage() {
-  const [params] = useSearchParams();
-  const initialType = params.get('type') === 'LOW_BATTERY' ? 'LOW_BATTERY' : undefined;
-  const [status, setStatus] = useState('OPEN'), [auto, setAuto] = useState(true), [page, setPage] = useState(0);
-  const [draft, setDraft] = useState(() => initialType ? { type: initialType } : {}), [applied, setApplied] = useState(() => initialType ? { type: initialType } : {}), [filterError, setFilterError] = useState('');
+  const [params, setParams] = useSearchParams();
+  const [auto, setAuto] = useState(true);
+  const initial = Object.fromEntries(['type', 'severity', 'from', 'to'].filter(key => params.get(key)).map(key => [key, params.get(key)]));
+  if (params.get('robotId') && isBatteryFilter(initial.type)) initial.robotId = params.get('robotId');
+  const requestedStatus = params.get('status');
+  const status = requestedStatus === 'ALL' ? '' : Object.hasOwn(alertStates, requestedStatus) ? requestedStatus : 'OPEN';
+  const update = (filters, nextStatus) => {
+    const next = new URLSearchParams();
+    for (const [key, value] of Object.entries(filters)) if (value) next.set(key, value);
+    next.set('status', nextStatus || 'ALL');
+    setParams(next);
+  };
+  return <AlertsWorkspace key={JSON.stringify(initial)} initial={initial} status={status} update={update} auto={auto} setAuto={setAuto} />;
+}
+
+function AlertsWorkspace({ initial, status, update, auto, setAuto }) {
+  const [page, setPage] = useState(0), [draft, setDraft] = useState(initial), [filterError, setFilterError] = useState('');
+  const [customType, setCustomType] = useState(!!initial.type && !Object.hasOwn(typeFilters, initial.type));
   const [selectedId, setSelectedId] = useState(null), [intent, setIntent] = useState(null), [message, setMessage] = useState('');
   const session = getSession();
-  const list = useMonitoringData('GET /api/v1/alerts', { ...applied, ...(status ? { status } : {}), page, size: 20 }, { auto });
-  const openCount = useMonitoringData('GET /api/v1/alerts', { status: 'OPEN', page: 0, size: 1 }, { auto, enabled: session?.account?.role === 'ADMIN' });
-  const criticalCount = useMonitoringData('GET /api/v1/alerts', { status: 'OPEN', severity: 'CRITICAL', page: 0, size: 1 }, { auto, enabled: session?.account?.role === 'ADMIN' });
+  let applied = {}, dateError = '';
+  try { applied = dateQuery(initial); } catch (error) { dateError = error.message; }
+  const list = useMonitoringData('GET /api/v1/alerts', { ...applied, ...(status ? { status } : {}), page, size: 20 }, { auto, enabled: !dateError, loader: readAlertPage });
+  const fleetMetrics = session?.account?.role === 'ADMIN' && !initial.robotId;
+  const openCount = useMonitoringData('GET /api/v1/alerts', { status: 'OPEN', page: 0, size: 1 }, { auto, enabled: fleetMetrics });
+  const criticalCount = useMonitoringData('GET /api/v1/alerts', { status: 'OPEN', severity: 'CRITICAL', page: 0, size: 1 }, { auto, enabled: fleetMetrics });
   const detail = useMonitoringData('GET /api/v1/alerts/{id}', {}, { path: { id: selectedId }, enabled: !!selectedId, auto, merge: newerAlert });
-  const stream = useStaffAlertEvents(() => { list.refresh(); detail.refresh(); }, auto);
+  const stream = useStaffAlertEvents(() => { list.refresh(); detail.refresh(); }, auto && !isBatteryFilter(initial.type));
   const alert = detail.value?.alertId === selectedId ? detail.value : null;
+  const batteryRobotId = batteryRobot(alert);
   const incident = useMonitoringData('GET /api/v1/emergency-incidents/{id}', {}, { path: { id: alert?.incidentId }, enabled: !!alert?.incidentId, auto });
   const incidentData = incident.value?.incidentId === alert?.incidentId && !incident.stale ? incident.value : null;
   const actions = availableAlertActions(alert, session, incidentData);
   const rows = list.value?.content || [];
-  const apply = () => { try { setApplied(dateQuery(draft)); setPage(0); setSelectedId(null); setFilterError(''); } catch (error) { setFilterError(error.message); } };
-  const reset = () => { setDraft({}); setApplied({}); setPage(0); setSelectedId(null); setFilterError(''); };
+  const robotLabel = rows.find(item => item.dataJson?.robot_code)?.dataJson.robot_code || initial.robotId;
+  const apply = () => { try { dateQuery(draft); update(draft, status); setPage(0); setSelectedId(null); setFilterError(''); } catch (error) { setFilterError(error.message); } };
+  const reset = () => { setDraft({}); update({}, status); setCustomType(false); setPage(0); setSelectedId(null); setFilterError(''); };
   const refresh = () => { list.refresh(); detail.refresh(); incident.refresh(); openCount.refresh(); criticalCount.refresh(); };
   return <Frame title="Cảnh báo" description="Theo dõi thông báo mới, ưu tiên tình huống khẩn cấp và xử lý theo trạng thái." icon="alert" actions={<><label className="mw-auto"><input type="checkbox" checked={auto} onChange={event => setAuto(event.target.checked)} />Tự cập nhật</label><RefreshButton feed={{ ...list, refresh }} /></>}>
-    <Metrics items={session?.account?.role === 'ADMIN' ? [
+    <Metrics items={fleetMetrics ? [
       ['Đang mở', openCount.stale ? '—' : number(openCount.value?.totalElements), 'Trong phạm vi tài khoản'],
       ['Khẩn cấp đang mở', criticalCount.stale ? '—' : number(criticalCount.value?.totalElements), 'Trong phạm vi tài khoản'],
       ['Phù hợp bộ lọc', number(list.value?.totalElements), 'Tổng số kết quả của danh sách'],
     ] : [
-      ['Phù hợp bộ lọc', number(list.value?.totalElements), 'Trong phạm vi tài khoản'],
+      ['Phù hợp bộ lọc', number(list.value?.totalElements), initial.robotId ? 'Cảnh báo của robot đã chọn' : 'Trong phạm vi tài khoản'],
       ['Khẩn cấp trên trang này', number(rows.filter(item => item.severity === 'CRITICAL').length), 'Số lượng trong trang đang xem'],
       ['Cần xác nhận trên trang này', number(rows.filter(item => item.requireAck && item.status === 'OPEN').length), 'Số lượng trong trang đang xem'],
     ]} />
-    <Filters onApply={apply} onReset={reset} error={filterError}>
+    {initial.robotId && <Notice><div className="mw-actions">
+      <span>Cảnh báo pin của <strong>{robotLabel}</strong></span>
+      <button type="button" className="mw-link" onClick={() => update({ ...initial, robotId: undefined }, status)}>Xem tất cả robot</button>
+    </div></Notice>}
+    <Filters onApply={apply} onReset={reset} error={filterError || dateError}>
       <SelectField label="Mức độ" value={draft.severity} onChange={severity => setDraft({ ...draft, severity })} options={Object.entries(severityLabels)} />
-      <Field label="Loại thông báo"><input list="mw-notification-types" value={draft.type || ''} onChange={event => setDraft({ ...draft, type: event.target.value })} placeholder="Tất cả loại thông báo" /><datalist id="mw-notification-types">{Object.entries(notificationLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</datalist></Field>
+      <SelectField label="Loại thông báo" value={customType ? 'CUSTOM' : draft.type} options={[...Object.entries(typeFilters), ['CUSTOM', 'Nhập mã loại khác…']]} onChange={type => {
+        setCustomType(type === 'CUSTOM'); setDraft({ ...draft, type: type === 'CUSTOM' ? '' : type, robotId: isBatteryFilter(type) ? initial.robotId : undefined });
+      }} />
+      {customType && <Field label="Mã loại thông báo"><input value={draft.type || ''} onChange={event => setDraft({ ...draft, type: event.target.value })} /></Field>}
       <DateFields value={draft} onChange={setDraft} />
     </Filters>
-    <Tabs label="Trạng thái cảnh báo" active={status} items={[[ '', 'Tất cả' ], ...Object.entries(alertStates)]} onChange={value => { setStatus(value); setPage(0); setSelectedId(null); }} />
-    {session?.account?.role==='STAFF'&&auto&&<p className="mw-muted" role="status">{stream==='live'?'Đang nhận cảnh báo trực tiếp từ máy chủ.':'Cập nhật định kỳ đang hoạt động; đang kiểm tra kết nối thông báo trực tiếp.'}</p>}
+    <Tabs label="Trạng thái cảnh báo" active={status} items={[[ '', 'Tất cả' ], ...Object.entries(alertStates)]} onChange={value => { update(initial, value); setPage(0); setSelectedId(null); }} />
+    {session?.account?.role==='STAFF'&&auto&&<p className="mw-muted" role="status">{stream==='live'?'Thông báo giao hàng được cập nhật trực tiếp. Danh sách cảnh báo tự làm mới định kỳ.':'Danh sách cảnh báo tự làm mới định kỳ.'}</p>}
     <FeedStatus feed={list} auto={auto} /><FeedError feed={list} />
     {message && <Notice>{message}</Notice>}
     <div className="mw-split"><section className="mw-card mw-list" aria-label="Danh sách cảnh báo">
       {!rows.length && !list.loading && <Empty title="Chưa có cảnh báo phù hợp">Thay đổi trạng thái hoặc bộ lọc để tra cứu các thông báo khác.</Empty>}
-      <div className="mw-alert-list">{rows.map(item => <button type="button" key={item.alertId} className={`mw-alert-row${item.alertId === selectedId ? ' is-selected' : ''}`} aria-pressed={item.alertId === selectedId} onClick={() => { setSelectedId(item.alertId); setMessage(''); revealDetail('mw-alert-detail', true); }}><div className="mw-row-top"><Badge value={item.severity} severity /><time>{stamp(item.createdAt)}</time></div><strong>{titleFor(item)}</strong><p>{item.message || 'Chưa có mô tả'}</p><div className="mw-row-bottom"><Badge value={item.status} /><span>{item.incidentId ? 'Có sự cố liên quan' : item.jobStepId ? 'Liên quan công việc' : 'Thông báo hệ thống'}</span></div></button>)}</div>
+      <div className="mw-alert-list">{rows.map(item => {
+        const robotId = batteryRobot(item);
+        return <div className="mw-alert-entry" key={item.alertId}>
+          <button type="button" className={`mw-alert-row${item.alertId === selectedId ? ' is-selected' : ''}`} aria-pressed={item.alertId === selectedId} onClick={() => { setSelectedId(item.alertId); setMessage(''); revealDetail('mw-alert-detail', true); }}>
+            <div className="mw-row-top"><Badge value={item.severity} severity /><time>{stamp(item.createdAt)}</time></div>
+            <strong>{titleFor(item)}</strong><p>{item.message || 'Chưa có mô tả'}</p>
+            <div className="mw-row-bottom"><Badge value={item.status} />
+              {!robotId && <span>{item.incidentId ? 'Có sự cố liên quan' : item.jobStepId ? 'Liên quan công việc' : 'Thông báo hệ thống'}</span>}
+            </div>
+          </button>
+          {robotId && <Link className="mw-link" to={batteryDetailsUrl(robotId)} aria-label={`Xem robot ${item.dataJson.robot_code || robotId}`}>Xem robot →</Link>}
+        </div>;
+      })}</div>
       <Pager data={list.value} page={page} loading={list.loading} onChange={value => { setPage(value); setSelectedId(null); }} />
     </section><section className="mw-card mw-detail" id="mw-alert-detail" aria-label="Chi tiết cảnh báo">
       {!selectedId ? <Empty title="Chọn một cảnh báo">Nội dung, đối tượng liên quan và thao tác phù hợp sẽ hiển thị tại đây.</Empty> : <><FeedError feed={detail} />{!alert ? <p role="status">Đang tải chi tiết…</p> : <>
@@ -62,6 +104,7 @@ export default function AlertsPage() {
         {!alert.requireAck && alert.status === 'OPEN' && <Notice>Thông báo này không yêu cầu xác nhận tiếp nhận.</Notice>}
         {alert.expiresAt && Date.parse(alert.expiresAt) <= Date.now() && <Notice>Thời hạn xác nhận đã hết. Kiểm tra công việc hoặc sự cố liên quan trước khi xử lý.</Notice>}
         {alert.incidentId && <><Notice>Trạng thái cảnh báo phụ thuộc vào sự cố liên quan. Xử lý sự cố trước khi xác nhận hoàn tất hoặc đóng cảnh báo.</Notice><Link className="mw-link" to={`/admin/emergency-center?incidentId=${encodeURIComponent(alert.incidentId)}`}>Mở sự cố liên quan →</Link></>}
+        {batteryRobotId && <Link className="mw-link" to={batteryDetailsUrl(batteryRobotId)}>Xem robot{alert.dataJson.robot_code ? ` · ${alert.dataJson.robot_code}` : ''} →</Link>}
         <RelatedJob jobId={alert.dataJson?.job_id || alert.dataJson?.jobId} />
         {actions.length > 0 && <div className="mw-actions mw-alert-actions">{actions.map(action => <button key={action} type="button" className="mw-button mw-primary" disabled={detail.stale || detail.loading || !!intent} onClick={() => setIntent({ action, alert, accountId: session.account.accountId, role: session.account.role })}>{actionLabels[action]}</button>)}</div>}
         {!actions.length && alert.requireAck && alert.status === 'OPEN' && !alert.incidentId && alert.notificationType !== 'WORKFLOW_FAILURE' && <p className="mw-muted">Chỉ tài khoản nhận cảnh báo hoặc nhân viên có quyền phù hợp mới có thể tiếp nhận.</p>}

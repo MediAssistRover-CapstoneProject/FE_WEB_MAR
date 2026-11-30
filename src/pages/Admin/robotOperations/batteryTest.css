@@ -1,0 +1,50 @@
+.bp-test {
+  margin-top: 18px;
+}
+
+.bp-test > summary {
+  color: #19314d;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.bp-test > summary span {
+  margin-left: 12px;
+  color: #8d5910;
+  font-size: 12px;
+}
+
+.bp-test-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(110px, 160px)) minmax(160px, 320px);
+  gap: 14px;
+  margin: 18px 0;
+}
+
+.bp-test-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.bp-test-result {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #eff6ff;
+}
+
+.bp-test-result p {
+  margin: 4px 0 0;
+}
+
+@media (max-width: 650px) {
+  .bp-test-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bp-test-fields label:last-child {
+    grid-column: 1 / -1;
+  }
+}

@@ -90,7 +90,7 @@ function wallGeometry(data, width, height, scale) {
   return geometry;
 }
 
-export default function LiveMap3D({ asset, position, heading, live, path, destination, endpoints, zones, rotationDegrees = null, viewReset = 0 }) {
+export default function LiveMap3D({ asset, position, heading, live, path, destination, endpoints, zones, charger, rotationDegrees = null, viewReset = 0 }) {
   const host = useRef(null);
   const sceneRef = useRef(null);
   const [status, setStatus] = useState('loading');
@@ -256,9 +256,16 @@ export default function LiveMap3D({ asset, position, heading, live, path, destin
         annotations.add(label);
       }
     }
+    if (charger) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(markerSize, markerSize * 1.5, 32),
+        new THREE.MeshBasicMaterial({ color: '#6d28d9', side: THREE.DoubleSide }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(x(charger.point), markerSize * .55, z(charger.point));
+      annotations.add(ring);
+    }
     draw();
     return () => disposeLayer(annotations);
-  }, [asset, status, endpoints, zones]);
+  }, [asset, status, endpoints, zones, charger]);
 
   useEffect(() => {
     const layer = sceneRef.current;

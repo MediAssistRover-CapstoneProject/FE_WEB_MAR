@@ -1,7 +1,13 @@
 export const REPORT_TIMEZONE = 'Asia/Ho_Chi_Minh';
 export const alertStates = { OPEN: 'Đang mở', ACKNOWLEDGED: 'Đã tiếp nhận', RESOLVED: 'Đã xử lý', CLOSED: 'Đã đóng' };
 export const severityLabels = { INFO: 'Thông tin', WARNING: 'Cần chú ý', CRITICAL: 'Khẩn cấp' };
-export const notificationLabels = { DELIVERY_ARRIVED: 'Robot đã đến điểm giao', WORKFLOW_FAILURE: 'Công việc cần xử lý lỗi', SOS: 'Yêu cầu SOS', SOS_UNASSIGNED: 'SOS chưa có người phụ trách', LOW_BATTERY: 'Pin robot thấp', ROBOT_OFFLINE: 'Robot mất kết nối' };
+const batteryLabels = {
+  LOW_BATTERY: 'Pin robot thấp',
+  CRITICAL_BATTERY: 'Pin robot nguy cấp',
+  BATTERY_RETURN_BLOCKED: 'Về sạc bị chặn',
+};
+export const batteryAlertTypes = Object.keys(batteryLabels);
+export const notificationLabels = { DELIVERY_ARRIVED: 'Robot đã đến điểm giao', WORKFLOW_FAILURE: 'Công việc cần xử lý lỗi', SOS: 'Yêu cầu SOS', SOS_UNASSIGNED: 'SOS chưa có người phụ trách', ...batteryLabels, ROBOT_OFFLINE: 'Robot mất kết nối' };
 export const detectionLabels = { SUSPECTED_FALL: 'Nghi ngờ té ngã', RESTRICTED_INTRUSION: 'Đi vào vùng hạn chế', SOS_SIGNAL: 'Tín hiệu SOS', OTHER: 'Sự kiện khác' };
 export const isUuid = value => /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value || '');
 
