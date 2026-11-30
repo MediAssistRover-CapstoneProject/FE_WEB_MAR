@@ -24,6 +24,8 @@ test('upload sends only the file part and enforces backend file limits', () => {
   const body = documentUploadBody(file);
   assert.deepEqual([...body.keys()], ['file']);
   assert.equal(body.get('file').name, file.name);
+  const legacyWord = new File(['word'], 'hospital.DOC', { type: 'application/msword' });
+  assert.equal(documentUploadBody(legacyWord).get('file').name, legacyWord.name);
   assert.throws(() => documentUploadBody(null), /Chọn tài liệu/);
   assert.throws(() => documentUploadBody(new File([], 'empty.txt')), /Chọn tài liệu/);
   assert.throws(() => documentUploadBody(new File(['image'], 'image.png')), /Chỉ hỗ trợ/);
@@ -31,6 +33,6 @@ test('upload sends only the file part and enforces backend file limits', () => {
 });
 
 test('polls all processing states and stops for terminal or reconciliation states', () => {
-  for (const status of ['QUEUED', 'ATTACHING', 'PROCESSING']) assert.equal(documentPending({ status }), true);
+  for (const status of ['QUEUED', 'UPLOADING', 'ATTACHING', 'PROCESSING']) assert.equal(documentPending({ status }), true);
   for (const status of ['COMPLETED', 'FAILED', 'CANCELLED', 'RECONCILIATION_REQUIRED']) assert.equal(documentPending({ status }), false);
 });
