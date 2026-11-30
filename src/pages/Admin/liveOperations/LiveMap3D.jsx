@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { maskExteriorUnknown } from '../../../features/facility/mapDisplayImage.js';
+import { imageAlignment } from '../../../features/facility/mapDisplayAlignment.js';
+import { mapRotation3D, visibleFloorBounds } from '../../../features/operations/liveMap3dView.js';
 
 const WALL_HEIGHT = 1.2;
 const OCCUPIED_SHADE = 89;
@@ -88,10 +91,11 @@ function wallGeometry(data, width, height, scale) {
   return geometry;
 }
 
-export default function LiveMap3D({ asset, position, heading, live, path, destination, endpoints, zones }) {
+export default function LiveMap3D({ asset, position, heading, live, path, destination, endpoints, zones, rotationDegrees = null, viewReset = 0 }) {
   const host = useRef(null);
   const sceneRef = useRef(null);
   const [status, setStatus] = useState('loading');
+  const [appliedRotation, setAppliedRotation] = useState(0);
 
   useEffect(() => {
     let disposed = false;
@@ -112,38 +116,50 @@ export default function LiveMap3D({ asset, position, heading, live, path, destin
       const context = raster.getContext('2d');
       context.drawImage(bitmap, 0, 0);
       const pixels = context.getImageData(0, 0, width, height).data;
+      const cleaned = maskExteriorUnknown({ data: pixels, width, height });
+      const analysis = document.createElement('canvas');
+      const ratio = Math.min(1, 320 / Math.max(width, height));
+      analysis.width = Math.round(width * ratio); analysis.height = Math.round(height * ratio);
+      const analysisContext = analysis.getContext('2d', { willReadFrequently: true });
+      analysisContext.imageSmoothingEnabled = false;
+      analysisContext.drawImage(bitmap, 0, 0, analysis.width, analysis.height);
+      const detectedRotation = imageAlignment(analysisContext.getImageData(0, 0, analysis.width, analysis.height)) ?? 0;
+      context.putImageData(new ImageData(cleaned.data, width, height), 0, 0);
 
       scene = new THREE.Scene();
       scene.background = new THREE.Color('#142235');
-      const camera = new THREE.PerspectiveCamera(45, 1, Math.max(.005, span / 10000), span * 20 + 20);
-      camera.position.set(span * .65, span * 1.05 + WALL_HEIGHT, span * .85);
+      const camera = new THREE.OrthographicCamera(-span, span, span, -span, Math.max(.005, span / 10000), span * 20 + 20);
       renderer = new THREE.WebGLRenderer({ antialias: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       element.appendChild(renderer.domElement);
       controls = new OrbitControls(camera, renderer.domElement);
       controls.maxPolarAngle = Math.PI / 2 - .02;
       controls.maxDistance = span * 8 + 5;
+      controls.minZoom = .2; controls.maxZoom = 10;
       const draw = () => renderer.render(scene, camera);
       controls.addEventListener('change', draw);
       scene.add(new THREE.HemisphereLight('#edf5ff', '#5d6d84', 2));
       const sun = new THREE.DirectionalLight('#fff7ea', 2);
       sun.position.set(-span, span + 2, span);
       scene.add(sun);
+      const mapRoot = new THREE.Group();
+      mapRoot.name = 'aligned-map';
+      scene.add(mapRoot);
 
       texture = new THREE.CanvasTexture(raster);
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.magFilter = THREE.NearestFilter;
       const floor = new THREE.Mesh(
         new THREE.PlaneGeometry(width * scale, height * scale),
-        new THREE.MeshBasicMaterial({ map: texture }),
+        new THREE.MeshBasicMaterial({ map: texture, alphaTest: .5, side: THREE.DoubleSide }),
       );
       floor.rotation.x = -Math.PI / 2;
-      scene.add(floor);
+      mapRoot.add(floor);
       const walls = new THREE.Mesh(
         wallGeometry(pixels, width, height, scale),
         new THREE.MeshStandardMaterial({ color: '#d5dfeb', roughness: .9 }),
       );
-      scene.add(walls);
+      mapRoot.add(walls);
 
       const markerSize = Math.max(.1, span * .015);
       const marker = new THREE.Mesh(new THREE.ConeGeometry(markerSize, markerSize * 2, 3), new THREE.MeshBasicMaterial({ color: '#2563eb' }));
@@ -152,17 +168,39 @@ export default function LiveMap3D({ asset, position, heading, live, path, destin
       const route = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#2563eb' }));
       marker.visible = goal.visible = route.visible = false;
       const annotations = new THREE.Group();
-      scene.add(marker, goal, route, annotations);
-      sceneRef.current = { marker, goal, route, draw, markerSize, annotations };
-      observer = new ResizeObserver(() => {
+      mapRoot.add(marker, goal, route, annotations);
+      let frameWidth = span, frameHeight = span;
+      const resize = () => {
         const w = element.clientWidth;
         const h = element.clientHeight;
         if (!w || !h) return;
-        camera.aspect = w / h;
+        const aspect = w / h, halfHeight = Math.max(frameHeight, frameWidth / aspect) * .56;
+        camera.left = -halfHeight * aspect; camera.right = halfHeight * aspect;
+        camera.top = halfHeight; camera.bottom = -halfHeight;
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
         draw();
-      });
+      };
+      const align = value => {
+        const angle = mapRotation3D(value, detectedRotation);
+        mapRoot.rotation.y = -angle * Math.PI / 180;
+        const bounds = visibleFloorBounds(cleaned, scale, angle);
+        const cx = (bounds.minX + bounds.maxX) / 2, cz = (bounds.minZ + bounds.maxZ) / 2;
+        controls.target.set(cx, WALL_HEIGHT / 2, cz);
+        camera.zoom = 1;
+        camera.position.set(cx, span * 1.05 + WALL_HEIGHT, cz + span * .85);
+        camera.lookAt(controls.target); camera.updateMatrixWorld();
+        const corners = [];
+        for (const x of [bounds.minX, bounds.maxX]) for (const y of [0, WALL_HEIGHT]) for (const z of [bounds.minZ, bounds.maxZ]) {
+          corners.push(new THREE.Vector3(x, y, z).applyMatrix4(camera.matrixWorldInverse));
+        }
+        frameWidth = Math.max(.1, Math.max(...corners.map(p => p.x)) - Math.min(...corners.map(p => p.x)));
+        frameHeight = Math.max(.1, Math.max(...corners.map(p => p.y)) - Math.min(...corners.map(p => p.y)));
+        controls.update(); resize(); setAppliedRotation(angle);
+      };
+      sceneRef.current = { marker, goal, route, draw, markerSize, annotations, align };
+      align(rotationDegrees);
+      observer = new ResizeObserver(resize);
       observer.observe(element);
       controls.update();
       setStatus('ready');
@@ -183,6 +221,10 @@ export default function LiveMap3D({ asset, position, heading, live, path, destin
       renderer?.domElement.remove();
     };
   }, [asset]);
+
+  useEffect(() => {
+    if (status === 'ready') sceneRef.current?.align(rotationDegrees);
+  }, [asset, status, rotationDegrees, viewReset]);
 
   useEffect(() => {
     const layer = sceneRef.current;
@@ -239,7 +281,7 @@ export default function LiveMap3D({ asset, position, heading, live, path, destin
     draw();
   }, [asset, status, position, heading, live, path, destination]);
 
-  return <div className="rm-map-3d">
+  return <div className="rm-map-3d" data-map-rotation={appliedRotation} data-map-projection="orthographic" data-map-background="exterior-unknown-hidden">
     <div className="rm-map-3d-scene" ref={host} aria-label="Mặt bằng 3D và vị trí robot" />
     {status === 'loading' && <p role="status">Đang dựng bản đồ 3D…</p>}
     {status === 'error' && <p role="alert">Không mở được bản đồ 3D. Hãy dùng chế độ 2D.</p>}

@@ -29,6 +29,7 @@ function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, s
   const [catalogError, setCatalogError] = useState('');
   const [chosenMapId, setChosenMapId] = useState('');
   const [viewMode, setViewMode] = useState('2d');
+  const [viewReset, setViewReset] = useState(0);
   const robotMapId = snapshot?.robot?.currentMapId;
   const activeMap = maps.find(map => map.mapId === chosenMapId)
     || maps.find(map => map.mapId === robotMapId)
@@ -174,6 +175,7 @@ function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, s
       {viewMode === '3d' && <div className="rm-view-switch" role="group" aria-label="Lớp bản đồ 3D">
         <button type="button" aria-pressed={showPoints} onClick={() => setShowPoints(value => !value)}>Điểm</button>
         <button type="button" aria-pressed={showZones} onClick={() => setShowZones(value => !value)}>Vùng</button>
+        <button type="button" onClick={() => setViewReset(value => value + 1)}>Căn thẳng</button>
       </div>}
       {viewMode === '2d' && <><button type="button" aria-pressed={follow} disabled={!position} onClick={() => { setFollow(!follow); setZoom(value => Math.max(value, 2)); }}>Theo robot</button>
       <button type="button" aria-label="Thu nhỏ bản đồ" disabled={!saved || zoom <= 1} onClick={() => setZoom(value => Math.max(1, value - .5))}>−</button>
@@ -183,7 +185,8 @@ function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, s
     <div className="rm-map-canvas" data-map-view={viewMode === '3d' ? '3d' : published ? 'published' : 'original'}>
       {saved && viewMode === '3d' ? <Suspense fallback={<p role="status">Đang tải trình xem 3D…</p>}>
         <LiveMap3D asset={saved} position={displayPosition} heading={displayPose?.yawRad - meta.origin_yaw_rad}
-          live={view.live} path={validPlan ? planPoints : null} destination={destination} endpoints={mapPoints} zones={mapZones} />
+          live={view.live} path={validPlan ? planPoints : null} destination={destination} endpoints={mapPoints} zones={mapZones}
+          rotationDegrees={published?.document.rotationDegrees ?? null} viewReset={viewReset} />
       </Suspense> : saved && published ? <MapPresentationCanvas source={published.source} document={published.document} preview
         imageUrl={saved.url} opacity={published.document.features.length ? 0 : 1}
         viewBox={[presentationView.x, presentationView.y, presentationView.width, presentationView.height].join(' ')}
