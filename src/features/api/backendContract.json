@@ -9625,8 +9625,7 @@
       "enum": [
         "WAYPOINT",
         "CHARGER",
-        "PARK",
-        "STAGING"
+        "PARK"
       ]
     },
     "EscortCreateRequest": {

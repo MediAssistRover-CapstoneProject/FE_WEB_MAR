@@ -1,18 +1,25 @@
+import { isFallIncident } from './emergencyCenter.js';
+
 export const centimetrePoint = point => point && [point.xCm, point.yCm].every(Number.isFinite)
   ? { xM: point.xCm / 100, yM: point.yCm / 100 } : null;
 
 export function scopedIncidentLocation(value, incident, metadata) {
   if (!value || value.unit !== 'cm' || value.mapId !== incident.mapId
     || metadata && (metadata.map_id !== value.mapId || metadata.asset_hash !== value.mapAssetHash)) return null;
-  const points = value.status === 'FOUND' && Array.isArray(value.points) ? value.points.map(centimetrePoint) : [];
-  return { patient: centimetrePoint(value.patientLocation), observation: centimetrePoint(value.robotObservationLocation),
-    destination: centimetrePoint(value.destination), origin: centimetrePoint(value.origin),
+  const patient = centimetrePoint(value.patientLocation);
+  const routeAllowed = !isFallIncident(incident) ||
+    patient !== null && ['PATIENT_RGBD', 'PATIENT_RGBD_NEARBY_WALKABLE'].includes(value.destinationBasis);
+  const points = routeAllowed && value.status === 'FOUND' && Array.isArray(value.points) ? value.points.map(centimetrePoint) : [];
+  return { patient, observation: centimetrePoint(value.robotObservationLocation),
+    destination: routeAllowed ? centimetrePoint(value.destination) : null,
+    origin: routeAllowed ? centimetrePoint(value.origin) : null,
     points: points.every(Boolean) ? points : [],
-    distanceM: Number.isFinite(value.distanceCm) ? value.distanceCm / 100 : null };
+    distanceM: routeAllowed && Number.isFinite(value.distanceCm) ? value.distanceCm / 100 : null };
 }
 
 export const routeReason = reason => ({
   FALL_VIEWPOINT_UNAVAILABLE: 'Chưa có vị trí người hoặc vị trí robot lúc phát hiện đã được xác minh.',
+  PATIENT_LOCATION_UNAVAILABLE: 'Chưa xác định được vị trí người bằng camera chiều sâu.',
   MAP_MISSING: 'Sự cố chưa có bản đồ liên kết.', MAP_DATA_UNAVAILABLE: 'Chưa tải được dữ liệu bản đồ để tìm đường.',
   MONITORING_ROOM_MISSING: 'Chưa cấu hình phòng trực để tính đường hỗ trợ.', MONITORING_ROOM_INVALID: 'Cấu hình phòng trực chưa hợp lệ.',
   MONITORING_ROOM_UNAVAILABLE: 'Phòng trực hiện không khả dụng.', DIFFERENT_FLOOR: 'Phòng trực và sự cố nằm ở hai tầng khác nhau.',

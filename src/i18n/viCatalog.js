@@ -129,7 +129,6 @@ export const catalog = {
   "WAYPOINT": "Điểm đường",
   "CHARGER": "Điểm sạc",
   "PARK": "Điểm đỗ",
-  "STAGING": "Điểm tập kết",
   "KEEP_OUT": "Vùng cấm",
   "SPEED": "Vùng giới hạn tốc độ",
   "NO_STOP": "Vùng không được dừng",

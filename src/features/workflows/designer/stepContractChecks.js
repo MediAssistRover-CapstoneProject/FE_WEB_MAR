@@ -37,6 +37,10 @@ export function stepContractIssues(data, version = 3, workflow) {
     }
     case 'HANDLE_PAYLOAD':
       break;
+    case 'AUTHENTICATE':
+      if (version === 3 && p.method === 'STAFF_CONFIRMATION') add('Xác thực schema 3 dùng QR hoặc Face ID. Để staff xác nhận thao tác, dùng INTERACT với action CONFIRM.');
+      if (p.method === 'FACE_VERIFICATION' && p.purpose !== 'DELIVERY_RECEIVER') add('Face ID chỉ dùng xác thực người nhận; người gửi tiếp tục dùng QR hoặc xác nhận staff.');
+      break;
     case 'DATA_SERVICE':
       if (p.service_key === 'COMMIT_MAP_ARTIFACT') limit(['service_key', 'mapping_session_id', 'artifact_id', 'floor_id', 'map_name']);
       break;
@@ -45,7 +49,13 @@ export function stepContractIssues(data, version = 3, workflow) {
       else if (p.wait_type === 'EVENT') limit(['wait_type', 'event_type', 'correlation_key', 'incident_id']);
       break;
     case 'EXECUTE_SENSING':
-      if (p.sensing_type === 'MAPPING') {
+      if (p.sensing_type === 'PATROL_FALL') {
+        limit(['sensing_type', 'window_sec', 'fall_detection']);
+        if (version !== 3) add('Quan sát nghi té ngã cần workflow schema 3.');
+        if (!ref(p.fall_detection) && p.fall_detection !== true) add('PATROL_FALL cần bật kiểm tra nghi té ngã.');
+        if (!ref(p.window_sec) && (!Number.isInteger(p.window_sec) || p.window_sec < 3 || p.window_sec > 30)) add('Quan sát nghi té ngã cần số giây nguyên từ 3 đến 30.');
+        if (typeof p.window_sec === 'number' && data.timeoutSec <= p.window_sec) add('Timeout phải lớn hơn cửa sổ quan sát.');
+      } else if (p.sensing_type === 'MAPPING') {
         // The existing Java template validator excludes MAPPING while the Pi validator allows it.
         add('BE hiện chưa chấp nhận MAPPING trong template step; dùng màn Quét bản đồ hoặc đồng bộ contract BE trước khi publish.');
         const min = { START: 55, SAVE: 60, STOP: 15 }[p.action];
@@ -55,9 +65,10 @@ export function stepContractIssues(data, version = 3, workflow) {
         if (p.action === 'SAVE') limit(['sensing_type', 'action', 'mapping_session_id', 'artifact_id']);
         if (p.action === 'STOP') limit(['sensing_type', 'action', 'mapping_session_id']);
       } else if (['CROWD_DENSITY', 'RESTRICTED_ZONE', 'RESTRICTED_AREA_INTRUSION'].includes(p.sensing_type)) {
-        limit(['sensing_type', 'zone_id', 'window_sec']);
+        limit(['sensing_type', 'zone_id', 'window_sec', 'fall_detection']);
         if (version === 3 && p.sensing_type === 'RESTRICTED_AREA_INTRUSION') add('Pi schema 3 dùng RESTRICTED_ZONE; RESTRICTED_AREA_INTRUSION chỉ thuộc contract cũ.');
         if (typeof p.window_sec === 'number' && data.timeoutSec <= p.window_sec) add('Timeout phải lớn hơn cửa sổ quan sát.');
+        if (p.fall_detection === true && !ref(p.window_sec) && (typeof p.window_sec !== 'number' || p.window_sec < 3)) add('Kiểm tra nghi té ngã cần cửa sổ ít nhất 3 giây.');
       } else limit(['sensing_type']);
       break;
     case 'NOTIFY':

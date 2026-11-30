@@ -92,13 +92,19 @@ test('failed media status reads disable confirmation while retaining the inciden
 });
 
 test('response locations convert cm to m and reject the wrong map revision', () => {
-  const value = { status: 'FOUND', mapId: incident.mapId, mapAssetHash: 'hash', unit: 'cm', patientLocation: { xCm: 0, yCm: 250 }, robotObservationLocation: { xCm: 200, yCm: 0 }, points: [{ xCm: 0, yCm: 0 }, { xCm: 0, yCm: 250 }], distanceCm: 250 };
+  const value = { status: 'FOUND', mapId: incident.mapId, mapAssetHash: 'hash', unit: 'cm', destinationBasis: 'PATIENT_RGBD', patientLocation: { xCm: 0, yCm: 250 }, robotObservationLocation: { xCm: 200, yCm: 0 }, points: [{ xCm: 0, yCm: 0 }, { xCm: 0, yCm: 250 }], distanceCm: 250 };
   const metadata = { map_id: incident.mapId, asset_hash: 'hash' };
   const result = scopedIncidentLocation(value, incident, metadata);
   assert.deepEqual(result.patient, { xM: 0, yM: 2.5 });
   assert.deepEqual(result.observation, { xM: 2, yM: 0 }); assert.equal(result.distanceM, 2.5);
   assert.equal(scopedIncidentLocation(value, incident, { ...metadata, asset_hash: 'other' }), null);
   assert.equal(scopedIncidentLocation({ ...value, unit: 'm' }, incident, metadata), null);
+  const oldResponse = { ...value, patientLocation: null, destinationBasis: 'ROBOT_VIEWPOINT', destination: value.robotObservationLocation };
+  const fall = scopedIncidentLocation(oldResponse, incident, metadata);
+  assert.deepEqual(fall.points, []);
+  assert.equal(fall.destination, null);
+  assert.deepEqual(fall.observation, { xM: 2, yM: 0 });
+  assert.equal(scopedIncidentLocation(oldResponse, { ...incident, incidentType: 'SOS' }, metadata).points.length, 2);
   assert.deepEqual(scopedIncidentLocation({ ...value, points: [{ xCm: 0, yCm: 0 }, { xCm: 'bad', yCm: 0 }, { xCm: 0, yCm: 250 }] }, incident, metadata).points, []);
   assert.equal(centimetrePoint({ xCm: '0', yCm: 0 }), null);
 });

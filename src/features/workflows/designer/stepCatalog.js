@@ -5,6 +5,7 @@ const choice = (key, label, options, extra = {}) => f(key, label, 'enum', { opti
 const uuid = (key, label, extra = {}) => f(key, label, 'string', { format: 'uuid', ...extra });
 const modern = (_, version) => version === 3;
 const ai = p => ['CROWD_DENSITY', 'RESTRICTED_ZONE', 'RESTRICTED_AREA_INTRUSION'].includes(p.sensing_type);
+const fall = p => p.sensing_type === 'PATROL_FALL';
 const mapping = p => p.sensing_type === 'MAPPING';
 const nonSpeech = p => p.action !== 'SPEAK';
 const commit = p => p.service_key === 'COMMIT_MAP_ARTIFACT';
@@ -33,8 +34,8 @@ export const stepCatalog = {
     fields: [choice('service_key', 'Dịch vụ', ['QUERY_HOSPITAL_INFORMATION', 'RESOLVE_TARGETS', 'SELECT_TARGET', 'CHECK_TARGET', 'CREATE_FALL_INCIDENT', 'COMMIT_MAP_ARTIFACT'], fixed), choice('operation', 'Thao tác', ['QUERY', 'CREATE', 'UPDATE'], { when: regularService }), f('question', 'Câu hỏi', 'string', { required: true, when: p => p.service_key === 'QUERY_HOSPITAL_INFORMATION' }), f('language_code', 'Ngôn ngữ', 'string', { when: p => p.service_key === 'QUERY_HOSPITAL_INFORMATION' }), uuid('map_id', 'Bản đồ', { when: regularService, widget: 'map' }), uuid('endpoint_id', 'Điểm đến', { required: true, when: p => p.service_key === 'CHECK_TARGET' }), uuid('endpoint_group_id', 'Nhóm điểm', { required: true, when: p => p.service_key === 'RESOLVE_TARGETS' }), f('targets', 'Danh sách điểm', 'array', { required: true, when: p => p.service_key === 'SELECT_TARGET' }), f('index', 'Chỉ số', 'integer', { min: 0, when: p => p.service_key === 'SELECT_TARGET' }), uuid('detection_event_id', 'Sự kiện phát hiện', { required: true, when: p => p.service_key === 'CREATE_FALL_INCIDENT' }), uuid('mapping_session_id', 'Phiên quét', { required: true, when: commit }), uuid('artifact_id', 'Tệp bản đồ', { required: true, when: commit }), uuid('floor_id', 'Tầng', { required: true, when: commit }), f('map_name', 'Tên bản đồ', 'string', { required: true, when: commit, maxLength: 160 })],
   },
   AUTHENTICATE: {
-    label: 'Xác thực', icon: '◇', description: 'Chờ xác minh người gửi/người nhận của yêu cầu giao hàng.', defaults: { purpose: 'DELIVERY_SENDER', method: 'STAFF_CONFIRMATION' }, timeout: 300,
-    fields: [choice('purpose', 'Mục đích', ['DELIVERY_SENDER', 'DELIVERY_RECEIVER'], fixed), choice('method', 'Phương thức', ['QR_CODE', 'STAFF_CONFIRMATION']), uuid('service_request_id', 'Yêu cầu dịch vụ', { required: true })],
+    label: 'Xác thực', icon: '◇', description: 'Chờ xác minh người gửi/người nhận của yêu cầu giao hàng.', defaults: { purpose: 'DELIVERY_SENDER', method: 'QR_CODE' }, timeout: 300,
+    fields: [choice('purpose', 'Mục đích', ['DELIVERY_SENDER', 'DELIVERY_RECEIVER'], fixed), choice('method', 'Phương thức', ['QR_CODE', 'FACE_VERIFICATION', 'STAFF_CONFIRMATION'], { fixed: true }), uuid('service_request_id', 'Yêu cầu dịch vụ', { required: true })],
   },
   CONTROL_HARDWARE: {
     label: 'Điều khiển phần cứng', icon: '⌘', description: 'Khóa hoặc mở servo; quyền mở được lấy từ xác thực của BE.', defaults: { action: 'LOCK_COMPARTMENT', compartment_id: 'CART_MAIN' }, timeout: 15,
@@ -46,7 +47,7 @@ export const stepCatalog = {
   },
   EXECUTE_SENSING: {
     label: 'Đọc cảm biến', icon: '◉', description: 'Sức khỏe robot, khoảng cách hai bên, quan sát vùng hoặc phiên quét.', defaults: { sensing_type: 'ROBOT_HEALTH' },
-    fields: [choice('sensing_type', 'Loại quan sát', ['ROBOT_HEALTH', 'SIDE_CLEARANCE', 'CROWD_DENSITY', 'RESTRICTED_ZONE', 'RESTRICTED_AREA_INTRUSION', 'MAPPING'], fixed), uuid('zone_id', 'Vùng', { required: ai, when: ai }), f('window_sec', 'Thời gian quan sát (giây)', 'number', { min: 0, max: 30, when: ai }), choice('action', 'Thao tác quét', ['START', 'SAVE', 'STOP'], { fixed: true, required: true, when: mapping }), uuid('mapping_session_id', 'Phiên quét', { required: true, when: mapping }), uuid('artifact_id', 'Tệp bản đồ', { required: true, when: p => mapping(p) && p.action === 'SAVE' }), f('preview_rate_hz', 'Tần số xem trước', 'number', { min: .2, max: 1, when: p => mapping(p) && p.action === 'START' })],
+    fields: [choice('sensing_type', 'Loại quan sát', ['ROBOT_HEALTH', 'SIDE_CLEARANCE', 'CROWD_DENSITY', 'RESTRICTED_ZONE', 'RESTRICTED_AREA_INTRUSION', 'PATROL_FALL', 'MAPPING'], fixed), uuid('zone_id', 'Vùng', { required: ai, when: ai }), f('window_sec', 'Thời gian quan sát (giây)', 'number', { min: 0, max: 30, required: fall, when: p => ai(p)||fall(p) }), f('fall_detection', 'Kiểm tra nghi té ngã', 'boolean', { required: fall, when: p => ai(p)||fall(p) }), choice('action', 'Thao tác quét', ['START', 'SAVE', 'STOP'], { fixed: true, required: true, when: mapping }), uuid('mapping_session_id', 'Phiên quét', { required: true, when: mapping }), uuid('artifact_id', 'Tệp bản đồ', { required: true, when: p => mapping(p) && p.action === 'SAVE' }), f('preview_rate_hz', 'Tần số xem trước', 'number', { min: .2, max: 1, when: p => mapping(p) && p.action === 'START' })],
   },
   NOTIFY: {
     label: 'Thông báo', icon: '♧', description: 'Gửi thông báo, ghi cảnh báo và yêu cầu xác nhận nếu cần.', defaults: { notification_type: 'WORKFLOW_NOTICE', severity: 'INFO', recipients: ['STAFF'], data: {}, require_ack: false },
