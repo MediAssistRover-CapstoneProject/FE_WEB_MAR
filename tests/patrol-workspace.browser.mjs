@@ -176,6 +176,15 @@ try {
   await create.getByLabel('Tên tuyến', { exact: true }).fill('Tuần tra kiểm thử theo thứ tự');
   await create.getByRole('button', { name: 'Thêm Sảnh tiếp đón vào tuyến', exact: true }).click();
   await expect(create.getByLabel('Điểm đến 1')).toHaveValue(endpoints[0].endpointId);
+  const layerOrder = await create.locator('.pt-map-svg').evaluate(svg => {
+    const available = svg.querySelector('[aria-label="Thêm Phòng chờ vào tuyến"]');
+    const room = [...svg.querySelectorAll('text')].find(node => node.textContent === 'Phòng tiếp đón');
+    const stop = svg.querySelector('[aria-label="Điểm 1: Sảnh tiếp đón"] text');
+    return [available, room, stop].every(Boolean) &&
+      Boolean(available.compareDocumentPosition(room) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+      Boolean(room.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  assert.ok(layerOrder, 'Room names appear above available endpoints and numbered stops remain in the foreground');
   for (let i = 0; i < 5; i++) {
     if (i) await create.getByRole('button', { name: 'Thêm điểm đến', exact: true }).click();
     await create.getByLabel(`Điểm đến ${i + 1}`).selectOption(endpoints[i].endpointId);

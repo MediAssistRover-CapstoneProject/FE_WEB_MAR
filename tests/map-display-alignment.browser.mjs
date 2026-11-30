@@ -4,6 +4,7 @@ import { deflateSync } from 'node:zlib';
 import { chromium, expect } from '@playwright/test';
 import { localToWorld } from '../src/features/facility/mapPresentation.js';
 import { snapMapPoint } from '../src/features/facility/mapCoordinates.js';
+import { endpointRadius } from '../src/features/facility/mapMarkerSize.js';
 
 const base = process.env.MAP_TEST_URL || 'http://127.0.0.1:5181';
 const mapId = '11111111-1111-4111-8111-111111111111';
@@ -117,6 +118,15 @@ try{
   await page.goto(`${base}/admin/map?mapId=${mapId}&stage=presentation`);
   const angle=page.getByLabel('Góc xoay bản đồ',{exact:true});await expect(angle).toHaveValue('-37.6');
   await expect(page.locator('.mp-map-content image')).toHaveCount(1);await assertCleanImage('.mp-map-content image');
+  const dot = page.locator('.mp-map-content [data-endpoint-id="point-0"] circle');
+  const fitSpan = await dot.evaluate(el => Math.max(el.ownerSVGElement.viewBox.baseVal.width, el.ownerSVGElement.viewBox.baseVal.height));
+  const radius = endpointRadius(Math.min(fitSpan, Math.max(source.widthM, source.heightM)));
+  near(Number(await dot.getAttribute('r')), radius);
+  await page.getByRole('button', {name:'Mở rộng vùng vẽ', exact:true}).click();
+  await page.getByRole('button', {name:'Phóng to bản đồ', exact:true}).click();
+  near(Number(await dot.getAttribute('r')), radius);
+  await page.getByRole('button', {name:'Vừa khung', exact:true}).click();
+  await page.getByRole('button', {name:'Thu gọn vùng vẽ', exact:true}).click();
   const paper=await page.locator('.mp-map-paper').evaluate(el=>{const m=el.getScreenCTM();return{b:m.b,c:m.c};});near(paper.b,0);near(paper.c,0);
   await angle.fill('0');await angle.press('Enter');await page.getByRole('button',{name:'Căn thẳng tự động',exact:true}).click();await expect(angle).toHaveValue('-37.6');
   await page.locator('.mp-stage').screenshot({path:output+'/presentation.png'});

@@ -34,6 +34,10 @@
     const x = xM - meta.origin_x_m, y = yM - meta.origin_y_m, r = meta.resolution_m_per_pixel;
     return {u: (c * x + s * y) / r, v: meta.height_px - (-s * x + c * y) / r};
   }
+  // The standalone console uses the same map-relative radius as the facility maps.
+  function endpointRadius(meta) {
+    return Math.max(meta.width_px, meta.height_px) * 0.0168;
+  }
   function inside(meta, x, y) {
     if (![x, y].every(Number.isFinite)) return false;
     const p = mapToPixel(meta, x, y);
@@ -443,10 +447,11 @@
       $('navPlanStatus').textContent=plan
         ?'Đường Nav2 ban đầu, giữ nguyên trong lượt MOVE; vị trí robot cập nhật riêng. Pi vẫn được đổi đường để né vật cản. Đường sẽ ẩn khi lượt kết thúc.'
         :'Chưa có đường Nav2 được xác nhận cho MOVE hiện tại.';
-      const radius = Math.max(1.5, .07 / state.meta.resolution_m_per_pixel);
-      for (const e of state.endpoints) if (inside(state.meta, e.xM, e.yM)) arrow(e.xM, e.yM, e.yawRad, e.endpointId === selected()?.endpointId ? '#7427bd' : '#157347', e.endpointCode, radius);
-      if (state.draft) arrow(state.draft.xM, state.draft.yM, state.draft.yawRad, '#dc7400', '', radius);
-      if(state.seed)arrow(state.seed.xM,state.seed.yM,state.seed.yawRad,'#bd7515','Ước lượng khởi tạo',radius*1.4);
+      const pointRadius = endpointRadius(state.meta);
+      for (const e of state.endpoints) if (inside(state.meta, e.xM, e.yM)) arrow(e.xM, e.yM, e.yawRad, e.endpointId === selected()?.endpointId ? '#7427bd' : '#157347', e.endpointCode, pointRadius);
+      if (state.draft) arrow(state.draft.xM, state.draft.yM, state.draft.yawRad, '#dc7400', '', pointRadius);
+      const poseRadius = Math.max(1.5, .07 / state.meta.resolution_m_per_pixel);
+      if(state.seed)arrow(state.seed.xM,state.seed.yM,state.seed.yawRad,'#bd7515','Ước lượng khởi tạo',poseRadius*1.4);
       const view=poseView(state.snapshot,state.meta,performance.now()-state.receivedAt,performance.now(),state.remembered);
       // High-rate observations affect drawing only; they cannot enable MOVE or renew a session.
       const live=liveNavigationPose(state.livePose?.value,state.meta,state.snapshot,performance.now()-(state.livePose?.at||0));
@@ -455,7 +460,7 @@
       state.remembered=view.memory;
       const current = view.pose;
       if (current) {
-        arrow(current.xM, current.yM, current.yawRad, view.live?'#0879ee':'#777', '', radius * 1.6);
+        arrow(current.xM, current.yM, current.yawRad, view.live?'#0879ee':'#777', '', poseRadius * 1.6);
         $('navPose').textContent = `Robot ${current.robotId}\nX=${current.xM.toFixed(3)} m · Y=${current.yM.toFixed(3)} m · hướng ${(current.yawRad * 180 / Math.PI).toFixed(1)}°`;
         if(live)$('navPose').textContent+=`\nLuồng vị trí trực tiếp · tuổi mẫu ${Math.round(live.ageMs)} ms (chỉ quan sát).`;
         if(!view.live)$('navPose').textContent+=`\nVị trí cuối ${Math.ceil(view.ageMs/1000)} giây trước; đang chờ định vị mới. Chỉ để xem, MOVE đang khóa.`;
@@ -988,10 +993,11 @@
       if($('navZoneMode').checked){if(state.zonePoints.length>=256)return;const point=pixelToMap(state.meta,Math.floor(p.u)+.5,Math.floor(p.v)+.5);state.zonePoints=[...state.zonePoints,[point.xM,point.yM]];zoneDraft();return;}
       if(!$('navSeedMode').checked&&!state.placingEndpoint){
         const box=canvas.getBoundingClientRect(),view=viewTransform(state.meta.width_px,state.meta.height_px,Number($('navViewAngle').value));
+        const hitRadius = Math.max(18, 2 * endpointRadius(state.meta) * box.width / view.width);
         const hit=state.endpoints.map(point=>{
           const raw=mapToPixel(state.meta,point.xM,point.yM),screen=view.forward(raw.u,raw.v);
           return {point,distance:Math.hypot(box.x+screen.u/view.width*box.width-event.clientX,box.y+screen.v/view.height*box.height-event.clientY)};
-        }).filter(item=>item.distance<=18).sort((a,b)=>a.distance-b.distance)[0]?.point;
+        }).filter(item=>item.distance<=hitRadius).sort((a,b)=>a.distance-b.distance)[0]?.point;
         const starting=state.pickSeed||!state.seed&&state.snapshot?.navigationSession?.state!=='READY';
         if(hit){if(starting){try{chooseSeed(hit);}catch(error){say(error.message,true);}}else{$('navEndpoints').value=hit.endpointId;$('navEndpoints').onchange();}}
         else say('Bấm một endpoint đã lưu trên bản đồ.');

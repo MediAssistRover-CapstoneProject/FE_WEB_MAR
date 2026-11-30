@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { request } from '../../../features/robotOperations/api.js';
 import { loadSavedMap } from '../../../features/robotOperations/savedMap.js';
 import { mapGeometry } from '../../../features/facility/mapCoordinates.js';
+import { endpointRadius } from '../../../features/facility/mapMarkerSize.js';
 import { patrolMapPose, patrolPresentationMatrix } from '../../../features/patrol/patrolMapModel.js';
 import MapRobotMarker from '../../../components/MapRobotMarker.jsx';
 import MapPresentationCanvas from '../MapPresentationCanvas.jsx';
@@ -97,9 +98,12 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
   const size = Math.max(maxX - minX, maxY - minY);
   const pad = size * .08;
   const publishedView = published && presentationViewport(published, zoom, null);
+  const presentationTransform = geometry && published ? `matrix(${patrolPresentationMatrix(geometry).join(' ')})` : undefined;
   const viewWidth = publishedView?.width ?? (maxX - minX + pad * 2) / zoom;
   const viewHeight = publishedView?.height ?? (maxY - minY + pad * 2) / zoom;
   const unit = Math.max(viewWidth / viewport.width, viewHeight / viewport.height);
+  const pointRadius = geometry ? endpointRadius(Math.max(geometry.widthM, geometry.heightM)) : 0;
+  const stopRadius = Math.max(pointRadius, unit * 13);
   const pose = current?.loaded && !error ? patrolMapPose(snapshot, current.metadata, geometry, now) : null;
   const fit = () => { setZoom(1); setPan({ x: 0, y: 0 }); };
   const changeZoom = value => { setZoom(value); if (value === 1) setPan({ x: 0, y: 0 }); };
@@ -138,10 +142,12 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
           })}
           {route.slice(1).map((point, index) => visible(point) && visible(route[index]) && <line key={`leg-${index}`} data-patrol-leg={index + 1} x1={route[index].xM} y1={-route[index].yM} x2={point.xM} y2={-point.yM} stroke="#2f7df6" strokeWidth={unit * 2.5} strokeDasharray={`${unit * 5} ${unit * 5}`} strokeLinecap="round" opacity=".8" />)}
           {otherEndpoints.map(point => <g key={point.endpointId} transform={`translate(${point.xM} ${-point.yM})`} role={onEndpoint ? 'button' : undefined} tabIndex={onEndpoint ? 0 : undefined} aria-label={`Thêm ${label(point)} vào tuyến`} onClick={event => select(event, point)} onKeyDown={event => select(event, point)} className={onEndpoint ? 'pt-map-point-button' : undefined}>
-            <circle r={unit * 8} fill="#fff" stroke="#8297b6" strokeWidth={unit * 2} /><circle r={unit * 2.3} fill="#8297b6" /><title>{label(point)}</title>
+            <circle r={Math.max(pointRadius, unit * 8)} fill="transparent" /><circle r={pointRadius} fill="#fff" stroke="#8297b6" strokeWidth={1.8} vectorEffect="non-scaling-stroke" /><circle r={pointRadius * .3} fill="#8297b6" /><title>{label(point)}</title>
           </g>)}
+  </> : null;
+  const routeMarkers = current?.loaded ? <>
           {route.filter(visible).map(point => <g key={`stop-${point.routeNumber}`} transform={`translate(${point.xM} ${-point.yM})`} role={onEndpoint ? 'button' : undefined} tabIndex={onEndpoint ? 0 : undefined} aria-label={`Điểm ${point.routeNumber}: ${label(point)}`} onClick={event => select(event, point)} onKeyDown={event => select(event, point)} className={onEndpoint ? 'pt-map-point-button' : undefined}>
-            <circle r={unit * 21} fill={point.endpointId === targetEndpointId ? '#10b981' : '#2f7df6'} opacity=".14" /><circle r={unit * 13} fill={point.endpointId === targetEndpointId ? '#159577' : '#2f7df6'} stroke="#fff" strokeWidth={unit * 3} /><text y={unit * .5} transform={published ? `rotate(${-geometry.originYawRad * 180 / Math.PI - (published.document.rotationDegrees || 0)})` : undefined} textAnchor="middle" dominantBaseline="central" fontFamily="inherit" fontWeight="700" fontSize={unit * 12} fill="#fff" pointerEvents="none">{point.routeNumber}</text><title>{point.routeNumber}. {label(point)}</title>
+            <circle r={stopRadius * 1.6} fill={point.endpointId === targetEndpointId ? '#10b981' : '#2f7df6'} opacity=".14" /><circle r={stopRadius} fill={point.endpointId === targetEndpointId ? '#159577' : '#2f7df6'} stroke="#fff" strokeWidth={1.8} vectorEffect="non-scaling-stroke" /><text y={unit * .5} transform={published ? `rotate(${-geometry.originYawRad * 180 / Math.PI - (published.document.rotationDegrees || 0)})` : undefined} textAnchor="middle" dominantBaseline="central" fontFamily="inherit" fontWeight="700" fontSize={Math.max(unit * 12, stopRadius * .9)} fill="#fff" pointerEvents="none">{point.routeNumber}</text><title>{point.routeNumber}. {label(point)}</title>
           </g>)}
           {pose && <g data-patrol-robot="" transform={`translate(${pose.xM} ${-pose.yM}) rotate(${-pose.yawRad * 180 / Math.PI})`}><MapRobotMarker length={unit * 32} live={pose.live}/><title>{robotName} · {pose.live ? 'Vị trí trực tiếp' : 'Vị trí gần nhất, chưa cập nhật'}</title></g>}
 
@@ -158,19 +164,21 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
       </div>
     </div>
     <div className="pt-map-canvas" data-map-view={published ? 'published' : 'original'}>
-      {geometry && published && <MapPresentationCanvas source={published.source} document={published.document} preview
+      {geometry && published && <MapPresentationCanvas source={published.source} document={published.document} preview labelsAboveOverlays
+        afterLabels={<g transform={presentationTransform}>{routeMarkers}</g>}
         imageUrl={current.url} svgRef={svgRef}
         className={`pt-map-svg ${zoom > 1 ? 'pt-map-can-pan' : ''}`} role="group" tabIndex={0}
         aria-label={`Bản đồ ${map.mapName || ''}, thứ tự ${points.length} điểm tuần tra`}
         viewBox={`${publishedView.x + pan.x} ${publishedView.y + pan.y} ${viewWidth} ${viewHeight}`}
         onPointerDown={startPan} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} onKeyDown={keyboardPan}>
-        <g transform={`matrix(${patrolPresentationMatrix(geometry).join(' ')})`}>{overlay}</g>
+        <g transform={presentationTransform}>{overlay}</g>
       </MapPresentationCanvas>}
       {geometry && !published && <svg ref={svgRef} className={`pt-map-svg ${zoom > 1 ? 'pt-map-can-pan' : ''}`} role="group" tabIndex={0} aria-label={`Bản đồ ${map.mapName || ''}, thứ tự ${points.length} điểm tuần tra`} onPointerDown={startPan} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} onKeyDown={keyboardPan} viewBox={`${(minX + maxX - viewWidth) / 2 + pan.x} ${(-minY -maxY - viewHeight) / 2 + pan.y} ${viewWidth} ${viewHeight}`}>
         <defs><pattern id={gridId} width={size / 20} height={size / 20} patternUnits="userSpaceOnUse"><path d={`M ${size / 20} 0 H 0 V ${size / 20}`} fill="none" stroke="#dce5ee" strokeWidth={unit * .7} /></pattern></defs>
         <rect x={minX - size * 2} y={-maxY - size * 2} width={size * 5} height={size * 5} fill={`url(#${gridId})`} />
         <image href={current.url} x="0" y={-geometry.heightM} width={geometry.widthM} height={geometry.heightM} preserveAspectRatio="none" transform={`translate(${geometry.originXM} ${-geometry.originYM}) rotate(${-geometry.originYawRad * 180 / Math.PI})`} style={{ imageRendering: 'pixelated' }} onLoad={() => setAsset(value => value?.url === current.url ? { ...value, loaded: true } : value)} onError={() => { setError('Không đọc được ảnh bản đồ đã lưu. Hãy thử tải lại.'); setAsset(value => value?.url === current.url ? { ...value, loaded: false } : value); }} />
         {overlay}
+        {routeMarkers}
       </svg>}
       {!current?.loaded && !error && <div className="pt-map-overlay" role="status"><span className="pt-map-spinner" /><strong>Đang tải bản đồ…</strong></div>}
       {error && <div className="pt-map-overlay pt-map-error" role="alert"><MapIcon /><strong>Chưa xem được bản đồ</strong><p>{error}</p><button type="button" onClick={() => setRevision(value => value + 1)}>Tải lại bản đồ</button></div>}

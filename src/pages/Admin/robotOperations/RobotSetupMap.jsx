@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import { endpointHeading, snapMapPoint } from '../../../features/facility/mapCoordinates.js';
+import { endpointRadius } from '../../../features/facility/mapMarkerSize.js';
 import { setupContext, setupLivePose } from '../../../features/robotOperations/robotSetup.js';
 import { presentationViewport } from '../../../features/operations/monitorPresentation.js';
 import MapPresentationCanvas from '../MapPresentationCanvas.jsx';
@@ -32,6 +33,7 @@ export default memo(function RobotSetupMap({ asset, presentation, presentationNo
   const left = Math.min(...corners.map(p => p.x)), right = Math.max(...corners.map(p => p.x)), bottom = Math.min(...corners.map(p => p.y)), top = Math.max(...corners.map(p => p.y));
   const size = Math.max(right - left, top - bottom), pad = size * .08, width = (right - left + 2 * pad) / zoom, height = (top - bottom + 2 * pad) / zoom;
   const unit = size / 90;
+  const pointRadius = endpointRadius(Math.max(w, h));
   const worldPoint = event => {
     const matrix = worldRef.current?.getScreenCTM(); if (!matrix) return null;
     const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
@@ -56,7 +58,7 @@ export default memo(function RobotSetupMap({ asset, presentation, presentationNo
     }, onPointerUp: release, onPointerCancel: release, onLostPointerCapture: release };
   const overlay = <g ref={worldRef} className="rsu-world-overlay" transform={presentation ? `translate(0 ${h}) rotate(${yaw * 180 / Math.PI}) translate(${-map.originXM} ${map.originYM})` : undefined}>
       {endpoints.map(point => <g key={point.endpointId} data-seed-endpoint={point.endpointId} role="button" tabIndex={disabled ? -1 : 0} aria-label={`Chọn vị trí ${point.endpointName}`} aria-disabled={disabled} transform={`translate(${point.xM} ${-point.yM})`} onPointerDown={event => event.stopPropagation()} onClick={() => { if (!disabled) onEndpoint(point); }} onKeyDown={event => { if (!disabled && ['Enter', ' '].includes(event.key)) { event.preventDefault(); onEndpoint(point); } }}>
-        <circle r={unit * 1.7} fill="transparent" /><circle r={unit * .55} fill={point.endpointType === 'PARK' ? '#0f766e' : '#64748b'} stroke="white" strokeWidth={unit * .18} /><title>{point.endpointName}</title>
+        <circle r={Math.max(unit * 1.7, pointRadius)} fill="transparent" /><circle r={pointRadius} fill={point.endpointType === 'PARK' ? '#0f766e' : '#64748b'} stroke="white" strokeWidth={1.8} vectorEffect="non-scaling-stroke" /><title>{point.endpointName}</title>
       </g>)}
       {marker(seed, '#d97706', 'Vị trí khởi tạo dự kiến', 'seed')}
       {marker(displayPose, current ? '#2563eb' : '#8793a3', current ? 'Vị trí robot đã xác minh' : 'Vị trí cuối — đang chờ xác minh', current ? 'verified' : 'last')}
@@ -64,7 +66,7 @@ export default memo(function RobotSetupMap({ asset, presentation, presentationNo
   const view = presentation && presentationViewport(presentation, zoom);
   return <div className="rsu-map-view" data-map-view={presentation ? 'published' : 'original'}>
     <div className="rsu-map-tools"><span>{choosing ? 'Bấm vị trí, kéo theo hướng robot rồi thả' : presentation ? 'Bản đồ đã chỉnh sửa' : 'Bản đồ quét đã lưu'}</span><div><button type="button" aria-label="Thu nhỏ bản đồ thiết lập" onClick={() => setZoom(v => Math.max(1, v / 1.3))}>−</button><button type="button" onClick={() => setZoom(1)}>Vừa khung</button><button type="button" aria-label="Phóng to bản đồ thiết lập" onClick={() => setZoom(v => Math.min(5, v * 1.3))}>+</button></div></div>
-    {presentation ? <MapPresentationCanvas source={presentation.source} document={presentation.document} preview svgRef={svgRef}
+    {presentation ? <MapPresentationCanvas source={presentation.source} document={presentation.document} preview labelsAboveOverlays svgRef={svgRef}
       imageUrl={asset.url}
       viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`} role="img" aria-label="Bản đồ thiết lập vận hành" {...pointerEvents}>
       {overlay}

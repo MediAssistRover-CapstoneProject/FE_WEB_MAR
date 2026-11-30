@@ -2,14 +2,16 @@ import { useId, useMemo } from 'react';
 import MapZonePolygons from '../../components/MapZonePolygons.jsx';
 import { featureCenter, svgPoint, worldToLocal, insideMap } from '../../features/facility/mapPresentation.js';
 import { isVisibleMapFeature, rotationBounds } from '../../features/facility/mapPresentationView.js';
+import { endpointRadius } from '../../features/facility/mapMarkerSize.js';
 import { nextRoomColor, roomColorsFor } from '../../features/facility/roomAppearance.js';
 
-export default function MapPresentationCanvas({ source, document, imageUrl, opacity, endpoints = [], zones = [], selectedId, preview, points = [], drawingTool, drawingAssist = null, drawingPreview = [], onFeatureDown, onVertexDown, svgRef, contentRef, showGrid = false, labelsAboveOverlays = false, children, ...events }) {
+export default function MapPresentationCanvas({ source, document, imageUrl, opacity, endpoints = [], endpointSpan, zones = [], selectedId, preview, points = [], drawingTool, drawingAssist = null, drawingPreview = [], onFeatureDown, onVertexDown, svgRef, contentRef, showGrid = false, labelsAboveOverlays = false, children, afterLabels, ...events }) {
   const gridId = useId(), rotation = document.rotationDegrees ?? 0, bounds = rotationBounds(source, rotation);
   const [paperX, paperY, paperWidth, paperHeight] = String(events.viewBox || `0 0 ${source.widthM} ${source.heightM}`).split(/[\s,]+/).map(Number);
   const screen = p => svgPoint(p, source);
   const pointString = values => values.map(p => { const v = screen(p); return `${v.x},${v.y}`; }).join(' ');
   const mapSpan = Math.max(source.widthM, source.heightM), gridSpacing = mapSpan / 20;
+  const pinRadius = endpointRadius(Math.min(mapSpan, endpointSpan ?? mapSpan));
   const markerSize = Math.min(mapSpan / 220, Math.max(paperWidth, paperHeight) / 150);
   const matrix = contentRef?.current?.getScreenCTM();
   const pixel = matrix ? 1 / Math.hypot(matrix.a, matrix.b) : Math.max(source.widthM, source.heightM) / 800;
@@ -52,7 +54,7 @@ export default function MapPresentationCanvas({ source, document, imageUrl, opac
     {endpoints.filter(e => e.active && e.accessible).map(endpoint => {
       const local = worldToLocal(endpoint, source); if (!insideMap(local, source)) return null;
       const p = screen(local);
-      return <g key={endpoint.endpointId} pointerEvents="none"><circle cx={p.x} cy={p.y} r={markerSize * 1.5} fill="rgba(37, 99, 235, 0.2)" /><circle cx={p.x} cy={p.y} r={markerSize} fill="#2563eb" stroke="white" strokeWidth={markerSize / 3} /><title>{endpoint.endpointName}</title></g>;
+      return <g key={endpoint.endpointId} data-endpoint-id={endpoint.endpointId} pointerEvents="none"><circle cx={p.x} cy={p.y} r={pinRadius} fill="#2563eb" stroke="white" strokeWidth={1.8} vectorEffect="non-scaling-stroke" /><title>{endpoint.endpointName}</title></g>;
     })}
     {!preview && <g className="mp-drawing-overlays" pointerEvents="none" aria-hidden="true">
       {drawingAssist?.edge && (() => { const a = screen(drawingAssist.edge.a), b = screen(drawingAssist.edge.b); return <line className="mp-snap-edge" x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#0d9488" strokeWidth={4} strokeOpacity={.3} vectorEffect="non-scaling-stroke" />; })()}
@@ -68,6 +70,7 @@ export default function MapPresentationCanvas({ source, document, imageUrl, opac
     </g>}
     {children}
     {foregroundLabels}
+    {afterLabels}
     </g>
     {showGrid && <g className="mp-alignment-grid" pointerEvents="none"><defs><pattern id={gridId} width={gridSpacing} height={gridSpacing} patternUnits="userSpaceOnUse"><path d={`M ${gridSpacing} 0 H 0 V ${gridSpacing}`} fill="none" stroke="#3b82f6" strokeOpacity=".3" strokeWidth="1" vectorEffect="non-scaling-stroke"/></pattern></defs><rect x={bounds.x} y={bounds.y} width={bounds.width} height={bounds.height} fill={`url(#${gridId})`}/></g>}
   </svg>;

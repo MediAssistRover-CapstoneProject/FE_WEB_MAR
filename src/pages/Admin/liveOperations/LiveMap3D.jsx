@@ -90,7 +90,7 @@ function wallGeometry(data, width, height, scale) {
   return geometry;
 }
 
-export default function LiveMap3D({ asset, position, heading, live, path, destination, endpoints, zones, charger, rotationDegrees = null, viewReset = 0 }) {
+export default function LiveMap3D({ asset, position, heading, live, path, destination, endpoints, zones, charger, pointRadiusM, rotationDegrees = null, viewReset = 0 }) {
   const host = useRef(null);
   const sceneRef = useRef(null);
   const [status, setStatus] = useState('loading');
@@ -163,7 +163,7 @@ export default function LiveMap3D({ asset, position, heading, live, path, destin
       const markerSize = Math.max(.1, span * .015);
       const marker = new THREE.Mesh(new THREE.ConeGeometry(markerSize, markerSize * 2, 3), new THREE.MeshBasicMaterial({ color: '#2563eb' }));
       marker.geometry.rotateZ(-Math.PI / 2);
-      const goal = new THREE.Mesh(new THREE.SphereGeometry(markerSize * .65), new THREE.MeshBasicMaterial({ color: '#f59e0b' }));
+      const goal = new THREE.Mesh(new THREE.SphereGeometry(1), new THREE.MeshBasicMaterial({ color: '#f59e0b' }));
       const route = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#2563eb' }));
       marker.visible = goal.visible = route.visible = false;
       const annotations = new THREE.Group();
@@ -228,7 +228,7 @@ export default function LiveMap3D({ asset, position, heading, live, path, destin
   useEffect(() => {
     const layer = sceneRef.current;
     if (status !== 'ready' || !layer) return;
-    const { annotations, draw, markerSize } = layer;
+    const { annotations, draw } = layer;
     const { width_px: width, height_px: height, resolution_m_per_pixel: scale } = asset.metadata;
     const x = point => (point.x - width / 2) * scale;
     const z = point => (point.y - height / 2) * scale;
@@ -247,25 +247,25 @@ export default function LiveMap3D({ asset, position, heading, live, path, destin
       annotations.add(area, border);
     }
     for (const { point, name } of endpoints) {
-      const pin = new THREE.Mesh(new THREE.SphereGeometry(markerSize * .48, 12, 8), new THREE.MeshBasicMaterial({ color: '#078b83' }));
-      pin.position.set(x(point), markerSize * .52, z(point));
+      const pin = new THREE.Mesh(new THREE.SphereGeometry(pointRadiusM, 12, 8), new THREE.MeshBasicMaterial({ color: '#078b83' }));
+      pin.position.set(x(point), pointRadiusM, z(point));
       annotations.add(pin);
       if (name) {
-        const label = endpointLabel(name, markerSize);
-        label.position.set(x(point), markerSize * 2.3, z(point));
+        const label = endpointLabel(name, pointRadiusM);
+        label.position.set(x(point), pointRadiusM * 2.8, z(point));
         annotations.add(label);
       }
     }
     if (charger) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(markerSize, markerSize * 1.5, 32),
+      const ring = new THREE.Mesh(new THREE.RingGeometry(pointRadiusM, pointRadiusM * 1.5, 32),
         new THREE.MeshBasicMaterial({ color: '#6d28d9', side: THREE.DoubleSide }));
       ring.rotation.x = -Math.PI / 2;
-      ring.position.set(x(charger.point), markerSize * .55, z(charger.point));
+      ring.position.set(x(charger.point), pointRadiusM * .55, z(charger.point));
       annotations.add(ring);
     }
     draw();
     return () => disposeLayer(annotations);
-  }, [asset, status, endpoints, zones, charger]);
+  }, [asset, status, endpoints, zones, charger, pointRadiusM]);
 
   useEffect(() => {
     const layer = sceneRef.current;
@@ -280,12 +280,16 @@ export default function LiveMap3D({ asset, position, heading, live, path, destin
       marker.material.color.set(live ? '#2563eb' : '#94a3b8');
     }
     goal.visible = Boolean(destination);
-    if (destination) goal.position.copy(at(destination));
+    if (destination) {
+      goal.scale.setScalar(pointRadiusM * 1.125);
+      goal.position.copy(at(destination));
+      goal.position.y = pointRadiusM;
+    }
     route.geometry.dispose();
     route.geometry = new THREE.BufferGeometry().setFromPoints(path ? path.map(at) : []);
     route.visible = Boolean(path?.length);
     draw();
-  }, [asset, status, position, heading, live, path, destination]);
+  }, [asset, status, position, heading, live, path, destination, pointRadiusM]);
 
   return <div className="rm-map-3d" data-map-rotation={appliedRotation} data-map-projection="orthographic" data-map-background="exterior-unknown-hidden">
     <div className="rm-map-3d-scene" ref={host} aria-label="Mặt bằng 3D và vị trí robot" />

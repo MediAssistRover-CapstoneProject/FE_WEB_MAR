@@ -2,6 +2,7 @@ import { Component, useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { localMockMap as model, webToRos, pixelToRos, rosToThree } from '../../features/maps/MapProvider.js';
+import { endpointRadius } from '../../features/facility/mapMarkerSize.js';
 
 const at = point => { const p=rosToThree(webToRos(point));return new THREE.Vector3(p.x,p.y,p.z); };
 
@@ -116,10 +117,11 @@ function ThreeScene({ map, plan, position }) {
   useEffect(() => {
     const group = routeLayer.current;
     if (!group) return;
+    const pinRadius = endpointRadius(Math.max(model.width, model.height) * model.resolution);
     (plan?.points || []).forEach(({ endpoint }, index) => {
       if (!endpoint) return;
       const marker = new THREE.Group();
-      const pin = new THREE.Mesh(new THREE.CylinderGeometry(.06, .06, .03, 24), new THREE.MeshStandardMaterial({ color: '#3585ff' }));
+      const pin = new THREE.Mesh(new THREE.CylinderGeometry(pinRadius, pinRadius, .03, 24), new THREE.MeshStandardMaterial({ color: '#3585ff' }));
       pin.position.y = .04; marker.add(pin);
       const title = label(`${index + 1}. ${endpoint.name}`); title.position.y = .4; marker.add(title);
       marker.position.copy(at(endpoint)); group.add(marker);

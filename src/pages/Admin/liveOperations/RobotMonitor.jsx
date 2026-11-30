@@ -8,6 +8,7 @@ import { imagePoint, imagePolygon, matchingPlan, monitorPoseScope, monitorPoseVi
 import { ZONE_CATEGORIES } from '../../../features/facility/facilityContract.js';
 import { mapViewport, matchingPresentation, pixelToLocal } from '../../../features/operations/monitorPresentation.js';
 import { contentBounds } from '../../../features/facility/mapPresentationView.js';
+import { endpointRadius } from '../../../features/facility/mapMarkerSize.js';
 import useMapImageAlignment from '../../../features/facility/useMapImageAlignment.js';
 import MapPresentationCanvas from '../MapPresentationCanvas.jsx';
 import { mapZoneShapes, zoneColors } from '../../../features/facility/mapZones.js';
@@ -32,7 +33,7 @@ const FacilityOverlay = memo(function FacilityOverlay({ zones, endpoints, radius
   return <g className="rm-facility-overlay">
     <MapZonePolygons zones={zones} />
     {endpoints.map(({ id, point, name }) => <circle key={id} data-endpoint-id={id}
-      cx={point.x} cy={point.y} r={radius * .6} fill="#078b83" stroke="white" strokeWidth={1.3} vectorEffect="non-scaling-stroke">
+      cx={point.x} cy={point.y} r={radius} fill="#078b83" stroke="white" strokeWidth={1.8} vectorEffect="non-scaling-stroke">
       <title>{name || 'Điểm đích'}</title>
     </circle>)}
   </g>;
@@ -188,13 +189,15 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
   }, [source, savedPoints, savedZones, validPlan, planPoints, displayPosition?.x, displayPosition?.y, destination?.x, destination?.y, published, rotation, scan.outline]);
   const mapView = source && mapViewport(source, rotation, zoom, follow ? followCenter.current?.position : null, fit);
   const pixelsPerMeter = meta ? 1 / meta.resolution_m_per_pixel : 1;
-  const radius = fit ? .014 * Math.min(Math.max(width, height), Math.max(fit.width, fit.height) * pixelsPerMeter) : 0;
+  const fittedSpan = fit ? Math.min(Math.max(width, height), Math.max(fit.width, fit.height) * pixelsPerMeter) : 0;
+  const pointRadius = endpointRadius(fittedSpan);
+  const radius = .014 * fittedSpan;
   const viewBox = mapView && [mapView.x, mapView.y, mapView.width, mapView.height]
     .map(value => published ? value : value * pixelsPerMeter).join(' ');
   const overlay = <g className="rm-navigation-overlay">
-    <FacilityOverlay zones={mapZones} endpoints={mapPoints} radius={radius} />
+    <FacilityOverlay zones={mapZones} endpoints={mapPoints} radius={pointRadius} />
     {validPlan && <polyline className="rm-plan" points={planPoints.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#2563eb" strokeWidth={radius * .35} strokeDasharray={radius + ' ' + radius * .6} />}
-    {destination && <g className="rm-destination" transform={`translate(${destination.x} ${destination.y})`}><title>{`Đích nhiệm vụ · ${endpoint.endpointName || endpoint.endpointCode || 'Điểm đến'}`}</title><circle r={radius} fill="#f59e0b" stroke="white" strokeWidth={radius * .2} /></g>}
+    {destination && <g className="rm-destination" transform={`translate(${destination.x} ${destination.y})`}><title>{`Đích nhiệm vụ · ${endpoint.endpointName || endpoint.endpointCode || 'Điểm đến'}`}</title><circle r={radius * 1.35} fill="#f59e0b" stroke="white" strokeWidth={radius * .2} /></g>}
     {displayPosition && <g className={view.live ? "rm-position" : "rm-position-stale"} transform={`translate(${displayPosition.x} ${displayPosition.y}) rotate(${-(displayPose.yawRad - meta.origin_yaw_rad) * 180 / Math.PI})`}>
       <title>{view.live ? "Vị trí robot hiện tại" : "Vị trí ghi nhận gần nhất · không còn trực tiếp"}</title>
       <MapRobotMarker length={radius * 2.8} live={view.live} />
@@ -236,7 +239,7 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
       {saved && viewMode === '3d' ? <Suspense fallback={<p role="status">Đang tải trình xem 3D…</p>}>
         <LiveMap3D asset={saved} position={displayPosition} heading={displayPose?.yawRad - meta.origin_yaw_rad}
           live={view.live} path={validPlan ? planPoints : null} destination={destination} endpoints={mapPoints} zones={mapZones}
-          charger={charger}
+          charger={charger} pointRadiusM={pointRadius / pixelsPerMeter}
           rotationDegrees={published?.document.rotationDegrees ?? null} viewReset={viewReset} />
       </Suspense> : saved && published ? <MapPresentationCanvas source={published.source} document={published.document} preview labelsAboveOverlays
         imageUrl={scan.url || saved.url}

@@ -1,4 +1,5 @@
 import { localMockMap as model, viewTransform } from '../../features/maps/MapProvider.js';
+import { endpointRadius } from '../../features/facility/mapMarkerSize.js';
 import { vi } from '../../i18n/vi.js';
 import { useEffect, useMemo, useRef, useState, memo } from 'react';
 import { FLOOR, MAP, OBSTACLES, SCAN_START, WALLS, inPolygon, rayHits, scanPosition } from './lidarGeometry.js';
@@ -9,6 +10,7 @@ import './lidarMap.css';
 
 const LOCAL_MAP_ARTIFACT = { src:model.imagePath, widthPx:model.width, heightPx:model.height, widthM:model.width*model.resolution, heightM:model.height*model.resolution, resolution:model.resolution };
 const MOCK_MAP_ROTATION_DEG = viewTransform().angle*180/Math.PI;
+const ENDPOINT_RADIUS = endpointRadius(Math.max(model.width, model.height) * viewTransform().scale);
 function readPgmToken(bytes, position) {
   let index = position;
   while (index < bytes.length) {
@@ -66,7 +68,7 @@ function Selectable({label,onSelect,onPointerDown,children}) {
     onPointerDown={onPointerDown} style={{cursor:onPointerDown?'grab':onSelect?'pointer':undefined}}>{vi(children)}</g>;
 }
 function Endpoint({value,preview=false}) {
-  return <g opacity={preview ? 0.7 : 1}><title>{value.name || vi('New endpoint')}</title><circle cx={value.x} cy={value.y} r="14" fill="transparent"/><circle data-testid="endpoint-dot" cx={value.x} cy={value.y} r="4" fill="#60a5fa" pointerEvents="none"/></g>;
+  return <g opacity={preview ? 0.7 : 1}><title>{value.name || vi('New endpoint')}</title><circle cx={value.x} cy={value.y} r={Math.max(14, ENDPOINT_RADIUS + 2)} fill="transparent"/><circle data-testid="endpoint-dot" cx={value.x} cy={value.y} r={ENDPOINT_RADIUS} fill="#60a5fa" stroke="white" strokeWidth={1.8} vectorEffect="non-scaling-stroke" pointerEvents="none"/></g>;
 }
 export default function LidarMap({draft,stage,tool,onPoint,zoneEdit,endpointEdit,onSelectZone,onSelectEndpoint,onEditZone,onEditEndpoint,rectangleStart,hoverPoint,onHover,zoneDirty,endpointDirty,simulation,overlay,collisionWarning=false,artifactPreview=false}) {
   const [zoom,setZoom]=useState(1),[centre,setCentre]=useState({x:600,y:340}),[grid,setGrid]=useState(false),[rays,setRays]=useState(true),[zonesVisible,setZonesVisible]=useState(true),[endpointsVisible,setEndpointsVisible]=useState(true);

@@ -7,6 +7,7 @@ import { endpointFloorIssue, floorUnavailable, onMapFloor, pathOnFloor, pointFlo
 import EndpointMarker from './EndpointMarker.jsx';
 import useMapDisplayRotation from '../../features/facility/useMapDisplayRotation.js';
 import { geometryDisplay } from '../../features/facility/mapDisplayAlignment.js';
+import { endpointRadius } from '../../features/facility/mapMarkerSize.js';
 import { contentBounds, normalizeRotation } from '../../features/facility/mapPresentationView.js';
 import './facilityGeometryPreview.css';
 
@@ -89,6 +90,7 @@ export default function FacilityGeometryPreview({map,zones:allZones,endpoints:al
   const size=Math.max(display.width,display.height),pad=size*.05,scale=size/500;
   const viewWidth=(display.width+pad*2)/zoom,viewHeight=(display.height+pad*2)/zoom;
   const markerUnit=Math.max(viewWidth/viewport.width,viewHeight/viewport.height);
+  const pinRadius=endpointRadius(Math.min(Math.max(w,h),size))/markerUnit;
   const radians=display.angle*Math.PI/180,cos=Math.cos(radians),sin=Math.sin(radians);
   function markerSpace(point) {
     const dx=point.xM-display.center[0],dy=-point.yM-display.center[1];
@@ -170,8 +172,8 @@ export default function FacilityGeometryPreview({map,zones:allZones,endpoints:al
       {currentAsset&&orientation.imageUrl&&<image key={currentAsset.url} href={orientation.imageUrl} data-background="exterior-unknown-hidden" x="0" y={-h} width={w} height={h} preserveAspectRatio="none" transform={`translate(${x} ${-y}) rotate(${-yaw*180/Math.PI})`} style={{imageRendering:'pixelated'}} onLoad={()=>setAsset(a=>a?.url===currentAsset.url?{...a,loaded:true}:a)} onError={()=>{setError('Không đọc được ảnh bản đồ. Hãy tải lại ảnh.');setAsset(null);}}/>}
       {zones.filter(z=>!draftZoneShape||z.zoneId!==visibleZoneEdit?.zoneId).map(z=>renderZone(z))}
       {draftZoneShape}
-      {endpoints.filter(p=>!showDraftEndpoint||p.endpointId!==endpointEdit?.endpointId).map(p=><g key={p.endpointId} className="fgp-marker" tabIndex={0} aria-label={p.endpointName} transform={`translate(${p.xM},${-p.yM})`} opacity={p.active?1:.35} style={{cursor:allowDraftMove&&!drawing?'move':'default',touchAction:allowDraftMove?'none':undefined}} onPointerDown={e=>startEndpointMove(e,p,true)} onClick={e=>{if(!drawing&&!suppressClick.current){e.stopPropagation();onEndpoint?.(p);}}}><EndpointMarker point={p} space={markerSpace(p)} unit={markerUnit} displayRotation={display.angle} showLabel={showNames||endpoints.length<=5}/><title>{p.endpointName} · ({p.xM}, {p.yM}) m</title></g>)}
-      {showDraftEndpoint&&<g data-draft-endpoint="true" aria-label="Điểm endpoint đang chỉnh" transform={`translate(${endpointEdit.xM},${-endpointEdit.yM})`} style={{cursor:allowDraftMove&&!drawing?'move':'default',touchAction:'none'}} onPointerDown={e=>startEndpointMove(e,endpointEdit)}><EndpointMarker point={endpointEdit} space={markerSpace(endpointEdit)} unit={markerUnit} draft displayRotation={display.angle}/><title>{allowDraftMove?'Kéo điểm cam để đổi vị trí, giữ nguyên hướng':'Điểm đang chỉnh'}</title></g>}
+      {endpoints.filter(p=>!showDraftEndpoint||p.endpointId!==endpointEdit?.endpointId).map(p=><g key={p.endpointId} className="fgp-marker" tabIndex={0} aria-label={p.endpointName} transform={`translate(${p.xM},${-p.yM})`} opacity={p.active?1:.35} style={{cursor:allowDraftMove&&!drawing?'move':'default',touchAction:allowDraftMove?'none':undefined}} onPointerDown={e=>startEndpointMove(e,p,true)} onClick={e=>{if(!drawing&&!suppressClick.current){e.stopPropagation();onEndpoint?.(p);}}}><EndpointMarker point={p} space={markerSpace(p)} unit={markerUnit} radius={pinRadius} displayRotation={display.angle} showLabel={showNames||endpoints.length<=5}/><title>{p.endpointName} · ({p.xM}, {p.yM}) m</title></g>)}
+      {showDraftEndpoint&&<g data-draft-endpoint="true" aria-label="Điểm endpoint đang chỉnh" transform={`translate(${endpointEdit.xM},${-endpointEdit.yM})`} style={{cursor:allowDraftMove&&!drawing?'move':'default',touchAction:'none'}} onPointerDown={e=>startEndpointMove(e,endpointEdit)}><EndpointMarker point={endpointEdit} space={markerSpace(endpointEdit)} unit={markerUnit} radius={pinRadius} draft displayRotation={display.angle}/><title>{allowDraftMove?'Kéo điểm cam để đổi vị trí, giữ nguyên hướng':'Điểm đang chỉnh'}</title></g>}
       </g>
     </svg>
     {placementWarning&&<p className="ls-error" role="alert">{placementWarning}</p>}
