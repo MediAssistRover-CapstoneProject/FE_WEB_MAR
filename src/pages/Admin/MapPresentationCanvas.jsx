@@ -1,14 +1,16 @@
 import { useId, useMemo } from 'react';
+import MapZonePolygons from '../../components/MapZonePolygons.jsx';
 import { featureCenter, svgPoint, worldToLocal, insideMap } from '../../features/facility/mapPresentation.js';
 import { isVisibleMapFeature, rotationBounds } from '../../features/facility/mapPresentationView.js';
 import { nextRoomColor, roomColorsFor } from '../../features/facility/roomAppearance.js';
 
-export default function MapPresentationCanvas({ source, document, imageUrl, opacity, endpoints = [], selectedId, preview, points = [], drawingTool, drawingAssist = null, drawingPreview = [], onFeatureDown, onVertexDown, svgRef, contentRef, showGrid = false, labelsAboveOverlays = false, children, ...events }) {
+export default function MapPresentationCanvas({ source, document, imageUrl, opacity, endpoints = [], zones = [], selectedId, preview, points = [], drawingTool, drawingAssist = null, drawingPreview = [], onFeatureDown, onVertexDown, svgRef, contentRef, showGrid = false, labelsAboveOverlays = false, children, ...events }) {
   const gridId = useId(), rotation = document.rotationDegrees ?? 0, bounds = rotationBounds(source, rotation);
   const [paperX, paperY, paperWidth, paperHeight] = String(events.viewBox || `0 0 ${source.widthM} ${source.heightM}`).split(/[\s,]+/).map(Number);
   const screen = p => svgPoint(p, source);
   const pointString = values => values.map(p => { const v = screen(p); return `${v.x},${v.y}`; }).join(' ');
-  const markerSize = Math.max(source.widthM, source.heightM) / 220, gridSpacing = Math.max(source.widthM, source.heightM) / 20;
+  const mapSpan = Math.max(source.widthM, source.heightM), gridSpacing = mapSpan / 20;
+  const markerSize = Math.min(mapSpan / 220, Math.max(paperWidth, paperHeight) / 150);
   const matrix = contentRef?.current?.getScreenCTM();
   const pixel = matrix ? 1 / Math.hypot(matrix.a, matrix.b) : Math.max(source.widthM, source.heightM) / 800;
   const hasDrawingPreview = drawingPreview.length > 1 && drawingPreview.some(point => Math.hypot(point.x - drawingPreview[0].x, point.y - drawingPreview[0].y) > 1e-9);
@@ -38,11 +40,14 @@ export default function MapPresentationCanvas({ source, document, imageUrl, opac
       </g>;
     });
     return { featureNodes, foregroundLabels };
-  }, [features, source, rotation, selectedId, preview, onFeatureDown, onVertexDown, labelsAboveOverlays]);
+  }, [features, source, rotation, selectedId, preview, onFeatureDown, onVertexDown, labelsAboveOverlays, markerSize]);
   return <svg ref={svgRef} tabIndex={0} className="mp-canvas" viewBox={`0 0 ${source.widthM} ${source.heightM}`} aria-label="Bản đồ đang chỉnh giao diện" {...events}>
     <rect className="mp-map-paper" x={paperX} y={paperY} width={paperWidth} height={paperHeight} fill={document.backgroundColor} pointerEvents="none" />
     <g ref={contentRef} className="mp-map-content" transform={`rotate(${rotation} ${source.widthM / 2} ${source.heightM / 2})`}>
-    {imageUrl && imageOpacity > 0 && <image href={imageUrl} width={source.widthM} height={source.heightM} opacity={imageOpacity} preserveAspectRatio="none" pointerEvents="none" />}
+    {imageUrl && imageOpacity > 0 && <image href={imageUrl} width={source.widthM} height={source.heightM} opacity={imageOpacity} preserveAspectRatio="none" style={{ imageRendering: 'pixelated' }} pointerEvents="none" />}
+    {zones.length > 0 && <g className="mp-zone-layer" role="group" aria-label="Vùng vận hành">
+      <MapZonePolygons zones={zones} formatPoints={pointString} />
+    </g>}
     {featureNodes}
     {endpoints.filter(e => e.active && e.accessible).map(endpoint => {
       const local = worldToLocal(endpoint, source); if (!insideMap(local, source)) return null;

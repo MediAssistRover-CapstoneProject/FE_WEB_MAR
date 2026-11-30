@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { maskExteriorUnknown } from '../src/features/facility/mapDisplayImage.js';
+import { fullMapOutline, maskExteriorUnknown, visibleMapOutline } from '../src/features/facility/mapDisplayImage.js';
+import { contentBounds, rotationBounds, toView } from '../src/features/facility/mapPresentationView.js';
 
 test('exterior unknown padding becomes transparent without altering walls, free cells or enclosed unknown cells', () => {
   const width=12,height=10,data=new Uint8ClampedArray(width*height*4);
@@ -29,4 +30,27 @@ test('maps without standard exterior unknown padding keep their original pixels'
     const result=maskExteriorUnknown({data,width:1,height:1});
     assert.equal(result.removed,0);assert.deepEqual(result.data,data);
   }
+});
+
+test('fit preserves the edges of off-centre scanned cells and saved points at every viewing angle', () => {
+  const width = 40, height = 24, data = new Uint8ClampedArray(width * height * 4);
+  const source = { widthM: width, heightM: height, originXM: 0, originYM: 0, originYawRad: 0 };
+  const image = { data, width, height };
+  assert.equal(visibleMapOutline(image), fullMapOutline, 'An empty scan opens on its full frame');
+  const cells = [[3, 13], [4, 13], [6, 14], [7, 14], [9, 15], [10, 15]];
+  for (const [x, y] of cells) data[(y * width + x) * 4 + 3] = 255;
+  const outline = visibleMapOutline(image), endpoint = { xM: 16, yM: 11 };
+  for (const degrees of [0, 32, -74, 90]) {
+    const view = contentBounds(source, [], [endpoint], degrees, { outline });
+    const frame = rotationBounds(source, degrees);
+    assert.ok(view.width < frame.width * .65 && view.height < frame.height * .65);
+    const points = [{ x: endpoint.xM, y: endpoint.yM }];
+    for (const [x, y] of cells) for (const dx of [0, 1]) for (const dy of [0, 1]) points.push({ x: x + dx, y: height - y - dy });
+    for (const local of points) {
+      const p = toView(local, source, degrees);
+      assert.ok(p.x >= view.x && p.x <= view.x + view.width && p.y >= view.y && p.y <= view.y + view.height);
+    }
+  }
+  data.fill(255);
+  assert.deepEqual(contentBounds(source, [], [endpoint], 32, { outline: visibleMapOutline(image) }), rotationBounds(source, 32));
 });

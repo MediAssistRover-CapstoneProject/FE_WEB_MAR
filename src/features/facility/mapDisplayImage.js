@@ -18,3 +18,28 @@ export function maskExteriorUnknown({ data, width, height }) {
   }
   return { data: pixels, width, height, removed: write };
 }
+
+// Unit coordinates follow the local map axes: origin at the bottom left.
+export const fullMapOutline = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
+
+export function visibleMapOutline({ data, width, height }) {
+  const opaque = (x, y) => data[(y * width + x) * 4 + 3] >= 128;
+  if (opaque(0, 0) && opaque(width - 1, 0) && opaque(0, height - 1) && opaque(width - 1, height - 1)) return fullMapOutline;
+
+  // The two ends of each row suffice to fit every visible cell at any rotation.
+  // Merge equal adjacent rows so an axis-aligned room needs just four corners.
+  const strips = [];
+  for (let y = 0; y < height; y++) {
+    let left = 0, right = width;
+    while (left < right && !opaque(left, y)) left++;
+    if (left === right) continue;
+    while (!opaque(right - 1, y)) right--;
+    const last = strips.at(-1);
+    if (last?.bottom === y && last.left === left && last.right === right) last.bottom++;
+    else strips.push({ left, right, top: y, bottom: y + 1 });
+  }
+  return strips.length ? strips.flatMap(({ left, right, top, bottom }) => [
+    { x: left / width, y: 1 - top / height }, { x: right / width, y: 1 - top / height },
+    { x: left / width, y: 1 - bottom / height }, { x: right / width, y: 1 - bottom / height },
+  ]) : fullMapOutline;
+}

@@ -17,12 +17,18 @@ export function matchingPresentation(published, metadata) {
 }
 
 export function presentationViewport(published, zoom, pixelPosition) {
-  const { source, document } = published, rotation = document.rotationDegrees ?? 0;
-  const bounds = rotationBounds(source, rotation);
-  const width = bounds.width / zoom, height = bounds.height / zoom;
-  const center = pixelPosition ? toView({ x: pixelPosition.x * source.widthM / source.widthPx,
-    y: source.heightM - pixelPosition.y * source.heightM / source.heightPx }, source, rotation)
-    : { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+  return mapViewport(published.source, published.document.rotationDegrees ?? 0, zoom, pixelPosition);
+}
+
+export function pixelToLocal(point, source) {
+  return { x: point.x * source.widthM / source.widthPx, y: source.heightM - point.y * source.heightM / source.heightPx };
+}
+
+export function mapViewport(source, rotation, zoom, pixelPosition, fit = rotationBounds(source, rotation)) {
+  const width = fit.width / zoom, height = fit.height / zoom;
+  const center = pixelPosition ? toView(pixelToLocal(pixelPosition, source), source, rotation)
+    : { x: fit.x + fit.width / 2, y: fit.y + fit.height / 2 };
+  const bounds = pixelPosition ? rotationBounds(source, rotation) : fit;
   return { x: Math.max(bounds.x, Math.min(bounds.x + bounds.width - width, center.x - width / 2)),
     y: Math.max(bounds.y, Math.min(bounds.y + bounds.height - height, center.y - height / 2)), width, height };
 }

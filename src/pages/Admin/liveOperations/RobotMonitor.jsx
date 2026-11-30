@@ -6,9 +6,12 @@ import { request } from '../../../features/robotOperations/api.js';
 import { loadSavedMap } from '../../../features/robotOperations/savedMap.js';
 import { imagePoint, imagePolygon, matchingPlan, monitorPoseScope, monitorPoseView } from '../../../features/operations/monitorGeometry.js';
 import { ZONE_CATEGORIES } from '../../../features/facility/facilityContract.js';
-import { matchingPresentation, presentationViewport } from '../../../features/operations/monitorPresentation.js';
+import { mapViewport, matchingPresentation, pixelToLocal } from '../../../features/operations/monitorPresentation.js';
+import { contentBounds } from '../../../features/facility/mapPresentationView.js';
+import useMapImageAlignment from '../../../features/facility/useMapImageAlignment.js';
 import MapPresentationCanvas from '../MapPresentationCanvas.jsx';
-import { polygonPoints } from '../FacilityGeometryPreview.jsx';
+import { mapZoneShapes, zoneColors } from '../../../features/facility/mapZones.js';
+import MapZonePolygons from '../../../components/MapZonePolygons.jsx';
 import { allowedJobActions, dataFreshness, jobPresentation, newerJob, selectedStep, statusInfo } from '../../../features/operations/liveOperations.js';
 import { vi } from '../../../i18n/vi.js';
 import RobotCamera from '../robotOperations/RobotCamera.jsx';
@@ -24,15 +27,10 @@ import './robotMonitor.css';
 
 const dateTime = value => value ? new Date(value).toLocaleString('vi-VN') : 'Chưa ghi nhận';
 const LiveMap3D = lazy(() => import('./LiveMap3D.jsx'));
-const zoneColors = { KEEP_OUT: '#e11d48', SPEED: '#2563eb', NO_STOP: '#d97706' };
 
 const FacilityOverlay = memo(function FacilityOverlay({ zones, endpoints, radius }) {
   return <g className="rm-facility-overlay">
-    {zones.map(zone => <polygon key={zone.id} data-zone-id={zone.id}
-      points={zone.points.map(p => `${p.x},${p.y}`).join(' ')}
-      fill={zone.color} fillOpacity={.2} stroke={zone.color} strokeWidth={1.5} strokeLinejoin="round" vectorEffect="non-scaling-stroke">
-      <title>{[zone.name, ZONE_CATEGORIES[zone.type]].filter(Boolean).join(' · ') || 'Vùng'}</title>
-    </polygon>)}
+    <MapZonePolygons zones={zones} />
     {endpoints.map(({ id, point, name }) => <circle key={id} data-endpoint-id={id}
       cx={point.x} cy={point.y} r={radius * .6} fill="#078b83" stroke="white" strokeWidth={1.3} vectorEffect="non-scaling-stroke">
       <title>{name || 'Điểm đích'}</title>
@@ -95,6 +93,7 @@ function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, s
   }, [revision, auto]);
   const [loaded, setSaved] = useState(null), [error, setError] = useState('');
   const saved = loaded?.mapId === mapId && (!assetHash || loaded?.metadata.asset_hash === assetHash) ? loaded : null;
+  const scan = useMapImageAlignment(saved?.url);
   const [presentation, setPresentation] = useState(null), [presentationNotice, setPresentationNotice] = useState('');
   const [retry, setRetry] = useState(0), [zoom, setZoom] = useState(1), [follow, setFollow] = useState(false);
   const remembered = useRef(null), followCenter = useRef(null);
@@ -142,19 +141,15 @@ function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, s
     return () => { controller.abort(); clearTimeout(timer); window.removeEventListener('focus', onFocus); };
   }, [mapId, retry, revision, auto]);
   const meta = saved && saved.mapId === mapId ? saved.metadata : null;
-  const mapPoints = useMemo(() => showPoints && meta ? endpoints
+  const savedPoints = useMemo(() => meta ? endpoints
     .filter(item => item.mapId === mapId && item.active !== false)
     .map(item => ({ id: item.endpointId, point: imagePoint(item, meta), name: item.endpointName || item.endpointCode }))
-    .filter(item => item.point) : [], [endpoints, mapId, meta, showPoints]);
+    .filter(item => item.point) : [], [endpoints, mapId, meta]);
+  const mapPoints = showPoints ? savedPoints : [];
   const currentZones = zoneData && zoneData.mapId === mapId && zoneData.assetHash === assetHash ? zoneData : null;
-  const mapZones = useMemo(() => showZones && meta && currentZones ? currentZones.rows
-    .filter(item => item.mapId === mapId && item.active !== false)
-    .map(item => ({
-      id: item.zoneId, name: item.zoneName || item.zoneCode, type: item.zoneType,
-      color: zoneColors[item.zoneType] || '#7c3aed',
-      points: imagePolygon(polygonPoints(item.polygonJson), meta),
-    }))
-    .filter(item => item.points.length >= 3) : [], [mapId, meta, showZones, currentZones]);
+  const savedZones = useMemo(() => meta && currentZones
+    ? mapZoneShapes(currentZones.rows, mapId, vertices => imagePolygon(vertices, meta)) : [], [mapId, meta, currentZones]);
+  const mapZones = showZones ? savedZones : [];
   const visibleZoneTypes = useMemo(() => [...new Set(mapZones.map(zone => zone.type))], [mapZones]);
   const clientNow = Date.now();
   const view = monitorPoseView(remembered.current, { snapshot, livePose, metadata: meta, job, fresh, now: clientNow, serverNow: clientNow + (serverClockOffsetMs ?? 0) });
@@ -164,22 +159,33 @@ function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, s
   const position = pose && imagePoint(pose, meta);
   const displayPosition = displayPose && imagePoint(displayPose, meta);
   const plan = fresh ? matchingPlan(snapshot, meta, job) : null;
-  const planPoints = plan?.points.map(point => imagePoint(point, meta));
+  const planPoints = useMemo(() => plan?.points.map(point => imagePoint(point, meta)), [plan, meta]);
   const validPlan = planPoints?.length > 1 && planPoints.every(Boolean);
   const endpointId = plan?.endpointId || job?.inputJson?.destinationEndpointId || job?.inputJson?.endpointId;
   const endpoint = endpoints.find(item => item.endpointId === endpointId && item.mapId === mapId);
   const destination = endpoint && imagePoint(endpoint, meta);
   const width = meta?.width_px || 1, height = meta?.height_px || 1;
-  const radius = Math.max(width, height) * .014;
-  const viewWidth = width / zoom, viewHeight = height / zoom;
   const centerScope = monitorPoseScope(snapshot, meta, job);
   if (followCenter.current?.scope !== centerScope) followCenter.current = null;
   if (displayPosition) followCenter.current = { scope: centerScope, position: displayPosition };
-  const center = follow && followCenter.current ? followCenter.current.position : { x: width / 2, y: height / 2 };
-  const left = Math.max(0, Math.min(width - viewWidth, center.x - viewWidth / 2));
-  const top = Math.max(0, Math.min(height - viewHeight, center.y - viewHeight / 2));
   const published = matchingPresentation(presentation, meta);
-  const presentationView = published && presentationViewport(published, zoom, follow ? followCenter.current?.position : null);
+  const source = useMemo(() => published?.source ?? (meta && {
+    widthM: width * meta.resolution_m_per_pixel, heightM: height * meta.resolution_m_per_pixel,
+    widthPx: width, heightPx: height,
+  }), [published?.source, meta, width, height]);
+  const rotation = published?.document.rotationDegrees ?? 0;
+  const fit = useMemo(() => {
+    if (!source) return null;
+    const pixels = savedPoints.map(item => item.point).concat(savedZones.flatMap(zone => zone.points), validPlan ? planPoints : []);
+    if (displayPosition) pixels.push(displayPosition);
+    if (destination) pixels.push(destination);
+    return contentBounds(source, published?.document.features, [], rotation, { outline: scan.outline, localPoints: pixels.map(p => pixelToLocal(p, source)) });
+  }, [source, savedPoints, savedZones, validPlan, planPoints, displayPosition?.x, displayPosition?.y, destination?.x, destination?.y, published, rotation, scan.outline]);
+  const mapView = source && mapViewport(source, rotation, zoom, follow ? followCenter.current?.position : null, fit);
+  const pixelsPerMeter = meta ? 1 / meta.resolution_m_per_pixel : 1;
+  const radius = fit ? .014 * Math.min(Math.max(width, height), Math.max(fit.width, fit.height) * pixelsPerMeter) : 0;
+  const viewBox = mapView && [mapView.x, mapView.y, mapView.width, mapView.height]
+    .map(value => published ? value : value * pixelsPerMeter).join(' ');
   const overlay = <g className="rm-navigation-overlay">
     <FacilityOverlay zones={mapZones} endpoints={mapPoints} radius={radius} />
     {validPlan && <polyline className="rm-plan" points={planPoints.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#2563eb" strokeWidth={radius * .35} strokeDasharray={radius + ' ' + radius * .6} />}
@@ -202,6 +208,7 @@ function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, s
       </div>
       {viewMode === '2d' && <><button type="button" aria-pressed={follow} disabled={!position} onClick={() => { setFollow(!follow); setZoom(value => Math.max(value, 2)); }}>Theo robot</button>
       <button type="button" aria-label="Thu nhỏ bản đồ" disabled={!saved || zoom <= 1} onClick={() => setZoom(value => Math.max(1, value - .5))}>−</button>
+      <button type="button" disabled={!saved || (zoom === 1 && !follow)} onClick={() => { setFollow(false); setZoom(1); }}>Vừa khung</button>
       <button type="button" aria-label="Phóng to bản đồ" disabled={!saved || zoom >= 5} onClick={() => setZoom(value => Math.min(5, value + .5))}>+</button></>}
     </div></header>
     {stepDetail}
@@ -211,12 +218,12 @@ function RobotMap({ snapshot, livePose, job, endpoints, fresh, revision, auto, s
           live={view.live} path={validPlan ? planPoints : null} destination={destination} endpoints={mapPoints} zones={mapZones}
           rotationDegrees={published?.document.rotationDegrees ?? null} viewReset={viewReset} />
       </Suspense> : saved && published ? <MapPresentationCanvas source={published.source} document={published.document} preview labelsAboveOverlays
-        imageUrl={saved.url}
-        viewBox={[presentationView.x, presentationView.y, presentationView.width, presentationView.height].join(' ')}
+        imageUrl={scan.url || saved.url}
+        viewBox={viewBox}
         role="img" aria-label="Bản đồ đã chỉnh sửa với vùng, điểm đích, vị trí robot và lộ trình">
         <g transform={`scale(${published.source.widthM / width} ${published.source.heightM / height})`}>{overlay}</g>
-      </MapPresentationCanvas> : saved ? <svg viewBox={[left, top, viewWidth, viewHeight].join(' ')} role="img" aria-label="Bản đồ với vùng, điểm đích, vị trí robot và lộ trình">
-        <image href={saved.url} width={width} height={height} />
+      </MapPresentationCanvas> : saved ? <svg viewBox={viewBox} role="img" aria-label="Bản đồ với vùng, điểm đích, vị trí robot và lộ trình">
+        <image href={scan.url || saved.url} width={width} height={height} style={{ imageRendering: 'pixelated' }} />
         {overlay}
       </svg> : <div className="rm-placeholder"><span>⌖</span><p>{error || catalogError || (mapId ? 'Đang tải ảnh bản đồ…' : maps.length > 1 ? 'Chọn bản đồ đang hoạt động để theo dõi.' : 'Chưa có bản đồ đang hoạt động trên máy chủ.')}</p>{error && <button onClick={() => setRetry(n => n + 1)}>Tải lại bản đồ</button>}</div>}
     </div>

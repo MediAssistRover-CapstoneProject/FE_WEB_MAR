@@ -1,4 +1,5 @@
 import { mapGeometry } from '../facility/mapCoordinates.js';
+import { clipMapPolygon } from '../facility/mapZones.js';
 import { setupContext, setupLivePose } from '../robotOperations/robotSetup.js';
 
 // Image coordinates refer to cell centres. SVG coordinates refer to cell edges.
@@ -20,27 +21,9 @@ export function imagePoint(point, metadata) {
   return pixel && pixel.x >= 0 && pixel.y >= 0 && pixel.x <= metadata.width_px && pixel.y <= metadata.height_px ? pixel : null;
 }
 
-// A zone can cross the raster boundary even when none of its vertices is inside.
-function clipEdge(points, distance) {
-  const clipped = [];
-  let previous = points.at(-1);
-  for (const point of points) {
-    const from = distance(previous), to = distance(point);
-    if (from * to < 0) {
-      const t = from / (from - to);
-      clipped.push({ x: previous.x + t * (point.x - previous.x), y: previous.y + t * (point.y - previous.y) });
-    }
-    if (to >= 0) clipped.push(point);
-    previous = point;
-  }
-  return clipped;
-}
-
 export function imagePolygon(vertices, metadata) {
   const pixels = vertices.map(([xM, yM]) => projectToImage({ xM, yM }, metadata));
-  if (pixels.length < 3 || pixels.some(point => !point)) return [];
-  const edges = [p => p.x, p => metadata.width_px - p.x, p => p.y, p => metadata.height_px - p.y];
-  return edges.reduce(clipEdge, pixels);
+  return clipMapPolygon(pixels, metadata?.width_px, metadata?.height_px);
 }
 
 export function freshMonitorPose(snapshot, now = Date.now()) {

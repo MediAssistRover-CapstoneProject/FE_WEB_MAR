@@ -22,5 +22,5 @@ export default function useMapDisplayRotation(asset) {
   const saved = entry && (entry.revision > 0 || entry.draft.features.length || entry.draft.rotationDegrees);
   const rotation = saved && Number.isFinite(entry.draft.rotationDegrees) ? entry.draft.rotationDegrees : imageAngle ?? 0;
   const alignment = current => featureAlignment(entry?.draft.features, current) ?? nearestAlignment(imageAngle, current);
-  return { rotation, alignment, hasAlignment: alignment(rotation) !== null, imageUrl: image.url };
+  return { rotation, alignment, hasAlignment: alignment(rotation) !== null, imageUrl: image.url, outline: image.outline };
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
+import { localToWorld } from '../src/features/facility/mapPresentation.js';
 
 const base = process.env.MAP_TEST_URL || 'http://127.0.0.1:5175';
 const mapId = '11111111-1111-4111-8111-111111111111', endpointId = '22222222-2222-4222-8222-222222222222';
@@ -8,6 +9,15 @@ const source = { mapId, assetHash: 'a'.repeat(64), widthM: 10, heightM: 6, resol
 const wall = { id: 'reference-wall', type: 'WALL', label: 'Tường mẫu', color: '#334155', points: [{ x: 2, y: 4.5 }, { x: 8, y: 2.5 }], lineWidthM: .03, fontSizeM: .15, endpointId: null };
 const marker = { id: 'reference-marker', type: 'LABEL', label: 'Mốc kiểm tra', color: '#334155', points: [{ x: 7, y: 2 }], lineWidthM: .03, fontSizeM: .15, endpointId: null };
 const endpoint = { endpointId, mapId, endpointName: 'Điểm đích đã đo', endpointCode: 'FIXED', xM: source.originXM + Math.cos(.4) * 2 - Math.sin(.4), yM: source.originYM + Math.sin(.4) * 2 + Math.cos(.4), active: true, accessible: true };
+const worldVertices = vertices => vertices.map(([x, y]) => {
+  const { xM, yM } = localToWorld({ x, y }, source);
+  return [xM, yM];
+});
+const zoneVertices = worldVertices([[3.05, 3.25], [4.65, 2.72], [4.55, 2.42], [2.95, 2.95]]);
+const speedZone = { zoneId: 'speed', mapId, active: true, zoneName: 'Lối đi chậm', zoneType: 'SPEED', polygonJson: JSON.stringify({ points: zoneVertices }) };
+const keepOut = { ...speedZone, zoneId: 'closed', zoneName: 'Khu sửa chữa', zoneType: 'KEEP_OUT',
+  polygonJson: worldVertices([[5.75, 2.30], [6.9, 1.92], [6.78, 1.53], [5.63, 1.91]]) };
+let zonesUnavailable = false;
 // No rotationDegrees field deliberately exercises legacy saved documents.
 let entry = { source: structuredClone(source), revision: 1, draft: { schemaVersion: 1, backgroundColor: '#f8fafc', features: [structuredClone(wall), structuredClone(marker)] }, published: null, publishedRevision: null, publishedAt: null, sourceChanged: false };
 const writes = [], errors = [];
@@ -26,6 +36,14 @@ await page.route('**/*', async route => {
     if (path === `/api/v1/maps/${mapId}/presentation`) return respond(entry);
     if (path === '/api/v1/maps') return respond({ content: [{ ...source, mapName: 'Map quét nghiêng', mapCode: 'F1', versionNo: 1, status: 'ACTIVE' }], totalPages: 1, last: true });
     if (path === '/api/v1/endpoints') return respond({ content: [endpoint], totalPages: 1, last: true });
+    if (path === '/api/v1/zones') {
+      if (zonesUnavailable) return respond({ message: 'Zone catalog unavailable' }, 503);
+      assert.equal(url.searchParams.get('size'), '100');
+      if (url.searchParams.get('page') === '0') return respond({ totalPages: 2, last: false,
+        content: Array.from({ length: 100 }, (_, i) => ({ ...speedZone, mapId: 'other', zoneId: 'other-' + i })) });
+      return respond({ totalPages: 2, last: true, content: [speedZone, keepOut,
+        { ...speedZone, zoneId: 'inactive', active: false }, { ...speedZone, zoneId: 'malformed', polygonJson: 'invalid' }] });
+    }
     return respond({ content: [], totalPages: 1, last: true });
   }
   assert.ok(path.includes('/presentation'), `Rotation must not mutate navigation data: ${request.method()} ${path}`);
@@ -36,6 +54,7 @@ await page.route('**/*', async route => {
   entry.revision++;
   if (request.method() === 'PUT') {
     assert.equal(body.sourceAssetHash, source.assetHash);
+    assert.ok(!('zones' in body.document) && body.document.features.every(f => f.id !== speedZone.zoneId && f.id !== keepOut.zoneId));
     entry.draft = structuredClone(body.document);
     if (ignoreRotation) delete entry.draft.rotationDegrees;
   } else if (path.endsWith('/publish')) {
@@ -46,6 +65,9 @@ await page.route('**/*', async route => {
   return respond(entry);
 });
 const svg = page.locator('.mp-canvas'), content = svg.locator('.mp-map-content');
+const zoneToggle = page.getByRole('checkbox', { name: 'Vùng', exact: true });
+const zonePolygons = content.locator('.mp-zone-layer polygon');
+const speedPolygon = zonePolygons.filter({ hasText: speedZone.zoneName });
 const angle = page.getByLabel('Góc xoay bản đồ', { exact: true });
 const near = (actual, expected, tolerance = .03) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} should be within ${tolerance} of ${expected}`);
 async function point(x, y) {
@@ -62,11 +84,20 @@ async function setAngle(value) {
     return matrix ? Math.round(Math.atan2(matrix.b, matrix.a) * 180 / Math.PI * 1e4) / 1e4 : 0;
   })).toBe(value);
 }
+async function assertZoneAlignment() {
+  const vertex = await speedPolygon.evaluate(el => {
+    const p = el.points.getItem(0).matrixTransform(el.getScreenCTM());
+    return { x: p.x, y: p.y };
+  });
+  const position = await point(3.05, 3.25);
+  near(vertex.x, position.x); near(vertex.y, position.y);
+}
 async function assertFits() {
   const read = () => content.evaluate(element => {
     const root = element.ownerSVGElement, matrix = element.transform.baseVal.consolidate().matrix;
     const view = root.viewBox.baseVal;
-    return { bounds: { x: view.x, y: view.y, width: view.width, height: view.height }, corners: [[0, 0], [10, 0], [10, 6], [0, 6]].map(([x, y]) => { const p = new DOMPoint(x, y).matrixTransform(matrix); return { x: p.x, y: p.y }; }) };
+    const wallCorners = [[2, 1.5], [8, 3.5], [7.3, 5.6], [1.3, 3.6]];
+    return { bounds: { x: view.x, y: view.y, width: view.width, height: view.height }, corners: wallCorners.map(([x, y]) => { const p = new DOMPoint(x, y).matrixTransform(matrix); return { x: p.x, y: p.y }; }) };
   });
   await expect.poll(async () => {
     const { bounds, corners } = await read();
@@ -86,9 +117,18 @@ try {
   await expect(angle).toHaveValue('0');
   await expect(content).toHaveAttribute('transform', 'rotate(0 5 3)');
   await expect(content.locator('image')).toHaveCount(1);
+  await expect(zoneToggle).toBeChecked();
+  await expect(zonePolygons).toHaveCount(2);
+  await expect(speedPolygon.locator('title')).toHaveText('Lối đi chậm · Khu vực giới hạn tốc độ');
+  await expect(speedPolygon).toHaveAttribute('stroke', '#2563eb');
+  await expect(zonePolygons.filter({ hasText: keepOut.zoneName })).toHaveAttribute('stroke', '#e11d48');
+  await zoneToggle.uncheck(); await expect(zonePolygons).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Lưu nháp', exact: true })).toBeDisabled();
+  await zoneToggle.check(); await expect(zonePolygons).toHaveCount(2);
   await expect(content.locator('polyline')).toHaveCount(1);
   await expect(content.locator('g').filter({ has: page.locator('title').filter({ hasText: endpoint.endpointName }) })).toHaveCount(1);
   await setAngle(-23.5);
+  await assertZoneAlignment();
   await assertFits();
   await expect(page.getByText('Có thay đổi chưa lưu', { exact: true })).toBeVisible();
   assert.equal(writes.length, 0, 'Changing view angle does not write before saving');
@@ -109,9 +149,9 @@ try {
 
   // A rectangle dragged after rotation follows displayed horizontal/vertical axes.
   await page.getByRole('button', { name: 'Vẽ phòng (R)', exact: true }).click();
-  const roomA = await point(3, 2), roomB = await point(6, 4);
+  const roomA = await point(3.45, 2.95), roomB = await point(4.9, 1.8);
   await page.mouse.move(roomA.x, roomA.y); await page.mouse.down(); await page.mouse.move(roomB.x, roomB.y, { steps: 6 }); await page.mouse.up();
-  const polygon = content.locator('polygon');
+  const polygon = content.locator('[data-feature-id] > polygon');
   await expect(polygon).toHaveCount(1);
   const displayed = await polygon.evaluate(element => Array.from(element.points, p => {
     const v = new DOMPoint(p.x, p.y).matrixTransform(element.getScreenCTM());
@@ -154,7 +194,7 @@ try {
   await page.reload();
   await expect(angle).toHaveValue('-23.5');
   await assertFits();
-  await expect(content.locator('polygon')).toHaveCount(1);
+  await expect(polygon).toHaveCount(1);
 
   // Published orientation remains a snapshot when later draft angle changes.
   await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
@@ -222,6 +262,7 @@ try {
   const fitView = await svg.getAttribute('viewBox');
   await page.getByRole('button', { name: 'Phóng to bản đồ', exact: true }).click();
   await expect(svg).not.toHaveAttribute('viewBox', fitView);
+  await assertZoneAlignment();
   const oldView = await svg.getAttribute('viewBox'), box = await svg.boundingBox();
   await svg.focus(); await page.keyboard.down('Space');
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -247,6 +288,7 @@ try {
   await expect(angle).toHaveValue('0');
   await setAngle(-18.5);
   await page.getByRole('checkbox', { name: 'Xem bản đẹp', exact: true }).check();
+  await expect(zonePolygons).toHaveCount(2);
   await expect(content.locator('image')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
@@ -263,12 +305,20 @@ try {
   await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
   await expect.poll(() => entry.published.rotationDegrees).toBe(0);
   assert.deepEqual(entry.published.features, []);
+  zonesUnavailable = true;
   await page.reload();
   await expect(angle).toHaveValue('0');
   await expect(content.locator('image')).toHaveCount(1);
+  await expect(page.getByRole('alert')).toContainText('Không tải được các vùng');
+  await setAngle(12);
+  zonesUnavailable = false;
+  await page.getByRole('button', { name: 'Tải lại vùng', exact: true }).click();
+  await expect(zonePolygons).toHaveCount(2);
+  await expect(angle).toHaveValue('12');
+  await expect(page.getByText('Có thay đổi chưa lưu', { exact: true })).toBeVisible();
   assert.deepEqual(entry.source, source);
   assert.deepEqual(endpoint, { endpointId, mapId, endpointName: 'Điểm đích đã đo', endpointCode: 'FIXED', xM: source.originXM + Math.cos(.4) * 2 - Math.sin(.4), yM: source.originYM + Math.sin(.4) * 2 + Math.cos(.4), active: true, accessible: true });
   assert.ok(writes.every(item => item.path.includes('/presentation')));
   assert.deepEqual(errors, []);
-  console.log('PASS: legacy rotation default, rotation/fit, horizontal labels, aligned drawing, inverse dragging, save/reload and old-server guard, publish isolation/orientation-only, gesture undo, wall alignment, zoom/pan and 390/1024px layouts. All APIs mocked.');
+  console.log('PASS: map-scoped, paginated zones in the editor and preview, layer toggle, retry preserving the draft, drawing/rotation/zoom, publish isolation and mobile layouts. All APIs mocked.');
 } finally { await browser.close(); }

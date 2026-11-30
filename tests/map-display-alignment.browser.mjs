@@ -12,6 +12,7 @@ const map = { ...source, floorId:'floor', mapName:'Map quét nghiêng', versionN
 const metadata = { map_id:mapId, asset_hash:source.assetHash, width_px:400, height_px:300, width_m:8, height_m:6, resolution_m_per_pixel:.02, origin_x_m:-2, origin_y_m:3, origin_yaw_rad:.4, frame_id:'map', navigation_reload_safe:true };
 const world = (x,y) => localToWorld({x,y}, source);
 const endpoints = Array.from({length:8}, (_,i) => ({endpointId:`point-${i}`,mapId,endpointName:`Phòng khám ${i+1}`,endpointCode:`POINT_${i+1}`,endpointType:'WAYPOINT',...world(4+(i%3)*.3,3+Math.floor(i/3)*.3),yawRad:.2,active:true,accessible:true}));
+Object.assign(endpoints[7], world(5.65, 1.73), { endpointName: 'Điểm sát mép phòng khám' });
 const wall = {id:'wall',type:'WALL',label:'',color:'#334155',lineWidthM:.03,fontSizeM:.15,points:[{x:3,y:3},{x:5,y:3-2*Math.tan(37.6*Math.PI/180)}]};
 let entry = {source,revision:1,draft:{schemaVersion:1,rotationDegrees:-37.6,backgroundColor:'#fff',features:[wall]},published:null,sourceChanged:false};
 const writes=[],errors=[];
@@ -65,6 +66,11 @@ async function assertCleanImage(selector){
   });
   assert.deepEqual(pixels.corners,[0,0,0,0],'No rotated grey image padding remains');
   assert.equal(pixels.width,400);assert.equal(pixels.height,300);assert.equal(pixels.centerAlpha,255);
+  const gain = await page.locator(selector).evaluate(el => {
+    const raw = el.getBoundingClientRect(), viewport = el.ownerSVGElement.getBoundingClientRect();
+    return Math.max(raw.width / viewport.width, raw.height / viewport.height);
+  });
+  assert.ok(gain > 1.6, `Default floor scale on this padded scan should increase by at least 60%, got ${gain}`);
 }
 try{
   await page.goto(base+'/admin/map');await ready();
@@ -78,6 +84,15 @@ try{
   const labelMatrix=await content.locator('text').first().evaluate(el=>{const m=el.getScreenCTM();return{b:m.b,c:m.c};});near(labelMatrix.b,0);near(labelMatrix.c,0);
   await expect(content.locator('.fgp-endpoint-label.is-hidden')).toHaveCount(8);
   await page.getByLabel('Hiện tên điểm',{exact:true}).check();await expect(content.locator('.fgp-endpoint-label.is-hidden')).toHaveCount(0);
+  const desktop = page.viewportSize();
+  await page.setViewportSize({width:390,height:844});
+  await assertCleanImage('.fgp-map-content image');
+  const edgeLabel = content.locator('.fgp-marker').filter({has:page.locator('title').filter({hasText:endpoints[7].endpointName})}).locator('.fgp-endpoint-label rect');
+  await expect.poll(() => edgeLabel.evaluate(el => {
+    const label = el.getBoundingClientRect(), frame = el.ownerSVGElement.getBoundingClientRect();
+    return label.left >= frame.left && label.right <= frame.right && label.top >= frame.top && label.bottom <= frame.bottom;
+  })).toBe(true);
+  await page.setViewportSize(desktop);
   await page.getByLabel('Hiện tên điểm',{exact:true}).uncheck();
   await page.getByRole('button',{name:'Xoay bản đồ trái 90 độ',exact:true}).click();await ready(-127.6);
   assert.equal(writes.length,0,'View rotation never changes navigation/presentation data');

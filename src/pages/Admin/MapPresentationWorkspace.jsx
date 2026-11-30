@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { featureNames } from '../../features/facility/mapPresentation.js';
 import MapPresentationCanvas from './MapPresentationCanvas.jsx';
 import MapRotationControls from './MapRotationControls.jsx';
@@ -27,12 +28,14 @@ function ToolIcon({ name }) { return <svg viewBox="0 0 24 24" fill="none" stroke
 export default function MapPresentationWorkspace(props) {
   const { entry, document, selected, selectedId, setSelectedId, tool, setTool, points, setPoints,
     busy, dirty, locked, preview, setPreview, opacity, setOpacity, endpoints, rooms, imageUrl, imageError,
+    zones, zoneLoadFailed, retryZones,
     error, notice, history, future, undo, redo, action, discardReload, update, change,
     finish, zoom, view, setView, svgRef, pointerDown, pointerMove, pointerUp, pointerLeave, featureDown,
     pointerCancel, expanded, setExpanded, spacePanning, showEndpoints, setShowEndpoints, duplicateSelected,
     rotation, rotate, beginRotation, endRotation, fitBounds, contentRef, showGrid, setShowGrid, autoRotation,
     snapEnabled, setSnapEnabled, drawingAssist, drawingPreview, removeSelected,
   } = props;
+  const [showZones, setShowZones] = useState(true);
   const roomFeature = selected?.type === 'ROOM';
   const roomColors = roomColorsFor(document.features);
   const selectedRoomColor = roomFeature && roomColors[selected.id];
@@ -60,6 +63,7 @@ export default function MapPresentationWorkspace(props) {
       </div>
     </header>
     {error && <p className="mp-error" role="alert">{error}</p>}{notice && <p className="mp-notice" role="status">{notice}</p>}
+    {zoneLoadFailed && <div className="mp-error" role="alert">Không tải được các vùng của bản đồ. <button type="button" className="mp-button" onClick={retryZones}>Tải lại vùng</button></div>}
     {!!props.removedRooms?.length && <p className="mp-notice" role="note">Có {props.removedRooms.length} phòng bị xóa khỏi bản vẽ: {props.removedRooms.map(room => room.roomName || room.label || room.roomCode).join(', ')}. Khi Áp dụng bản đồ, các điểm đến của phòng trên map này sẽ ngừng sử dụng; phòng ngừng hoạt động nếu không còn dùng trên map khác. Lưu nháp chưa thay đổi trạng thái phòng.</p>}
     {entry.sourceChanged && <p className="mp-error" role="alert">Map gốc đã thay đổi. Chọn đúng phiên bản map trong thư viện để tiếp tục.</p>}
     <div className="mp-toolbar" role="toolbar" aria-label="Công cụ chỉnh bản đồ">
@@ -70,14 +74,21 @@ export default function MapPresentationWorkspace(props) {
       <section className={'mp-stage' + (tool === 'pan' || spacePanning ? ' is-panning' : '')}>
         <div className="mp-stage-bar">
           <div className="mp-history"><button aria-label="↶ Hoàn tác" title="Hoàn tác · Ctrl + Z" disabled={!history.length || locked || preview} onClick={undo}>↶ <span>Hoàn tác</span></button><button aria-label="↷ Làm lại" title="Làm lại · Ctrl + Shift + Z" disabled={!future.length || locked || preview} onClick={redo}>↷ <span>Làm lại</span></button></div>
-          <div className="mp-zoom"><button aria-label="Thu nhỏ bản đồ" title="Thu nhỏ" onClick={() => zoom(1.3)}>−</button><span className="mp-zoom-value">{zoomPercent}%</span><button aria-label="Phóng to bản đồ" title="Phóng to" onClick={() => zoom(1 / 1.3)}>+</button><button onClick={() => setView(fitBounds)}>Vừa khung</button><button aria-label={expanded ? 'Thu gọn vùng vẽ' : 'Mở rộng vùng vẽ'} title={expanded ? 'Thu gọn' : 'Mở rộng vùng vẽ'} onClick={() => setExpanded(!expanded)}>{expanded ? '↙' : '⛶'}</button></div>
+          <div className="mp-zoom"><button aria-label="Thu nhỏ bản đồ" title="Thu nhỏ" onClick={() => zoom(1.3)}>−</button><span className="mp-zoom-value">{zoomPercent}%</span><button aria-label="Phóng to bản đồ" title="Phóng to" onClick={() => zoom(1 / 1.3)}>+</button><button onClick={() => setView(null)}>Vừa khung</button><button aria-label={expanded ? 'Thu gọn vùng vẽ' : 'Mở rộng vùng vẽ'} title={expanded ? 'Thu gọn' : 'Mở rộng vùng vẽ'} onClick={() => setExpanded(!expanded)}>{expanded ? '↙' : '⛶'}</button></div>
         </div>
         <MapRotationControls rotation={rotation} rotate={rotate} beginRotation={beginRotation} endRotation={endRotation} disabled={locked || preview} aligning={tool === 'align'} onAlign={() => chooseTool(tool === 'align' ? 'select' : 'align')} showGrid={showGrid} setShowGrid={setShowGrid} autoRotation={autoRotation}/>
         <div className="mp-tool-hint"><span className="mp-tool-dot" /><strong>{spacePanning ? 'Kéo bản đồ' : preview ? 'Xem trước bản đồ' : activeTool?.[1]}</strong><span>{spacePanning ? 'Thả Space để trở lại công cụ trước.' : preview ? 'Bỏ chọn Xem trước để tiếp tục chỉnh sửa.' : activeTool?.[3]}</span></div>
         {imageError && <p className="mp-error">Không tải được ảnh nền: {imageError}</p>}
-        <div className="mp-scroll"><MapPresentationCanvas source={entry.source} document={document} imageUrl={imageUrl} opacity={opacity} endpoints={showEndpoints ? endpoints : []} selectedId={selectedId} preview={preview} points={points} drawingTool={tool} drawingAssist={drawingAssist} drawingPreview={drawingPreview} svgRef={svgRef} contentRef={contentRef} showGrid={showGrid} viewBox={view ? `${view.x} ${view.y} ${view.width} ${view.height}` : undefined} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerLeave={pointerLeave} onPointerCancel={pointerCancel} onFeatureDown={featureDown} onVertexDown={(event, feature, index) => featureDown(event, feature, index)} /></div>
+        <div className="mp-scroll"><MapPresentationCanvas source={entry.source} document={document} imageUrl={imageUrl} opacity={opacity} endpoints={showEndpoints ? endpoints : []}
+          zones={showZones ? zones : []} selectedId={selectedId} preview={preview} points={points} drawingTool={tool} drawingAssist={drawingAssist} drawingPreview={drawingPreview} svgRef={svgRef} contentRef={contentRef} showGrid={showGrid} viewBox={view ? `${view.x} ${view.y} ${view.width} ${view.height}` : undefined} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerLeave={pointerLeave} onPointerCancel={pointerCancel} onFeatureDown={featureDown} onVertexDown={(event, feature, index) => featureDown(event, feature, index)} /></div>
         {points.length > 0 && <div className="mp-drawing"><span>{tool === 'polygon' ? `${points.length} đỉnh đã chọn` : tool === 'WALL' ? 'Tiếp tục nối tường' : tool === 'align' ? 'Chọn điểm thứ hai trên tường' : 'Chọn điểm tiếp theo'}</span>{tool === 'polygon' && <button className="mp-button is-primary" disabled={points.length < 3} onClick={finish}>Hoàn tất vùng ↵</button>}{tool === 'WALL' && <button className="mp-button is-primary" aria-label="Kết thúc tường" onClick={finish}>Kết thúc tường ↵</button>}<button className="mp-button" onClick={pointerCancel}>Hủy <kbd>Esc</kbd></button></div>}
-        <footer className="mp-map-controls"><label>Map gốc<input aria-label="Độ mờ map gốc" type="range" min="0" max="1" step=".05" value={opacity} onChange={e => setOpacity(Number(e.target.value))} /><span>{Math.round(opacity * 100)}%</span></label><label className="mp-toggle mp-snap-toggle" title="Bắt dính vào góc và cạnh đã vẽ; giữ Alt để kéo tự do"><input type="checkbox" aria-label="Bắt dính" checked={!!snapEnabled} disabled={locked || preview} onChange={e => setSnapEnabled(e.target.checked)} />Bắt dính</label><label className="mp-toggle" title="Hiện điểm đích để đối chiếu vị trí."><input type="checkbox" checked={showEndpoints} onChange={e => setShowEndpoints(e.target.checked)} />Điểm đích</label><span className="mp-map-size">{entry.source.widthM.toFixed(2)} × {entry.source.heightM.toFixed(2)} m</span></footer>
+        <footer className="mp-map-controls">
+          <label>Map gốc<input aria-label="Độ mờ map gốc" type="range" min="0" max="1" step=".05" value={opacity} onChange={e => setOpacity(Number(e.target.value))} /><span>{Math.round(opacity * 100)}%</span></label>
+          <label className="mp-toggle mp-snap-toggle" title="Bắt dính vào góc và cạnh đã vẽ; giữ Alt để kéo tự do"><input type="checkbox" aria-label="Bắt dính" checked={!!snapEnabled} disabled={locked || preview} onChange={e => setSnapEnabled(e.target.checked)} />Bắt dính</label>
+          <label className="mp-toggle" title="Hiện các vùng đã lưu ở bước Vùng"><input type="checkbox" checked={showZones} onChange={e => setShowZones(e.target.checked)} />Vùng</label>
+          <label className="mp-toggle" title="Hiện điểm đích để đối chiếu vị trí."><input type="checkbox" checked={showEndpoints} onChange={e => setShowEndpoints(e.target.checked)} />Điểm đích</label>
+          <span className="mp-map-size">{entry.source.widthM.toFixed(2)} × {entry.source.heightM.toFixed(2)} m</span>
+        </footer>
         <div className="mp-shortcut-hint"><span>Cuộn chuột để zoom</span><span><kbd>Space</kbd> + kéo map</span><span><kbd>Shift</kbd> khóa ngang/dọc</span><span><kbd>Alt</kbd> bỏ bắt dính</span><span><kbd>Esc</kbd> thoát nét vẽ</span></div>
       </section>
       <aside className="mp-inspector">

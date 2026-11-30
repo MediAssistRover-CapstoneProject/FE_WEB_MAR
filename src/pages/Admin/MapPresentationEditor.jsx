@@ -1,9 +1,10 @@
 import { confirmAction } from '../../components/appDialog.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest } from '../../features/api/client.js';
 import { getSession } from '../../features/auth/session.js';
 import { allFacilityPages, facilityApi } from '../../features/facility/facilityApi.js';
-import { insideMap, mapPresentationApi, newFeature, presentationIssues } from '../../features/facility/mapPresentation.js';
+import { insideMap, mapPresentationApi, newFeature, presentationIssues, worldToLocal } from '../../features/facility/mapPresentation.js';
+import { clipMapPolygon, mapZoneShapes } from '../../features/facility/mapZones.js';
 import { fromView, normalizeRotation, rotationBounds, straightenRotation, viewRectangle, contentBounds, isVisibleMapFeature } from '../../features/facility/mapPresentationView.js';
 import { featureAlignment, nearestAlignment } from '../../features/facility/mapDisplayAlignment.js';
 import useMapImageAlignment from '../../features/facility/useMapImageAlignment.js';
@@ -16,11 +17,13 @@ import './mapPresentation.css';
 
 export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyChange }) {
   const [entry, setEntry] = useState(null), [document, setDocument] = useState(null), [saved, setSaved] = useState('');
+  const [zoneCatalog, setZoneCatalog] = useState({ rows: [], failed: false });
+  const [zoneRetry, setZoneRetry] = useState(0);
   const [endpoints, setEndpoints] = useState([]), [rooms, setRooms] = useState([]), [imageUrl, setImageUrl] = useState(''), [imageError, setImageError] = useState('');
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false), [loading, setLoading] = useState(true);
   const [tool, setTool] = useState('select'), [selectedId, setSelectedId] = useState(''), [opacity, setOpacity] = useState(1), [preview, setPreview] = useState(false), [points, setPoints] = useState([]);
   const [history, setHistory] = useState([]), [future, setFuture] = useState([]), [reload, setReload] = useState(0);
-  const [view, setView] = useState(null);
+  const [manualView, setView] = useState(null);
   const [expanded, setExpanded] = useState(false), [spacePanning, setSpacePanning] = useState(false), [showEndpoints, setShowEndpoints] = useState(true);
   const [showGrid, setShowGrid] = useState(false);
   const [snapEnabled, setSnapEnabled] = useState(true), [drawingAssist, setDrawingAssist] = useState(null);
@@ -47,7 +50,19 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     current.current = next; setDocument(next);
     setNotice('Đã căn thẳng góc nhìn theo map quét. Lưu nháp để giữ hướng này.');
   }, [entry, imageAngle, mapId, reload]);
-  const fitBounds = entry ? opacity > 0 ? rotationBounds(entry.source, rotation) : contentBounds(entry.source, document?.features, endpoints, rotation) : null;
+  const outline = opacity > 0 ? displayImage.outline : undefined;
+  const source = entry?.source;
+  const zones = useMemo(() => {
+    if (!source || source.mapId !== mapId) return [];
+    return mapZoneShapes(zoneCatalog.rows, mapId, vertices => clipMapPolygon(
+      vertices.map(([xM, yM]) => worldToLocal({ xM, yM }, source)), source.widthM, source.heightM));
+  }, [source, mapId, zoneCatalog.rows]);
+  const fitBounds = useMemo(() => {
+    if (!source) return null;
+    return contentBounds(source, document?.features, endpoints.filter(e => e.active && e.accessible), rotation,
+      { outline, localPoints: zones.flatMap(zone => zone.points) });
+  }, [source, document?.features, endpoints, zones, rotation, outline]);
+  const view = manualView ?? fitBounds;
   const clearDrawingHints = () => { setDrawingAssist(null); setDrawingPreview(values => values.length ? [] : values); };
   useEffect(() => {
     lastPointer.current = null; clearDrawingHints();
@@ -68,7 +83,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
       roomCatalog.current = roomRows;
       const hydratedDraft = hydrateRoomFeatures(value.draft, mapEndpoints, mapRooms, value.published);
       setEntry(value); setDocument(hydratedDraft); setSaved(JSON.stringify(value.draft)); setEndpoints(mapEndpoints); setRooms(mapRooms);
-      setView(opacity > 0 ? rotationBounds(value.source, value.draft.rotationDegrees ?? 0) : contentBounds(value.source, hydratedDraft?.features || value.draft?.features, mapEndpoints, value.draft.rotationDegrees ?? 0));
+      setView(null);
     }).catch(e => { if (!controller.signal.aborted) setError(e.message); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     apiRequest(`/api/v1/maps/${encodeURIComponent(mapId)}/image.png`, { signal: controller.signal, responseType: 'blob' }).then(blob => {
       if (!controller.signal.aborted) { url = URL.createObjectURL(blob); setImageUrl(url); }
@@ -76,8 +91,19 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     return () => { controller.abort(); if (url) URL.revokeObjectURL(url); };
   }, [mapId, reload]);
   useEffect(() => {
-    if (entry) setView(opacity > 0 ? rotationBounds(entry.source, rotation) : contentBounds(entry.source, document?.features, endpoints, rotation));
-  }, [entry?.source.widthM, entry?.source.heightM, rotation, opacity > 0]);
+    if (!mapId) return;
+    const controller = new AbortController();
+    setZoneCatalog({ rows: [], failed: false });
+    allFacilityPages(params => facilityApi.listZones(params, { signal: controller.signal })).then(rows => {
+      if (!controller.signal.aborted) setZoneCatalog({ rows, failed: false });
+    }).catch(() => {
+      if (!controller.signal.aborted) setZoneCatalog({ rows: [], failed: true });
+    });
+    return () => controller.abort();
+  }, [mapId, reload, zoneRetry]);
+  useEffect(() => {
+    setView(null);
+  }, [rotation, opacity > 0]);
   useEffect(() => {
     if (!dirty) return;
     const warn = e => { e.preventDefault(); e.returnValue = ''; };
@@ -170,10 +196,11 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     if (points.length && ['WALL', 'polygon'].includes(tool) && Math.hypot(result.point.x - points.at(-1).x, result.point.y - points.at(-1).y) > 1e-8) setDrawingPreview([points.at(-1), result.point]);
     else setDrawingPreview(values => values.length ? [] : values);
   };
-  const zoom = (factor, anchor = null) => setView(previous => {
+  const zoom = (factor, anchor = null) => setView(manual => {
+    const previous = manual ?? fitBounds;
     const bounds = rotationBounds(entry.source, current.current.rotationDegrees ?? 0);
-    const width = Math.min(bounds.width, Math.max(bounds.width / 12, previous.width * factor));
-    const height = width * bounds.height / bounds.width;
+    const width = Math.min(bounds.width, Math.max(Math.min(bounds.width / 12, fitBounds.width / 4), previous.width * factor));
+    const height = Math.min(bounds.height, Math.max(Math.min(bounds.height / 12, fitBounds.height / 4), previous.height * factor));
     const xRatio = anchor ? (anchor.x - previous.x) / previous.width : .5, yRatio = anchor ? (anchor.y - previous.y) / previous.height : .5;
     return { width, height, x: Math.max(bounds.x, Math.min(bounds.x + bounds.width - width, previous.x + (previous.width - width) * xRatio)), y: Math.max(bounds.y, Math.min(bounds.y + bounds.height - height, previous.y + (previous.height - height) * yRatio)) };
   });
@@ -182,6 +209,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     event.stopPropagation(); event.preventDefault(); setSelectedId(feature.id);
     svgRef.current.focus({ preventScroll: true });
     const start = localPoint(event); if (!start) return;
+    setView(view);
     svgRef.current.setPointerCapture(event.pointerId);
     drag.current = { id: feature.id, vertex, start, before: current.current };
   };
@@ -197,6 +225,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     if (tool === 'select') { setSelectedId(''); clearDrawingHints(); return; }
     const p = tool === 'align' ? localPoint(event) : assistedPoint(event, { anchor: points.at(-1) })?.point;
     if (!p) return;
+    setView(view);
     if (tool === 'align') {
       if (!points.length) { setPoints([p]); return; }
       const angle = straightenRotation(points[0], p, entry.source, rotation);
@@ -339,7 +368,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     };
     svg.addEventListener('wheel', wheel, { passive: false });
     return () => svg.removeEventListener('wheel', wheel);
-  }, [entry, loading]);
+  }, [entry, loading, fitBounds]);
   useEffect(() => {
     const keydown = event => {
       if (!entry || !document || busy || entry.sourceChanged || event.target.closest?.('dialog')) return;
@@ -381,6 +410,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
   return <MapPresentationWorkspace {...{
     entry, document, selected, selectedId, setSelectedId, tool, setTool, points, setPoints,
     busy, dirty, locked, preview, setPreview, opacity, setOpacity, endpoints, rooms, imageUrl: displayImage.url, imageError,
+    zones, zoneLoadFailed: zoneCatalog.failed, retryZones: () => setZoneRetry(n => n + 1),
     error, notice, removedRooms, history, future, undo, redo, action, discardReload, update, change,
     finish, zoom, view, setView, svgRef, pointerDown, pointerMove, pointerUp, featureDown,
     pointerCancel, pointerLeave, expanded, setExpanded, spacePanning, showEndpoints, setShowEndpoints, duplicateSelected,

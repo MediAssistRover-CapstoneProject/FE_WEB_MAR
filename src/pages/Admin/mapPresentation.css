@@ -59,6 +59,7 @@
 .mp-map-controls input[type=range] { width: 105px; accent-color: #3b82f6; height: 15px; }
 .mp-map-controls label > span { min-width: 28px; font-size: 10px; color: #8b98aa; }
 .mp-toggle input { accent-color: #3b82f6; }
+.mp-zone-layer polygon { stroke-dasharray: 6 3; }
 .mp-snap-toggle { color: #0f766e; }
 .mp-snap-toggle input { accent-color: #0d9488; }
 .mp-snap-toggle:has(input:disabled) { opacity: .5; }

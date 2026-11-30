@@ -1,4 +1,4 @@
-import { normalizeRotation } from './mapPresentationView.js';
+import { normalizeRotation, rotationBounds } from './mapPresentationView.js';
 
 // Choose the nearest quarter-turn equivalent so auto alignment never flips a map.
 export function nearestAlignment(angle, current = 0) {
@@ -60,13 +60,12 @@ export function imageAlignment({ data, width, height }) {
   return nearestAlignment(Math.round(best.angle * 10) / 10);
 }
 
-export function geometryDisplay(map, rotation = 0) {
+export function geometryDisplay(map, rotation = 0, fit) {
   const x = Number(map.originXM), y = Number(map.originYM), w = Number(map.widthM), h = Number(map.heightM), yaw = Number(map.originYawRad || 0);
   const c = Math.cos(yaw), s = Math.sin(yaw);
   const corners = [[0, 0], [w, 0], [w, h], [0, h]].map(([a, b]) => [x + c * a - s * b, -(y + s * a + c * b)]);
   const center = [x + c * w / 2 - s * h / 2, -(y + s * w / 2 + c * h / 2)];
-  const angle = normalizeRotation(rotation + yaw * 180 / Math.PI), r = angle * Math.PI / 180;
-  const rotated = corners.map(([a, b]) => [center[0] + Math.cos(r) * (a - center[0]) - Math.sin(r) * (b - center[1]), center[1] + Math.sin(r) * (a - center[0]) + Math.cos(r) * (b - center[1])]);
-  const xs = rotated.map(p => p[0]), ys = rotated.map(p => p[1]);
-  return { angle, center, corners, x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+  const angle = normalizeRotation(rotation) + yaw * 180 / Math.PI;
+  const bounds = fit ?? rotationBounds({ widthM: w, heightM: h }, rotation);
+  return { ...bounds, angle, center, corners, x: center[0] - w / 2 + bounds.x, y: center[1] - h / 2 + bounds.y };
 }

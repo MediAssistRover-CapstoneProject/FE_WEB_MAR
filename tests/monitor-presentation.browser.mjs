@@ -34,13 +34,18 @@ const zones = [zone, { ...zone, zoneId: id(12), zoneType: 'NO_STOP', polygonJson
   { ...zone, zoneId: id(15), polygonJson: { points: [...zonePoints, [null, 2]] } }];
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXECUTABLE || 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
 const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
-const png = Buffer.from(await page.evaluate(({ widthPx, heightPx }) => {
+const [png, paddedPng] = (await page.evaluate(({ widthPx, heightPx }) => {
   const canvas = document.createElement('canvas');
   canvas.width = widthPx; canvas.height = heightPx;
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#f1f5f9'; ctx.fillRect(0, 0, widthPx, heightPx);
-  return canvas.toDataURL('image/png').split(',')[1];
-}, source), 'base64');
+  const original = canvas.toDataURL('image/png');
+  ctx.fillStyle = '#cdcdcd'; ctx.fillRect(0, 0, widthPx, heightPx);
+  ctx.fillStyle = '#111'; ctx.fillRect(114, 54, 53, 38);
+  ctx.fillStyle = 'white'; ctx.fillRect(115, 55, 51, 36);
+  return [original, canvas.toDataURL('image/png')];
+}, source)).map(url => Buffer.from(url.split(',')[1], 'base64'));
+let publishSecondMap = false;
 const writes = [], errors = [];
 page.on('pageerror', error => errors.push(error.message));
 await page.addInitScript(() => localStorage.setItem('mediassist-rover.session', JSON.stringify({ account: { username: 'admin', role: 'ADMIN' }, tokens: { accessToken: 'test-only' } })));
@@ -53,10 +58,12 @@ await page.route('**/api/v1/**', async route => {
   if (path === '/api/v1/maps') return list([{ mapId: id(1), mapName: 'Map đã sửa', status: 'ACTIVE', versionNo: 1 },
     { mapId: id(20), mapName: 'Tầng khác', status: 'ACTIVE', versionNo: 1 }]);
   if (path === `/api/v1/maps/${id(20)}/image-metadata`) return reply({ ...metadata, map_id: id(20), asset_hash: 'c'.repeat(64) });
-  if (path === `/api/v1/maps/${id(20)}/presentation/published`) return reply({}, 404);
+  if (path === `/api/v1/maps/${id(20)}/presentation/published`) return publishSecondMap
+    ? reply({ source: { ...source, mapId: id(20), assetHash: 'c'.repeat(64) }, document: { schemaVersion: 1, rotationDegrees: 0, features: [], backgroundColor: '#fff' } })
+    : reply({}, 404);
   if (path.endsWith('/presentation/published')) return reply(presentationStatus === 200 ? published : { message: 'Không có giao diện' }, presentationStatus);
   if (path.endsWith('/image-metadata')) return reply(metadata);
-  if (path.endsWith('/image.png')) return route.fulfill({ contentType: 'image/png', body: png });
+  if (path.endsWith('/image.png')) return route.fulfill({ contentType: 'image/png', body: path.includes(id(20)) ? paddedPng : png });
   if (path === '/api/v1/robots') return list([robot]);
   if (path.endsWith('/snapshot')) return reply({ observedAt: new Date().toISOString(), robot, mqttConnected: true, heartbeatFresh: true, activeJobId: job.jobId,
     selectedJobStepId: id(4), navigationSession: { sessionId: id(6) },
@@ -127,8 +134,14 @@ try {
   await layers.getByRole('button', { name: 'Điểm đích' }).click();
   await page.getByRole('button', { name: 'Phóng to bản đồ', exact: true }).click();
   await expect(svg).not.toHaveAttribute('viewBox', originalView);
+  await page.getByRole('button', { name: 'Vừa khung', exact: true }).click();
+  await expect(svg).toHaveAttribute('viewBox', originalView);
   await page.getByRole('button', { name: 'Theo robot', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Theo robot', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Vừa khung', exact: true }).click();
+  await expect(svg).toHaveAttribute('viewBox', originalView);
+  await expect(page.getByRole('button', { name: 'Theo robot', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Theo robot', exact: true }).click();
   await mkdir('.workstation-build/monitor-presentation', { recursive: true });
   await canvas.screenshot({ path: '.workstation-build/monitor-presentation/edited-live-map.png' });
   await page.setViewportSize({ width: 390, height: 850 });
@@ -165,12 +178,16 @@ try {
   await expect(zoneLayer).toHaveCount(1);
   await expect(pointLayer).toHaveCount(1);
   await expect(pointLayer).toHaveAttribute('data-endpoint-id', id(10));
+  await expect.poll(() => svg.evaluate(el => el.viewBox.baseVal.x > 100 && el.viewBox.baseVal.width < 90)).toBe(true);
   await page.getByRole('button', { name: '3D', exact: true }).click();
   await expect(canvas.locator('.rm-map-3d-scene canvas')).toBeVisible();
   await layers.getByRole('button', { name: 'Vùng' }).click();
   await page.getByRole('button', { name: '2D', exact: true }).click();
   await expect(zoneLayer).toHaveCount(0);
   await expect(pointLayer).toHaveCount(1);
+  publishSecondMap = true; await refresh();
+  await expect(canvas).toHaveAttribute('data-map-view', 'published');
+  await expect.poll(() => svg.evaluate(el => el.viewBox.baseVal.x > 5 && el.viewBox.baseVal.width < 4.5)).toBe(true);
   assert.deepEqual(writes, [], 'map monitoring must not modify navigation data');
   assert.deepEqual(errors, []);
   console.log('Live edited map passed: room labels over endpoints, rotation, coordinate alignment, follow, zoom, fallback, refresh, mobile and read-only API calls.');
