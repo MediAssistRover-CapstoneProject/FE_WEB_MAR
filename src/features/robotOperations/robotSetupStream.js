@@ -1,6 +1,6 @@
 // The same authenticated events as BE's map-navigation.js. Keep the reader
 // bounded, and cancel it when the selected robot or page changes.
-export async function consumeSetupEvents(response, onEvent) {
+export async function consumeSetupEvents(response, onEvent, eventNames = ['robot-state', 'robot-pose'], maxEventBytes = 1048576) {
   if (!response.headers.get('content-type')?.includes('text/event-stream') || !response.body) throw Error('Stream trạng thái chưa khả dụng.');
   const reader = response.body.getReader(), decoder = new TextDecoder();
   let pending = '';
@@ -9,15 +9,16 @@ export async function consumeSetupEvents(response, onEvent) {
       const { value, done } = await reader.read();
       if (done) break;
       pending += decoder.decode(value, { stream: true });
-      if (pending.length > 1048576) throw Error('Stream trạng thái vượt giới hạn.');
       let separator;
       while ((separator = /\r?\n\r?\n/.exec(pending))) {
+        if (separator.index > maxEventBytes) throw Error('Stream vượt giới hạn dữ liệu.');
         const block = pending.slice(0, separator.index); pending = pending.slice(separator.index + separator[0].length);
         const lines = block.split(/\r?\n/);
         const event = lines.find(line => line.startsWith('event:'))?.slice(6).trim();
         const data = lines.filter(line => line.startsWith('data:')).map(line => line.slice(5).replace(/^ /, '')).join('\n');
-        if (['robot-state', 'robot-pose'].includes(event) && data) onEvent(JSON.parse(data), event);
+        if (eventNames.includes(event) && data) onEvent(JSON.parse(data), event);
       }
+      if (pending.length > maxEventBytes) throw Error('Stream vượt giới hạn dữ liệu.');
     }
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }

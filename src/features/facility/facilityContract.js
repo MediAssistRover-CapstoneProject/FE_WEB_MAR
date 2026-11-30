@@ -47,11 +47,14 @@ export function endpointPayload(form,map,zones,rooms) {
   return {mapId:map.mapId,zoneId:form.zoneId||null,roomId:form.roomId||null,endpointCode:text(form.endpointCode,'Mã điểm',64),endpointName:text(form.endpointName,'Tên điểm',160),endpointType:form.endpointType,
     xM:number(form.xM,'X (m)'),yM:number(form.yM,'Y (m)'),yawRad,active:!!form.active,accessible:!!form.accessible,publicVisible:!!form.publicVisible,description:form.description||''};
 }
+const fallbackTrigger = 'ON_PATH_UNAVAILABLE';
 export function groupFromApi(group, members) {
   return {
     id: group.endpointGroupId, mapId: group.mapId, code: group.groupCode, name: group.groupName,
     selectionPolicy: group.selectionPolicy, allowFallback: group.allowFallback, active: group.active,
     description: group.description || '', roomId: group.roomId || null, fallbackRadiusM: group.fallbackRadiusM ?? 0.75,
+    fallbackTrigger: group.fallbackTrigger == null ? undefined : fallbackTrigger,
+    pathSearchBudgetSec: group.pathSearchBudgetSec,
     members: members.filter(member => member.endpointGroupId === group.endpointGroupId)
       .map(({ endpointId, sequenceNo, active }) => ({ endpointId, sequenceNo, active }))
       .sort((first, second) => first.sequenceNo - second.sequenceNo),
@@ -68,6 +71,16 @@ export function groupPayload(group,mapId){
   if(group.roomId){
     if(group.selectionPolicy!=='PRIORITY')throw Error('Nhóm theo phòng cần chọn điểm theo thứ tự ưu tiên.');
     result.roomId=group.roomId;
+  }
+  if(group.fallbackTrigger != null || group.pathSearchBudgetSec != null) {
+    if(group.fallbackTrigger != null && group.fallbackTrigger !== fallbackTrigger) {
+      throw Error('Chính sách điểm dự phòng không còn được hỗ trợ. Tải lại cấu hình BE mới.');
+    }
+    const budget = number(group.pathSearchBudgetSec ?? 10, 'Thời gian tìm đường');
+    if(!Number.isInteger(budget) || budget < 5 || budget > 30) {
+      throw Error('Thời gian tìm đường phải là số nguyên từ 5 đến 30 giây.');
+    }
+    Object.assign(result, { fallbackTrigger, pathSearchBudgetSec: budget });
   }
   return result;
 }

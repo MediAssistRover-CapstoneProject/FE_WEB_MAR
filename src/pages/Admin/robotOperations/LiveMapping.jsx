@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { getSession } from '../../../features/auth/session.js';
+import { apiRequest } from '../../../features/api/client.js';
 import { jobPath, post, readTracking, request, writeTracking } from '../../../features/robotOperations/api.js';
+import { consumeSetupEvents } from '../../../features/robotOperations/robotSetupStream.js';
 import { committedMapId, isOperator, jobLabels, MappingJog, movementBlock, receiptLabels, terminalJobs } from '../../../features/robotOperations/model.js';
 import { ErrorNotice, Field, JobStatus, Picker, useCatalog } from './Shared.jsx';
 import { mapPose } from '../../../features/robotOperations/mapPose.js';
@@ -23,7 +25,7 @@ function ScanIcon({ name = 'scan' }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name] || paths.scan}</svg>;
 }
 
-function SnapshotImage({ jobId, kind, enabled }) {
+function SnapshotImage({ jobId, sessionId, sessionState, sessionOpen, kind, enabled }) {
   const [frame, setFrame] = useState(null), [message, setMessage] = useState('Đang chờ ảnh từ Pi.');
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -34,39 +36,72 @@ function SnapshotImage({ jobId, kind, enabled }) {
   useEffect(() => {
     setFrame(null); setMessage('Đang chờ ảnh từ Pi.');
     if (!enabled || !jobId) return;
-    const controller = new AbortController(); let timer, objectUrl;
+    const controller = new AbortController();
+    let timer, reconnectTimer, objectUrl, frameRevision = -1, streamRevision = -1, streamFrameAt = 0;
+    const decode = encoded => Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+    const show = (blob, captured, revision, preview) => {
+      if (controller.signal.aborted) return;
+      if (kind === 'map' && frameRevision >= 0 && (!Number.isSafeInteger(revision) || revision <= frameRevision)) return;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      objectUrl = URL.createObjectURL(blob);
+      frameRevision = revision ?? frameRevision;
+      setFrame({ url: objectUrl, captured, revision, state: { mapping_session_id: sessionId, preview } });
+      setMessage(`Nhận ảnh lúc ${new Date().toLocaleTimeString('vi-VN')}`);
+    };
+    const connect = async () => {
+      try {
+        streamRevision = -1;
+        const response = await apiRequest(`${jobPath(jobId)}/mapping-stream`, {
+          responseType: 'response', headers: { Accept: 'text/event-stream' }, signal: controller.signal,
+        });
+        await consumeSetupEvents(response, ({ preview, png_base64: png }) => {
+          if (controller.signal.aborted || preview?.mapping_session_id !== sessionId || typeof png !== 'string') return;
+          const revision = Number(preview.revision);
+          if (!Number.isSafeInteger(revision) || revision <= streamRevision) return;
+          show(new Blob([decode(png)], { type: 'image/png' }), preview.captured_at, revision, preview);
+          streamRevision = revision;
+          streamFrameAt = Date.now();
+        }, ['mapping-frame'], 8 * 1024 * 1024);
+      } catch { /* PNG polling supplies a frame when the stream is unavailable. */ }
+      if (!controller.signal.aborted) reconnectTimer = setTimeout(connect, 3000);
+    };
     const poll = async () => {
       try {
-        const state = kind === 'map' ? await request(`${jobPath(jobId)}/mapping-session?includePreview=false`, { signal: controller.signal }) : null;
+        if (kind === 'map' && Date.now() - streamFrameAt < 4500) return;
         const response = await request(`${jobPath(jobId)}/${kind === 'map' ? 'mapping-preview.png' : 'camera-preview.jpg'}`, { responseType: 'response', signal: controller.signal });
         if (controller.signal.aborted) return;
-        if (response.status === 204) { setFrame(null); setMessage('Chưa có ảnh mới hoặc ảnh đã quá 10 giây.'); }
+        if (response.status === 204) {
+          if (kind !== 'map' || frameRevision < 0) setFrame(null);
+          setMessage('Chưa có ảnh mới hoặc ảnh đã quá 10 giây.');
+        }
         else {
           const blob = await response.blob();
-          if (controller.signal.aborted) return;
-          if (objectUrl) URL.revokeObjectURL(objectUrl);
-          objectUrl = URL.createObjectURL(blob);
-          const revision = response.headers.get('X-Frame-Revision');
-          let paired = state;
+          const revisionHeader = response.headers.get('X-Frame-Revision');
+          const revision = revisionHeader === null ? null : Number(revisionHeader);
           const encoded = kind === 'map' && response.headers.get('X-Map-Metadata');
+          let preview = null;
           if (encoded) {
             try {
-              // PNG and TF metadata from the same immutable BE frame. A second
-              // session poll can otherwise advance to another map revision.
-              const preview = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encoded), character => character.charCodeAt(0))));
-              paired = { ...state, preview: preview.mapping_session_id === state?.mapping_session_id && String(preview.revision) === String(revision) ? preview : null };
-            } catch { paired = { ...state, preview: null }; }
+              const metadata = JSON.parse(new TextDecoder().decode(decode(encoded)));
+              if (metadata.mapping_session_id !== sessionId) return;
+              if (Number(metadata.revision) === revision) preview = metadata;
+            } catch { /* Show the image without a position marker if metadata cannot be read. */ }
           }
-          setFrame({ url: objectUrl, captured: response.headers.get('X-Captured-At'), revision, state: paired });
-          setMessage(`Nhận ảnh lúc ${new Date().toLocaleTimeString('vi-VN')}`);
+          show(blob, response.headers.get('X-Captured-At'), revision, preview);
         }
-      } catch { if (!controller.signal.aborted) { setFrame(null); setMessage('Không tải được ảnh. Kiểm tra kết nối hoặc phiên quét.'); } }
-      if (!controller.signal.aborted) timer = setTimeout(poll, kind === 'map' ? 1000 : 2000);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (kind !== 'map' || [401, 403].includes(error.status)) { setFrame(null); frameRevision = -1; }
+        setMessage('Không tải được ảnh. Kiểm tra kết nối hoặc phiên quét.');
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(poll, kind === 'map' ? 1250 : 2000);
+      }
     };
-    void poll();
-    return () => { controller.abort(); clearTimeout(timer); if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [jobId, kind, enabled]);
-  const position = kind === 'map' && frame ? mapPose(frame.state, frame.revision, now) : null;
+    if (kind === 'map') { void connect(); timer = setTimeout(poll, 1800); }
+    else void poll();
+    return () => { controller.abort(); clearTimeout(timer); clearTimeout(reconnectTimer); if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [jobId, sessionId, kind, enabled]);
+  const position = kind === 'map' && frame ? mapPose({ ...frame.state, state: sessionState, potentially_open: sessionOpen }, frame.revision, now) : null;
   return <><div className={'ro-preview ' + (kind === 'map' ? 'map' : '')}>{frame ? <div className="ro-map-frame" key={frame.url}><img src={frame.url} alt={kind === 'map' ? 'Bản đồ đang quét từ robot' : 'Ảnh camera robot qua MQTT'} />{position?.x !== undefined && <svg className="ro-pose-overlay" viewBox={`0 0 ${position.width} ${position.height}`} role="img" aria-label="Vị trí và hướng robot trên bản đồ"><g transform={`translate(${position.x} ${position.y}) rotate(${position.angle})`}><MapRobotMarker length={position.radius * 2.8} /></g></svg>}</div> : <div className="ro-preview-empty"><ScanIcon /><strong>{kind === 'map' ? 'Không gian quét của bạn' : 'Camera robot'}</strong><p>{enabled ? message : 'Chọn robot và tạo phiên quét để bắt đầu.'}</p>{kind === 'map' && <span>Bản đồ sẽ xuất hiện khi robot gửi dữ liệu LiDAR.</span>}</div>}</div>{kind === 'map' && <div className="ro-pose-status"><strong>● Robot</strong><span>{position?.message || 'Chờ bản đồ và tọa độ từ robot.'}</span><small>Thân xe trắng: vị trí · Đèn xanh: hướng phía trước</small></div>}<small>{frame?.captured ? `Ảnh chụp lúc ${new Date(frame.captured).toLocaleString('vi-VN')}` : message}</small></>;
 }
 
@@ -95,6 +130,7 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
   const [robotId, setRobotId] = useState(() => readTracking('mapping')?.robotId || '');
   const [floorId, setFloorId] = useState(() => readTracking('mapping')?.floorId || ''), [workflowId, setWorkflowId] = useState(() => readTracking('mapping')?.workflowId || ''), [mapName, setMapName] = useState(() => readTracking('mapping')?.mapName || '');
   const [detail, setDetail] = useState(null), [session, setSession] = useState(null), [snapshot, setSnapshot] = useState(null);
+  const [previewSession, setPreviewSession] = useState(null);
   const [checkedAt, setCheckedAt] = useState(0), [error, setError] = useState(null), [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(null);
   const [saving, setSaving] = useState(() => Boolean(readTracking('mapping')?.saving));
@@ -150,7 +186,18 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
     return () => controller.abort();
   }, [operator, robotId, revision, jobId]);
   useEffect(() => {
-    setDetail(null); setSession(null); setSnapshot(null); setCheckedAt(0); setReceipt(null);
+    if (!operator || robotId || !catalog.robots.length) return;
+    if (catalog.robots.length === 1) { setRobotId(catalog.robots[0].robotId); return; }
+    const controller = new AbortController();
+    request('/api/v1/jobs?status=RUNNING&size=100', { signal: controller.signal }).then(response => {
+      const running = (response?.content || []).filter(job => job.inputJson?.floor_id && job.inputJson?.map_name
+        && catalog.robots.some(value => value.robotId === job.robotId));
+      if (!controller.signal.aborted && running.length === 1) setRobotId(selected => selected || running[0].robotId);
+    }).catch(() => { /* If discovery is unavailable, the operator can select the robot. */ });
+    return () => controller.abort();
+  }, [operator, robotId, catalog.robots]);
+  useEffect(() => {
+    setDetail(null); setSession(null); setPreviewSession(null); setSnapshot(null); setCheckedAt(0); setReceipt(null);
     if (!operator || !robotId) return;
     const controller = new AbortController(); let timer;
     const poll = async () => {
@@ -159,13 +206,29 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
           request(`/api/v1/robots/${encodeURIComponent(robotId)}/snapshot`, { signal: controller.signal }),
           jobId ? request(jobPath(jobId), { signal: controller.signal }) : null,
         ]);
-        let state = null, ack = null;
+        let state = null;
+        const candidateId = snap?.activeJobId;
+        if (candidateId && candidateId !== jobId && (!info || terminalJobs.has(info.job.status))) {
+          const active = await request(jobPath(candidateId), { signal: controller.signal }).catch(e => {
+            if (e.status !== 404) throw e;
+            return null;
+          });
+          const job = active?.job;
+          if (!controller.signal.aborted && current.current.jobId === jobId && job?.jobId === candidateId && job.robotId === robotId && job.inputJson?.floor_id && job.inputJson?.map_name) {
+            track({ jobId: candidateId, robotId, floorId: job.inputJson.floor_id, workflowId: job.workflowId, mapName: job.inputJson.map_name });
+            return;
+          }
+        }
         if (jobId) {
           try { state = await request(`${jobPath(jobId)}/mapping-session?includePreview=false`, { signal: controller.signal }); }
           catch (e) { if (e.status !== 404) throw e; }
-          const commandId = autonomy.current.receiptCommandId();
-          if (state) ack = await request(`${jobPath(jobId)}/mapping-control${commandId ? '?commandId=' + encodeURIComponent(commandId) : ''}`, { signal: controller.signal });
         }
+        if (controller.signal.aborted) return;
+        setPreviewSession(state);
+        const commandId = autonomy.current.receiptCommandId();
+        const ack = state?.potentially_open
+          ? await request(`${jobPath(jobId)}/mapping-control${commandId ? '?commandId=' + encodeURIComponent(commandId) : ''}`, { signal: controller.signal })
+          : null;
         if (controller.signal.aborted) return;
         const next = { ...current.current, detail: info, session: state, snapshot: snap, checkedAt: Date.now() };
         if (info && terminalJobs.has(info.job.status) && !state?.potentially_open) {
@@ -198,7 +261,7 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
     if (autonomy.current.active) void autonomy.current.stop('Đã đổi nhiệm vụ; đã ngừng gia hạn tự quét.').catch(() => {});
     if (value?.jobId && value.jobId === tracking?.jobId) value = { ...tracking, ...value };
     current.current.checkedAt = 0;
-    setCheckedAt(0); setDetail(null); setSession(null); setReceipt(null); setSaving(Boolean(value?.saving));
+    setCheckedAt(0); setDetail(null); setSession(null); setPreviewSession(null); setReceipt(null); setSaving(Boolean(value?.saving));
     if (value?.floorId) setFloorId(value.floorId);
     if (value?.workflowId) setWorkflowId(value.workflowId);
     if (value?.mapName) setMapName(value.mapName);
@@ -338,7 +401,7 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
       <div className="ro-columns">
         <div className="ro-stack ro-map-column">
           <MappingMapPanel title={mapTitle} subtitle={mapName.trim() || 'Không gian quét'} stateLabel={saving ? 'Đang lưu và kết thúc' : detail?.job ? jobLabels[detail.job.status] || 'Đang cập nhật' : 'Chưa bắt đầu'}>
-            {mapId ? <SavedMappingImage key={mapId} mapId={mapId} /> : detail?.job.status === 'SUCCEEDED' ? <p className="ro-help">Nhiệm vụ đã kết thúc nhưng chưa có mã bản đồ đăng ký. Kiểm tra bước COMMIT_MAP_ARTIFACT.</p> : <SnapshotImage jobId={jobId} kind="map" enabled={!!session && !!checkedAt && !error} />}
+            {mapId ? <SavedMappingImage key={mapId} mapId={mapId} /> : detail?.job.status === 'SUCCEEDED' ? <p className="ro-help">Nhiệm vụ đã kết thúc nhưng chưa có mã bản đồ đăng ký. Kiểm tra bước COMMIT_MAP_ARTIFACT.</p> : <SnapshotImage jobId={jobId} sessionId={previewSession?.mapping_session_id} sessionState={previewSession?.state} sessionOpen={previewSession?.potentially_open} kind="map" enabled={!!previewSession?.potentially_open} />}
             <p className="ro-muted">Bản đồ LiDAR từ robot · Phóng to để kiểm tra chi tiết không gian quét.</p>
           </MappingMapPanel>
           {jobId && <JobStatus detail={detail} session={session} saving={saving} collapsible />}
