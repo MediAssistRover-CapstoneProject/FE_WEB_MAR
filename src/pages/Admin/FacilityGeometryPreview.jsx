@@ -17,7 +17,7 @@ export { polygonPoints };
 function overlayWorldPoints(zones, endpoints) {
   return endpoints.concat(zones.flatMap(zone => polygonPoints(zone.polygonJson).map(([xM, yM]) => ({ xM, yM }))));
 }
-export default function FacilityGeometryPreview({map,zones:allZones,endpoints:allEndpoints,zoneEdit,endpointEdit,onPoint,onZone,onEndpoint,drawing,onPlacementEnd,onFloorChange,zoneCanClose=true,allowDraftMove=false,showInactiveEndpoints=false,showInactiveZones=false,endpointWorkspace=false}){
+export default function FacilityGeometryPreview({map,zones:allZones,endpoints:allEndpoints,zoneEdit,endpointEdit,onPoint,onZone,onEndpoint,drawing,onPlacementEnd,onFloorChange,zoneCanClose=true,allowDraftMove=false,showInactiveEndpoints=false,showInactiveZones=false,editorWorkspace=false}){
   const mapId=map.mapId;
   const zones=useMemo(()=>allZones.filter(zone=>zone.mapId===mapId&&(showInactiveZones||zone.active===true)),[allZones,mapId,showInactiveZones]);
   const endpoints=useMemo(()=>allEndpoints.filter(point=>point.mapId===mapId&&(showInactiveEndpoints||point.active===true)),[allEndpoints,mapId,showInactiveEndpoints]);
@@ -33,7 +33,7 @@ export default function FacilityGeometryPreview({map,zones:allZones,endpoints:al
   const orientation=useMapDisplayRotation(currentAsset);
   const rotation=rotationOverride??orientation.rotation;
   const [viewport,setViewport]=useState({width:800,height:500});
-  const namesVisible=showNames??(endpoints.length<=5&&(!endpointWorkspace||viewport.width>=500));
+  const namesVisible=showNames??(endpoints.length<=5&&(!editorWorkspace||viewport.width>=500));
   useEffect(()=>{
     const svg=svgRef.current;if(!svg)return;
     const observer=new ResizeObserver(([entry])=>{const {width,height}=entry.contentRect;if(width&&height)setViewport({width,height});});
@@ -157,10 +157,17 @@ export default function FacilityGeometryPreview({map,zones:allZones,endpoints:al
     const inactive=zone.active===false;
     const color=inactive?'#64748b':editing?'#d97706':zone.zoneType==='KEEP_OUT'?'#e11d48':zone.zoneType==='NO_STOP'?'#d97706':'#2563eb';
     const fill=inactive?'#94a3b826':editing?'#fbbf2444':zone.zoneType==='KEEP_OUT'?'#fda4af55':zone.zoneType==='NO_STOP'?'#fbbf2444':'#60a5fa44';
+    const labelAt = inactive && vertices.length >= 3 && {
+      xM: Math.min(...vertices.map(p => p[0])), yM: Math.max(...vertices.map(p => p[1])),
+    };
+    const label = '⏸ ' + (zone.zoneName?.length > 23 ? zone.zoneName.slice(0, 22) + '…' : zone.zoneName || zone.zoneCode || 'Vùng') + ' · Đã ngừng';
+    const labelWidth = label.length * 7;
+    const space = labelAt && markerSpace(labelAt);
+    const labelOffset = space ? Math.min(5, Math.max(5 - space.left, space.right - labelWidth - 5)) : 0;
     return <g key={zone.zoneId||'draft-zone'} data-zone-id={zone.zoneId} data-zone-state={inactive?'inactive':'active'} onClick={e=>{if(!drawing){e.stopPropagation();if(!editing)onZone?.(zone.zoneId);}}} style={{cursor:onZone&&!drawing&&!editing?'pointer':undefined}}>
       <Shape points={vertices.map(p=>`${p[0]},${-p[1]}`).join(' ')} fill={open?'none':fill} stroke={color} strokeWidth={scale*(editing?1.5:1)} strokeDasharray={inactive?`${scale*5} ${scale*3}`:undefined}/>
       <title>{zone.zoneName}{inactive?' · Đã ngừng hoạt động':''}</title>
-      {inactive&&vertices.length>=3&&<g transform={`translate(${Math.min(...vertices.map(p=>p[0]))} ${-Math.max(...vertices.map(p=>p[1]))}) rotate(${-display.angle})`}><text x={markerUnit*5} y={markerUnit*16} fill="#475569" stroke="#fff" strokeWidth={markerUnit*3} paintOrder="stroke" fontFamily="Inter,Arial,sans-serif" fontSize={markerUnit*11} fontWeight="600" pointerEvents="none">⏸ {zone.zoneName} · Đã ngừng</text></g>}
+      {labelAt && <g transform={`translate(${labelAt.xM} ${-labelAt.yM}) rotate(${-display.angle})`}><text x={markerUnit*labelOffset} y={markerUnit*16} fill="#475569" stroke="#fff" strokeWidth={markerUnit*3} paintOrder="stroke" fontFamily="Inter,Arial,sans-serif" fontSize={markerUnit*11} fontWeight="600" pointerEvents="none">{label}</text></g>}
       {editing&&vertices.map((p,index)=><circle key={index} cx={p[0]} cy={-p[1]} r={markerUnit*3.5} fill={color} stroke="#fff" strokeWidth={markerUnit*1.3} pointerEvents="none"/>)}
     </g>;
   };
@@ -173,9 +180,9 @@ export default function FacilityGeometryPreview({map,zones:allZones,endpoints:al
       <button type="button" className="ls-btn" aria-label="Phóng to map" onClick={()=>setZoom(z=>Math.min(8,z*1.4))}>+</button>
       <button type="button" className="ls-btn" aria-label="Xoay bản đồ trái 90 độ" onClick={()=>{setRotationOverride(normalizeRotation(rotation-90));setZoom(1);}}>↶ 90°</button>
       <button type="button" className="ls-btn" disabled={!orientation.hasAlignment} onClick={()=>{setRotationOverride(orientation.alignment(rotation));setZoom(1);}}>Căn thẳng</button>
-      <span>{Math.round(zoom*100)}%{!endpointWorkspace&&' · Giữ đúng tỷ lệ'}</span>
+      <span>{Math.round(zoom*100)}%{!editorWorkspace&&' · Giữ đúng tỷ lệ'}</span>
       {endpoints.length>0&&<label><input type="checkbox" checked={namesVisible} onChange={e=>setShowNames(e.target.checked)}/>Hiện tên điểm</label>}
-      {endpointWorkspace&&!error&&<button type="button" className="ls-btn" aria-label="Tải lại ảnh map" title="Tải lại ảnh map" onClick={()=>setRevision(v=>v+1)}><Icon name="refresh"/></button>}
+      {editorWorkspace&&!error&&<button type="button" className="ls-btn" aria-label="Tải lại ảnh map" title="Tải lại ảnh map" onClick={()=>setRevision(v=>v+1)}><Icon name="refresh"/></button>}
     </div>
     <svg ref={svgRef} role="img" aria-label="Lớp vùng và điểm đích BE theo mét" viewBox={`${centerX-viewWidth/2} ${centerY-viewHeight/2} ${viewWidth} ${viewHeight}`} style={{width:'100%',display:'block',aspectRatio:'16 / 10',background:'#f1f5f9',cursor:drawing?'crosshair':'default',touchAction:drawing?'none':'pan-y',userSelect:'none'}}
       onPointerDown={startPlacement} onPointerMove={moveEndpoint} onPointerUp={endPlacement} onPointerCancel={endPlacement}
@@ -184,12 +191,12 @@ export default function FacilityGeometryPreview({map,zones:allZones,endpoints:al
       {currentAsset&&orientation.imageUrl&&<image key={currentAsset.url} href={orientation.imageUrl} data-background="exterior-unknown-hidden" x="0" y={-h} width={w} height={h} preserveAspectRatio="none" transform={`translate(${x} ${-y}) rotate(${-yaw*180/Math.PI})`} style={{imageRendering:'pixelated'}} onLoad={()=>setAsset(a=>a?.url===currentAsset.url?{...a,loaded:true}:a)} onError={()=>{setError('Không đọc được ảnh bản đồ. Hãy tải lại ảnh.');setAsset(null);}}/>}
       {zones.filter(z=>!draftZoneShape||z.zoneId!==visibleZoneEdit?.zoneId).map(z=>renderZone(z))}
       {draftZoneShape}
-      {endpoints.filter(p=>!showDraftEndpoint||p.endpointId!==endpointEdit?.endpointId).map(p=><g key={p.endpointId} className="fgp-marker" tabIndex={0} aria-label={p.endpointName} transform={`translate(${p.xM},${-p.yM})`} opacity={p.active?1:.35} style={{cursor:allowDraftMove&&!drawing?'move':'default',touchAction:allowDraftMove?'none':undefined}} onPointerDown={e=>startEndpointMove(e,p,true)} onClick={e=>{if(!drawing&&!suppressClick.current){e.stopPropagation();onEndpoint?.(p);}}}><EndpointMarker point={p} space={markerSpace(p)} unit={markerUnit} radius={pinRadius} displayRotation={display.angle} showLabel={namesVisible}/><title>{p.endpointName} · ({p.xM}, {p.yM}) m</title></g>)}
+      {endpoints.filter(p=>!showDraftEndpoint||p.endpointId!==endpointEdit?.endpointId).map(p=><g key={p.endpointId} className="fgp-marker" tabIndex={onEndpoint ? 0 : undefined} pointerEvents={onZone && !onEndpoint ? 'none' : undefined} aria-label={p.endpointName} transform={`translate(${p.xM},${-p.yM})`} opacity={p.active?1:.35} style={{cursor:allowDraftMove&&!drawing?'move':'default',touchAction:allowDraftMove?'none':undefined}} onPointerDown={e=>startEndpointMove(e,p,true)} onClick={e=>{if(!drawing&&!suppressClick.current){e.stopPropagation();onEndpoint?.(p);}}}><EndpointMarker point={p} space={markerSpace(p)} unit={markerUnit} radius={pinRadius} displayRotation={display.angle} showLabel={namesVisible}/><title>{p.endpointName} · ({p.xM}, {p.yM}) m</title></g>)}
       {showDraftEndpoint&&<g data-draft-endpoint="true" aria-label="Điểm endpoint đang chỉnh" transform={`translate(${endpointEdit.xM},${-endpointEdit.yM})`} style={{cursor:allowDraftMove&&!drawing?'move':'default',touchAction:'none'}} onPointerDown={e=>startEndpointMove(e,endpointEdit)}><EndpointMarker point={endpointEdit} space={markerSpace(endpointEdit)} unit={markerUnit} radius={pinRadius} draft displayRotation={display.angle}/><title>{allowDraftMove?'Kéo điểm cam để đổi vị trí, giữ nguyên hướng':'Điểm đang chỉnh'}</title></g>}
       </g>
     </svg>
     {placementWarning&&<p className="ls-error" role="alert">{placementWarning}</p>}
-    {error?<p className="ls-error" role="alert">{error}</p>:readingMap?<p style={{padding:10}} role="status">Đang đọc bản đồ quét…</p>:!endpointWorkspace&&<p style={{padding:10,fontSize:12}}>{drawing?endpointEdit?'Bấm trên sàn trắng, kéo để chọn hướng robot rồi thả.':'Bấm trên sàn trắng để thêm từng đỉnh vùng.':'Bản đồ quét đã lưu · Bấm vùng hoặc điểm để chỉnh sửa.'} Tọa độ tính bằng mét trong hệ tọa độ của map.</p>}
-    {(!endpointWorkspace||error)&&<button type="button" className="ls-btn" onClick={()=>setRevision(v=>v+1)}>Tải lại ảnh map</button>}
+    {error?<p className="ls-error" role="alert">{error}</p>:readingMap?<p style={{padding:10}} role="status">Đang đọc bản đồ quét…</p>:!editorWorkspace&&<p style={{padding:10,fontSize:12}}>{drawing?endpointEdit?'Bấm trên sàn trắng, kéo để chọn hướng robot rồi thả.':'Bấm trên sàn trắng để thêm từng đỉnh vùng.':'Bản đồ quét đã lưu · Bấm vùng hoặc điểm để chỉnh sửa.'} Tọa độ tính bằng mét trong hệ tọa độ của map.</p>}
+    {(!editorWorkspace||error)&&<button type="button" className="ls-btn" onClick={()=>setRevision(v=>v+1)}>Tải lại ảnh map</button>}
   </div>;
 }

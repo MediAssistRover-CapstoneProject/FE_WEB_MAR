@@ -3,11 +3,11 @@ import { confirmAction } from '../../components/appDialog.js';
 import { ENDPOINT_CATEGORIES } from '../../features/facility/facilityContract.js';
 import { endpointFloorIssue } from '../../features/facility/mapFloor.js';
 import FacilityGeometryPreview from './FacilityGeometryPreview.jsx';
+import CatalogMapHeading from './CatalogMapHeading.jsx';
 import EndpointFields, { EndpointLifecycle } from './EndpointFields.jsx';
 import { Icon } from './patrol/PatrolUi.jsx';
 import './endpointMapEditor.css';
 
-const measure = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 const searchable = value => value.toLocaleLowerCase('vi').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd');
 
 function EndpointList({ points, onSelect, busy }) {
@@ -72,22 +72,16 @@ export default function EndpointMapEditor({ map, zones, rooms, endpoints, endpoi
   if (endpoint) guide = hasPosition ? 'Kéo điểm đang chỉnh để đổi vị trí, sau đó lưu.' : 'Chọn vị trí trên bản đồ hoặc nhập tọa độ trong biểu mẫu.';
   if (map.status === 'ARCHIVED') guide = 'Bản đồ đã lưu trữ.';
   if (drawing && !locked) guide = 'Chạm hoặc bấm vào sàn trắng để đặt điểm. Kéo trước khi thả để chọn hướng.';
-  return <div className={'ep-editor' + (endpoint ? ' is-editing' : ' is-browsing')} data-map-id={map.mapId}>
-    <header className="ep-workspace-heading">
-      <span className="ep-map-symbol"><Icon name="map"/></span>
-      <div className="ep-map-title"><h3>{map.mapName}</h3>
-        <p>Phiên bản {map.versionNo} · {measure.format(map.widthM)} × {measure.format(map.heightM)} m · {measure.format(map.resolutionMPerPixel * 100)} cm/ô</p>
-      </div>
-      {(!endpoint || selected) && <button type="button" className={'ls-btn ep-create' + (!endpoint ? ' primary' : '')}
-        disabled={locked || hasUnsavedChanges} onClick={create}><Icon name="plus"/>Tạo điểm đích</button>}
-    </header>
-    <section ref={mapRef} className="ls-panel ep-map-panel" aria-label="Bản đồ điểm đích">
+  return <div className={'catalog-map-workspace ep-editor' + (endpoint ? ' is-editing' : ' is-browsing')} data-map-id={map.mapId}>
+    <CatalogMapHeading map={map} createLabel="Tạo điểm đích" onCreate={(!endpoint || selected) ? create : undefined}
+      primary={!endpoint} disabled={locked || hasUnsavedChanges}/>
+    <section ref={mapRef} className="ls-panel catalog-map-canvas ep-map-panel" aria-label="Bản đồ điểm đích">
       <div className={'ep-map-guide' + (drawing ? ' placing' : '')}>
         <span className="ep-guide-dot" aria-hidden="true"/>
         <span>{guide}</span>
         {drawing && <button type="button" className="ep-text-button" onClick={enterCoordinates}>Nhập tọa độ</button>}
       </div>
-      <FacilityGeometryPreview map={map} zones={zones} endpoints={endpoints} endpointEdit={endpoint} endpointWorkspace
+      <FacilityGeometryPreview map={map} zones={zones} endpoints={endpoints} endpointEdit={endpoint} editorWorkspace
         onFloorChange={setFloor} showInactiveEndpoints drawing={!!endpoint && drawing && !locked} allowDraftMove={!locked}
         onEndpoint={select} onPoint={point => setEndpoint(current => current && { ...current, ...point })} onPlacementEnd={endPlacement}/>
       <div className="ep-legend"><span><i className="saved"/>Đang hoạt động</span>
@@ -95,7 +89,7 @@ export default function EndpointMapEditor({ map, zones, rooms, endpoints, endpoi
         {hasPosition && !floorIssue && <span><i className="draft"/>Đang chỉnh</span>}
       </div>
     </section>
-    <aside ref={sideRef} className="ls-panel ep-properties">
+    <aside ref={sideRef} className="ls-panel catalog-map-sidebar ep-properties">
       {!endpoint ? <EndpointList points={endpoints} busy={busy} onSelect={pickFromList}/> : <>
         <header className="ep-side-heading">
           <h3>{selected ? 'Chỉnh điểm đích' : 'Điểm đích mới'}</h3>
@@ -106,7 +100,7 @@ export default function EndpointMapEditor({ map, zones, rooms, endpoints, endpoi
             <EndpointFields compact poseRef={poseRef} endpoint={endpoint} setEndpoint={setEndpoint} mapId={map.mapId} zones={zones} rooms={rooms}/>
             {!drawing && <button type="button" className="ep-position-action" onClick={startPlacement}><Icon name="map"/>{selected || endpoint.xM !== '' ? 'Đặt lại vị trí / hướng' : 'Chọn vị trí trên bản đồ'}</button>}
             {floorIssue && <p className="ls-error" role="alert">{floorIssue}</p>}
-            <div className="ep-save-bar">
+            <div className="catalog-save-bar ep-save-bar">
               <button type="submit" disabled={!!floorIssue || (selected && !hasUnsavedChanges)} className="ls-btn primary">{busy ? 'Đang lưu…' : selected ? 'Lưu thay đổi' : 'Lưu điểm đích'}</button>
               <button type="button" className="ls-btn" onClick={selected ? () => {setEndpoint({ ...selected }); setDrawing(false);} : showList}>{selected ? 'Bỏ thay đổi' : 'Hủy tạo điểm'}</button>
             </div>

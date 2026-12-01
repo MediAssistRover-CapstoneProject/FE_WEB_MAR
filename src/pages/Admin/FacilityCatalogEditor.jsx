@@ -10,11 +10,11 @@ import { dispatchEndpoints, endpointDraftDirty } from '../../features/facility/m
 import { saveValidatedEndpoint } from '../../features/facility/navigationPoint.js';
 import { getSession } from '../../features/auth/session.js';
 
-const zoneDefault={zoneCode:'',zoneName:'',zoneType:'KEEP_OUT',polygonJson:'{"points":[]}',speedLimitMps:'',capacityLimit:'',calibratedAreaM2:'',cameraSourceRef:'',cameraRoiJson:'',active:true,publicVisible:false,description:''};
+const zoneDefault={zoneCode:'',zoneName:'',zoneType:'KEEP_OUT',polygonJson:JSON.stringify({points:[]},null,2),speedLimitMps:'',capacityLimit:'',calibratedAreaM2:'',cameraSourceRef:'',cameraRoiJson:'',active:true,publicVisible:false,description:''};
 const endpointDefault={endpointCode:'',endpointName:'',endpointType:'WAYPOINT',xM:'',yM:'',yawRad:0,zoneId:'',roomId:'',active:true,accessible:true,publicVisible:false,description:''};
 const emptyCatalog={maps:[],zones:[],endpoints:[],groups:[],members:[],rooms:[]};
 const jsonString=value=>value==null?'':JSON.stringify(value,null,2);
-const zoneForm=value=>({...value,polygonJson:jsonString(value.polygonJson),cameraRoiJson:jsonString(value.cameraRoiJson)});
+const zoneForm=value=>({...value,polygonJson:typeof value.polygonJson==='string'?value.polygonJson:jsonString(value.polygonJson),cameraRoiJson:jsonString(value.cameraRoiJson)});
 
 function verifyGroup(group, mapId, id) {
   if (!group?.endpointGroupId || group.mapId !== mapId || (id && group.endpointGroupId !== id)) {
@@ -26,7 +26,7 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
   const navigate=useNavigate();
   const canManageCatalog=getSession()?.account?.role==='ADMIN';
   const [catalog,setCatalog]=useState(emptyCatalog),[mapId,setMapId]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false),[ready,setReady]=useState(false);
-  const [zone,setZone]=useState(zoneDefault),[endpoint,setEndpoint]=useState(null);
+  const [zone,setZone]=useState(null),[endpoint,setEndpoint]=useState(null);
   const [localTab, setLocalTab] = useState('point');
   const endpointTab = selectedTab ?? localTab;
   const [drawing,setDrawing]=useState(false);
@@ -39,7 +39,7 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
   mapSelection.current={initialMapId,onMapChange};
   useEffect(()=>{if(ready)mapSelection.current.onMapChange?.(mapId);},[mapId,ready]);
   useEffect(()=>setDrawing(false),[stage,mapId]);
-  useEffect(()=>{setZone({...zoneDefault});setEndpoint(null);},[mapId]);
+  useEffect(()=>{setZone(null);setEndpoint(null);},[mapId]);
   useEffect(()=>{
     if(!mapId)return;
     const abort=new AbortController();
@@ -141,12 +141,56 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
     if (updated.active !== false) throw Error('Máy chủ chưa xác nhận tắt thành viên.');
     storeMember(group.id, member.endpointId, updated);
   }, 'Đã tắt thành viên trong nhóm.');
-  const editZone=id=>{const z=zones.find(z=>z.zoneId===id);setZone(z?zoneForm(z):{...zoneDefault});};
-  const savedZone=zones.find(z=>z.zoneId===zone.zoneId);
-  const savedZoneForm=savedZone&&zoneForm(savedZone);
-  const zoneStateDirty=!!savedZone&&Object.keys(zoneDefault).some(key=>String(zone[key]??'')!==String(savedZoneForm[key]??''));
+  const zoneReadOnly = !canManageCatalog || !map || map.status === 'ARCHIVED';
+  const savedZone = zone?.zoneId && zones.find(item => item.zoneId === zone.zoneId);
+  const originalZone = savedZone ? zoneForm(savedZone) : zoneDefault;
+  const zoneStateDirty = !!zone && Object.keys(zoneDefault).some(key =>
+    String(zone[key] ?? '') !== String(originalZone[key] ?? ''));
+  const newZone = () => {
+    if (zoneReadOnly || busy) return;
+    setZone({ ...zoneDefault, mapId });
+    setDrawing(true);
+    setStatus('');
+  };
+  const browseZones = () => {
+    if (busy) return;
+    setZone(null);
+    setDrawing(false);
+    setStatus('');
+  };
+  const editZone = id => {
+    const selected = zones.find(item => item.zoneId === id);
+    if (!selected || busy) return;
+    setZone(zoneForm(selected));
+    setDrawing(false);
+    setStatus('');
+  };
+  const saveZone = draft => {
+    if (zoneReadOnly || busy || writeLock.current || !zone || draft.mapId !== mapId || draft.zoneId !== zone.zoneId) return;
+    if (draft.zoneId && !savedZone) {
+      setStatus('Vùng này không còn trong bản đồ đang chọn.');
+      return;
+    }
+    let payload;
+    try {
+      payload = zonePayload(draft, mapId);
+    } catch (error) {
+      setStatus(error.message);
+      return;
+    }
+    write(async () => {
+      const result = draft.zoneId ? await api.updateZone(draft.zoneId, payload) : await api.createZone(payload);
+      if (!result?.zoneId || result.mapId !== mapId || (draft.zoneId && result.zoneId !== draft.zoneId)) {
+        throw Error('Máy chủ chưa xác nhận đúng vùng trên bản đồ đang chọn.');
+      }
+      if (!mounted.current) return;
+      upsert('zones', 'zoneId', result);
+      setZone(current => current?.mapId === mapId && current.zoneId === draft.zoneId ? zoneForm(result) : current);
+      setDrawing(false);
+    }).catch(() => {});
+  };
   const toggleZoneActive=async reason=>{
-    if(!canManageCatalog||!savedZone||busy||writeLock.current||zoneStateDirty||map?.status==='ARCHIVED')return;
+    if(zoneReadOnly||!savedZone||busy||writeLock.current||zoneStateDirty)return;
     const target=savedZone,active=!target.active,trimmed=reason.trim();
     if(trimmed.length<5||trimmed.length>500){setStatus('Lý do cần từ 5 đến 500 ký tự.');return;}
     await write(async()=>{
@@ -154,7 +198,7 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
       if(result?.zoneId!==target.zoneId||result.mapId!==target.mapId||result.active!==active)throw Error('Máy chủ chưa xác nhận trạng thái của đúng vùng.');
       if(!mounted.current)return;
       upsert('zones','zoneId',result);
-      setZone(current=>current.zoneId===target.zoneId?zoneForm(result):current);
+      setZone(current=>current?.mapId===target.mapId&&current.zoneId===target.zoneId?zoneForm(result):current);
       setDrawing(false);
     },active?'Đã kích hoạt lại vùng '+target.zoneCode+'.':'Đã ngừng hoạt động vùng '+target.zoneCode+'.').catch(()=>{});
   };
@@ -179,7 +223,7 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
   const mapUnsafe=mapCheck.mapId===mapId&&mapCheck.data?.navigation_reload_safe===false;
   const copyPending=copyState?.sourceId===mapId;
   const normalize=async()=>{
-    if(writeLock.current||!mapUnsafe||dirty||map?.status==='ARCHIVED'||copyPending)return;
+    if(writeLock.current||!mapUnsafe||dirty||zoneStateDirty||map?.status==='ARCHIVED'||copyPending)return;
     writeLock.current=true;setBusy(true);setStatus('');
     const sourceId=mapId;let created;
     try{
@@ -191,7 +235,7 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
         const data=await fetchCatalog();
         if(!mounted.current)return;
         setCatalog(data);setMapId(created.mapId);
-        setZone({...zoneDefault});setEndpoint(null);
+        setZone(null);setEndpoint(null);
         setStatus('Đã mở bản đồ tương thích. Kiểm tra vùng và nhóm điểm trước khi kích hoạt.');
       }catch(error){if(!mounted.current)return;setStatus('Đã tạo bản đồ '+created.mapId+', nhưng chưa tải lại được danh mục: '+error.message+'. Không tạo lại bản sao.');}
       setCheckRevision(v=>v+1);
@@ -222,7 +266,7 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
   const navigationCheck=map&&<section className="ls-panel" aria-label="Khả năng nạp map dẫn đường">
         <div className="ls-actions"><strong>{mapCheck.mapId!==mapId||mapCheck.loading?'Đang kiểm tra map dẫn đường…':mapVerified?'Map tương thích để nạp dẫn đường':mapUnsafe?'Map cần bản sao tương thích dẫn đường':'Chưa xác minh được khả năng dẫn đường'}</strong><button type="button" className="ls-btn small" disabled={busy||mapCheck.loading} onClick={()=>setCheckRevision(v=>v+1)}>Kiểm tra lại khả năng dẫn đường</button></div>
         {mapCheck.mapId===mapId&&mapCheck.error&&<p className="ls-error" role="alert">Không đọc được metadata: {mapCheck.error}</p>}
-        {mapUnsafe&&<><p>Ngưỡng ô trống của map này không phù hợp khi nạp lại. BE có thể tạo một map nháp mới tương thích, giữ nguyên map gốc và sao chép điểm đích. Vùng, nhóm điểm và liên kết phòng không được sao chép; cần thiết lập lại trên bản mới.</p><button type="button" className="ls-btn primary" disabled={busy||dirty||map.status==='ARCHIVED'||!!copyPending} onClick={normalize}>Tạo bản đồ tương thích dẫn đường</button></>}
+        {mapUnsafe&&<><p>Ngưỡng ô trống của map này không phù hợp khi nạp lại. BE có thể tạo một map nháp mới tương thích, giữ nguyên map gốc và sao chép điểm đích. Vùng, nhóm điểm và liên kết phòng không được sao chép; cần thiết lập lại trên bản mới.</p>{zoneStateDirty&&<p>Lưu hoặc bỏ thay đổi của vùng trước khi tạo bản sao.</p>}<button type="button" className="ls-btn primary" disabled={busy||dirty||zoneStateDirty||map.status==='ARCHIVED'||!!copyPending} onClick={normalize}>Tạo bản đồ tương thích dẫn đường</button></>}
         {copyPending&&<p role="status">{copyState.state==='created'?'Đã nhận kết quả bản sao '+copyState.mapId+'. Không tạo lại bản sao này.':'Kết quả yêu cầu tạo bản sao chưa rõ. Kiểm tra danh sách map trước khi thao tác tiếp.'} {onOpenLibrary&&<button type="button" className="ls-btn small" disabled={busy} onClick={onOpenLibrary}>Về thư viện kiểm tra</button>}</p>}
         {mapVerified&&<p>Kiểm tra này chỉ xác nhận map có thể nạp lại. Robot vẫn cần phiên dẫn đường, vị trí đã xác minh và cấu hình đã đồng bộ trước khi chạy.</p>}
       </section>;
@@ -231,14 +275,16 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
     {status&&<div className="ls-notice facility-feedback" role="status"><span>{status}</span>{status.startsWith('Không')&&<button type="button" className="ls-btn small" disabled={busy} onClick={reload}>Tải lại dữ liệu</button>}</div>}
     {ready&&!map&&<div className="ls-empty"><strong>Chưa có bản đồ để chỉnh sửa</strong><p>Quay lại thư viện để chọn bản đồ hoặc tạo bản đồ mới.</p></div>}
     {map&&<>
-      {stage!=='endpoint'&&<div className="facility-map-context" data-map-id={mapId}><strong>{map.mapName}</strong><span>v{map.versionNo} · {map.widthM} × {map.heightM} m · {Number(map.resolutionMPerPixel)*100} cm/ô</span></div>}
-      {(stage!=='endpoint'||endpointTab==='group')&&navigationCheck}
+      {stage==='scan'&&<div className="facility-map-context" data-map-id={mapId}><strong>{map.mapName}</strong><span>v{map.versionNo} · {map.widthM} × {map.heightM} m · {Number(map.resolutionMPerPixel)*100} cm/ô</span></div>}
+      {(stage==='scan'||(stage==='endpoint'&&endpointTab==='group'))&&navigationCheck}
       {stage==='scan'&&<section className="ls-panel"><h3>Bản đồ đã có trên BE</h3><p>Quét thật cần robot, phiên mapping và artifact được BE xác minh. Trang này quản lý danh mục vùng/điểm trên bản đồ đã tồn tại.</p><p>Chuyển sang Vùng hoặc Điểm đích để cấu hình trên đúng mapId.</p><p><strong>Không có nhãn phòng trong dữ liệu quét gốc.</strong> Vùng, phòng và điểm đích là các lớp cấu hình thêm sau khi có hình học.</p></section>}
-      {stage==='zone'&&<ZoneMapEditor map={map} zones={zones} endpoints={endpoints} zone={zone} setZone={setZone} drawing={drawing} setDrawing={setDrawing} busy={busy} canManage={canManageCatalog} hasUnsavedChanges={zoneStateDirty} onToggleActive={toggleZoneActive} onSelect={editZone} onSave={draft=>{
-        let payload;
-        try{payload=zonePayload(draft,mapId);}catch(error){setStatus(error.message);return;}
-        write(async()=>{const result=await(draft.zoneId?api.updateZone(draft.zoneId,payload):api.createZone(payload));upsert('zones','zoneId',result);setZone(zoneForm(result));setDrawing(false);}).catch(()=>{});
-      }}/>}
+      {stage==='zone'&&<>
+        <ZoneMapEditor key={mapId} map={map} zones={zones} endpoints={endpoints} zone={zone} setZone={setZone}
+          drawing={drawing} setDrawing={setDrawing} busy={busy} canManage={canManageCatalog}
+          hasUnsavedChanges={zoneStateDirty} onToggleActive={toggleZoneActive}
+          onNew={newZone} onBrowse={browseZones} onSelect={editZone} onSave={saveZone}/>
+        {navigationCheck}
+      </>}
       {stage==='endpoint'&&<><WorkspaceTabs label="Quản lý điểm đích" active={endpointTab} onSelect={onEndpointTabChange ?? setLocalTab} items={[{id:'point',label:'Điểm đích'},{id:'group',label:'Nhóm điểm đích'}]}/>
         {endpointTab==='group'?<EndpointGroupEditor key={mapId} busy={busy} readOnly={readOnlyGroups}
           groups={groups} endpoints={localEndpoints} rooms={rooms} mapId={mapId} mapName={map.mapName}

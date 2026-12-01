@@ -1,48 +1,15 @@
-.ep-editor {
-  display: grid;
-  grid-template: "heading heading" auto "map side" auto / minmax(0, 1fr) minmax(280px, 34%);
-  gap: 0 16px;
-  align-items: start;
-  min-width: 0;
-}
-.ep-editor .pt-icon { width: 17px; height: 17px; flex-shrink: 0; }
-.ep-workspace-heading {
-  grid-area: heading;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 5px 0 16px;
-}
-.ep-map-symbol { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border: 1px solid #d7e6fc; border-radius: 11px; color: #2563b8; background: #edf5ff; }
-.ep-map-symbol .pt-icon { width: 21px; height: 21px; }
-.ep-map-title { min-width: 0; flex: 1; }
-.ep-map-title h3 { font-size: 17px; line-height: 1.35; overflow-wrap: anywhere; }
-.ep-map-title p { color: #66788d; font-size: 12px; margin-top: 2px; }
-.ls-studio .ep-create { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 8px 16px; white-space: nowrap; }
-.ls-studio .ep-create.primary, .ls-studio .ep-save-bar .ls-btn.primary { background: #2163cf; border-color: #2163cf; color: #fff; }
-.ls-studio .ep-create.primary:hover:not(:disabled), .ls-studio .ep-save-bar .ls-btn.primary:hover:not(:disabled) { background: #184faa; border-color: #184faa; }
-.ep-editor .ep-map-panel { grid-area: map; padding: 0; overflow: hidden; position: sticky; top: 14px; }
-.ep-map-panel, .ep-properties { scroll-margin-block-start: 16px; }
 .ep-map-guide { display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 10px 15px; font-size: 12px; color: #4e6177; border-bottom: 1px solid #e1e9f2; }
 .ep-guide-dot { height: 7px; width: 7px; flex-shrink: 0; border-radius: 50%; background: #8b9eb5; }
 .ep-map-guide.placing { color: #854d0e; background: #fff8e9; border-color: #f4dfb2; }
 .ep-map-guide.placing .ep-guide-dot { background: #c77b19; }
 .ep-map-guide .ep-text-button { margin-left: auto; white-space: nowrap; }
 .ls-studio .ep-text-button { color: #275c9f; background: transparent; border: 0; padding: 4px; font-weight: 600; font-size: 12px; }
-.ep-editor .fgp-preview { margin: 0 !important; border: 0 !important; border-radius: 0 !important; }
-.ep-editor .fgp-toolbar { align-items: center; gap: 5px; margin: 0; padding: 8px 12px; border-bottom: 1px solid #e1e9f2; }
-.ep-editor .fgp-toolbar .ls-btn { font-size: 11px; padding: 3px 8px; min-height: 30px; }
-.ep-editor .fgp-toolbar .ls-btn .pt-icon { width: 14px; height: 14px; vertical-align: middle; }
-.ep-editor .fgp-toolbar span, .ep-editor .fgp-toolbar label { font-size: 11px; color: #52657b; }
-.ep-editor .fgp-preview > svg { height: clamp(315px, 49vh, 615px); }
-.ep-editor .fgp-preview .ls-error, .ep-editor .fgp-preview > .ls-btn { margin: 8px 12px; }
 .ep-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; padding: 11px 15px; border-top: 1px solid #e1e9f2; color: #52657b; font-size: 11px; }
 .ep-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .ep-legend i, .ep-point-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 .ep-legend .saved, .ep-point-dot { background: #168152; }
 .ep-legend .inactive, .ep-point-dot.inactive { background: #64748b; }
 .ep-legend .draft { background: #d97706; }
-.ep-editor .ep-properties { grid-area: side; padding: 17px; }
 .ep-side-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .ep-editor .ep-side-heading h3 { margin: 0; font-size: 16px; }
 .ep-count { font-size: 12px; font-weight: 600; border-radius: 5px; padding: 1px 7px; color: #435772; background: #edf2f8; }
@@ -71,20 +38,11 @@
 .ep-lifecycle{margin-top:16px;padding:14px;border:1px solid #dce5f0;border-radius:10px;background:#f8fafc}.ep-lifecycle-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px}.ep-state{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:20px;font-size:11px;font-weight:600}.ep-state::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}.ep-state.active{background:#dcfce7;color:#15803d}.ep-state.inactive{background:#e2e8f0;color:#475569}.ep-lifecycle p{font-size:11px!important;line-height:1.6;margin:10px 0!important;color:#64748b}.ep-lifecycle>.ls-btn{width:100%;min-height:38px}.ep-lifecycle>small{display:block;margin-top:9px;font-size:11px;line-height:1.5;color:#9a6700}
 
 @media (max-width: 900px) {
-  .ep-editor { grid-template: "heading" auto "map" auto "side" auto / minmax(0, 1fr); row-gap: 12px; }
-  .ep-editor.is-browsing { grid-template-areas: "heading" "side" "map"; }
-  .ep-workspace-heading { padding: 0; }
-  .ep-editor .ep-map-panel { position: static; }
   .ep-point-list { max-height: 220px; }
-  .ep-editor .fgp-preview > svg { height: clamp(280px, 42vh, 410px); }
 }
 @media (max-width: 550px) {
-  .ep-workspace-heading { flex-wrap: wrap; }
-  .ls-studio .ep-create { width: 100%; }
-  .ep-editor .ep-properties { padding: 14px; }
   .ep-map-guide { flex-wrap: wrap; }
   .ep-map-guide > span:nth-child(2) { flex: 1; min-width: 145px; }
-  .ep-editor .fgp-toolbar { gap: 5px; padding: 8px; }
   .ep-angle-presets .ls-btn { padding: 4px 2px; }
   .ep-publish > .ls-actions { width: 100%; }
   .ep-publish > .ls-actions button { flex: 1 1 auto; }

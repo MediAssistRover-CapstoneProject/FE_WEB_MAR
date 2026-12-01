@@ -10,10 +10,8 @@ const text=(value,name,max)=>{if(typeof value!=='string'||!value.trim()||value.l
 const number=(value,name)=>{if(value===''||value==null||!Number.isFinite(Number(value)))throw Error(`${name} phải là số hữu hạn.`);return Number(value);};
 function optionalNumber(value,name,min=0,strict=false){if(value===''||value==null)return null;const n=number(value,name);if(strict?n<=min:n<min)throw Error(`${name} không hợp lệ.`);return n;}
 export function parseJson(value,name){if(value===''||value==null)return null;try{return typeof value==='string'?JSON.parse(value):value;}catch{throw Error(`${name} chưa đúng JSON.`);}}
-export function zonePayload(form,mapId) {
-  if(!mapId)throw Error('Chọn bản đồ BE trước.');
-  if(!ZONE_CATEGORIES[form.zoneType])throw Error('Loại vùng không thuộc danh mục BE.');
-  const polygon=parseJson(form.polygonJson,'Đa giác');
+export function parseZonePolygon(value) {
+  const polygon=parseJson(value,'Đa giác');
   if(!Array.isArray(polygon?.points)||polygon.points.length<3||polygon.points.some(p=>!Array.isArray(p)||p.length!==2||p.some(n=>typeof n!=='number'||!Number.isFinite(n))))throw Error('Đa giác cần points gồm ít nhất 3 cặp [x, y] theo mét.');
   const vertices=polygon.points.slice();
   if(vertices.length>3&&vertices[0][0]===vertices.at(-1)[0]&&vertices[0][1]===vertices.at(-1)[1])vertices.pop();
@@ -27,6 +25,12 @@ export function zonePayload(form,mapId) {
   }
   const area=Math.abs(polygon.points.reduce((s,p,i)=>{const q=polygon.points[(i+1)%polygon.points.length];return s+p[0]*q[1]-q[0]*p[1];},0)/2);
   if(area<1e-8)throw Error('Đa giác phải có diện tích khác 0.');
+  return polygon;
+}
+export function zonePayload(form,mapId) {
+  if(!mapId)throw Error('Chọn bản đồ BE trước.');
+  if(!ZONE_CATEGORIES[form.zoneType])throw Error('Loại vùng không thuộc danh mục BE.');
+  const polygon=parseZonePolygon(form.polygonJson);
   const capacity=optionalNumber(form.capacityLimit,'Sức chứa');
   if(capacity!==null&&!Number.isInteger(capacity))throw Error('Sức chứa phải là số nguyên không âm.');
   if((form.cameraSourceRef||'').length>255)throw Error('Nguồn camera tối đa 255 ký tự.');

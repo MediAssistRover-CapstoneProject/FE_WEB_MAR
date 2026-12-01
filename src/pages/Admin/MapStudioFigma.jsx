@@ -72,7 +72,7 @@ export default function MapStudioFigma({initialStage='scan'}) {
       <div className="ls-actions">
         <Button onClick={openLibrary}>← Thư viện bản đồ</Button>
         {stage==='scan'&&<Button onClick={()=>navigate('/admin/system-settings')}>Kết nối robot ↗</Button>}
-        {stage==='zone'&&<Button tone="primary" onClick={()=>setStage('endpoint')}>Tiếp tục: Điểm đích →</Button>}
+        {stage==='zone'&&<Button onClick={()=>switchStage('endpoint')}>Tiếp tục: Điểm đích →</Button>}
       </div>
     </header>
     <div className="ls-stage-nav"><WorkspaceTabs label={vi('Map Studio stages')} active={stage} onSelect={switchStage}

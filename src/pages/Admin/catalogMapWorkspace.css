@@ -1,0 +1,47 @@
+.catalog-map-workspace {
+  display: grid;
+  grid-template: "heading heading" auto "map side" auto / minmax(0, 1fr) minmax(280px, 34%);
+  gap: 0 16px;
+  align-items: start;
+  min-width: 0;
+}
+.catalog-map-workspace .pt-icon { width: 17px; height: 17px; flex-shrink: 0; }
+.catalog-map-heading {
+  grid-area: heading;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 0 16px;
+}
+.catalog-map-symbol { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border: 1px solid #d7e6fc; border-radius: 11px; color: #2563b8; background: #edf5ff; }
+.catalog-map-symbol .pt-icon { width: 21px; height: 21px; }
+.catalog-map-title { min-width: 0; flex: 1; }
+.catalog-map-title h3 { font-size: 17px; line-height: 1.35; overflow-wrap: anywhere; }
+.catalog-map-title p { color: #66788d; font-size: 12px; margin-top: 2px; }
+.ls-studio .catalog-map-create { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 8px 16px; white-space: nowrap; }
+.ls-studio .catalog-map-create.primary, .catalog-map-workspace .catalog-save-bar .ls-btn.primary { background: #2163cf; border-color: #2163cf; color: #fff; }
+.ls-studio .catalog-map-create.primary:hover:not(:disabled), .catalog-map-workspace .catalog-save-bar .ls-btn.primary:hover:not(:disabled) { background: #184faa; border-color: #184faa; }
+.catalog-map-workspace .catalog-map-canvas { grid-area: map; padding: 0; overflow: hidden; position: sticky; top: 14px; }
+.catalog-map-canvas, .catalog-map-sidebar { scroll-margin-block-start: 16px; }
+.catalog-map-workspace .fgp-preview { margin: 0 !important; border: 0 !important; border-radius: 0 !important; }
+.catalog-map-canvas .ls-actions.fgp-toolbar { align-items: center; gap: 5px; margin: 0; padding: 8px 12px; border-bottom: 1px solid #e1e9f2; }
+.catalog-map-workspace .fgp-toolbar .ls-btn { font-size: 11px; padding: 3px 8px; min-height: 30px; }
+.catalog-map-workspace .fgp-toolbar .ls-btn .pt-icon { width: 14px; height: 14px; vertical-align: middle; }
+.catalog-map-workspace .fgp-toolbar span, .catalog-map-workspace .fgp-toolbar label { font-size: 11px; color: #52657b; }
+.catalog-map-workspace .fgp-preview > svg { height: clamp(315px, 49vh, 615px); }
+.catalog-map-workspace .fgp-preview .ls-error, .catalog-map-workspace .fgp-preview > .ls-btn { margin: 8px 12px; }
+.catalog-map-workspace .catalog-map-sidebar { grid-area: side; padding: 17px; }
+
+@media (max-width: 900px) {
+  .catalog-map-workspace { grid-template: "heading" auto "map" auto "side" auto / minmax(0, 1fr); row-gap: 12px; }
+  .catalog-map-workspace.is-browsing { grid-template-areas: "heading" "side" "map"; }
+  .catalog-map-heading { padding: 0; }
+  .catalog-map-workspace .catalog-map-canvas { position: static; }
+  .catalog-map-workspace .fgp-preview > svg { height: clamp(280px, 42vh, 410px); }
+}
+@media (max-width: 550px) {
+  .catalog-map-heading { flex-wrap: wrap; }
+  .ls-studio .catalog-map-create { width: 100%; }
+  .catalog-map-workspace .catalog-map-sidebar { padding: 14px; }
+  .catalog-map-canvas .ls-actions.fgp-toolbar { padding: 8px; }
+}

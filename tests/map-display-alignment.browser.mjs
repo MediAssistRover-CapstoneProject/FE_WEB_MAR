@@ -98,7 +98,8 @@ try{
   await page.getByRole('button',{name:'Xoay bản đồ trái 90 độ',exact:true}).click();await ready(-127.6);
   assert.equal(writes.length,0,'View rotation never changes navigation/presentation data');
   await page.locator('.zm-map-panel').screenshot({path:output+'/zone.png'});
-  await page.getByRole('button',{name:'Vẽ vùng',exact:true}).click();
+  await page.getByRole('button',{name:'Tạo vùng',exact:true}).click();
+  await page.locator('.zm-map-panel svg[role="img"]').scrollIntoViewIfNeeded();
   const triangle=[[3.4,2.6],[3.8,2.6],[3.8,3.2]];
   for(const [x,y]of triangle){const p=await screen(x,y);await page.mouse.click(p.x,p.y);}
   const vertices=await content.locator('g:not([data-zone-id])>polygon').last().getAttribute('points');

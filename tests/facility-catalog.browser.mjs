@@ -5,7 +5,9 @@ import {mapImage} from './fixtures/map-image.mjs';
 const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_EXECUTABLE});
 const context=await browser.newContext({viewport:{width:1440,height:1000}});
-await context.addInitScript(()=>sessionStorage.setItem('mediassist-rover.session',JSON.stringify({tokens:{accessToken:'test-not-a-real-token'},account:{role:'ADMIN'}})));
+await context.addInitScript(()=>{
+ if(!localStorage.getItem('mediassist-rover.session'))localStorage.setItem('mediassist-rover.session',JSON.stringify({tokens:{accessToken:'test-not-a-real-token'},account:{role:'ADMIN'}}));
+});
 const page=await context.newPage(),errors=[],writes=[],reads=[];page.on('pageerror',e=>errors.push(e.message));
 const raster=await mapImage(page,800,400,[[700,0,100,100,'#cdcdcd'],[600,80,1,25,'#000']]);
 const mismatchedRaster=await mapImage(page,1,1);
@@ -73,44 +75,58 @@ try{
  // Full group and member management is exercised on /admin/map by endpoint-group-workspace.browser.mjs.
  await page.getByRole('region',{name:'Quản lý nhóm điểm đích'}).waitFor();
  await page.getByRole('button',{name:'2. Vùng',exact:true}).click();
+ const newZone=page.getByRole('button',{name:'Tạo vùng',exact:true});
+ const zoneList=page.getByRole('region',{name:'Vùng đã lưu',exact:true});
+ const backToZones=page.getByRole('button',{name:'Danh sách vùng',exact:true});
+ await zoneList.getByRole('button',{name:/Vùng đã cấu hình/}).waitFor();
+ assert.equal(await page.getByLabel('Tên vùng',{exact:true}).isVisible(),false);
  const inactiveShape=()=>page.locator('[data-zone-id="zone-existing"]');
  assert.equal(await inactiveShape().getAttribute('data-zone-state'),'inactive');
  assert.equal(await inactiveShape().locator('polygon').getAttribute('stroke'),'#64748b');
  assert.ok(await inactiveShape().locator('polygon').getAttribute('stroke-dasharray'));
  assert.match(await inactiveShape().locator('text').textContent(),/Đã ngừng/);
  // A simple zone needs a name, type and a polygon; all extra fields stay collapsed.
+ await newZone.click();
  assert.equal(await page.getByLabel('Nguồn camera',{exact:true}).isVisible(),false);
  assert.equal(await page.getByLabel('Mã vùng',{exact:true}).isVisible(),false);
  assert.equal(await page.getByLabel('Giới hạn tốc độ (m/s)',{exact:true}).count(),0);
  await page.getByLabel('Tên vùng',{exact:true}).fill('Vùng cấm mới');
  assert.equal(await page.getByRole('button',{name:'Lưu vùng',exact:true}).isDisabled(),true);
- await page.getByText('Bản đồ quét đã lưu · Bấm vùng hoặc điểm để chỉnh sửa.',{exact:false}).waitFor();
  const zoneCanvas=page.getByRole('img',{name:'Lớp vùng và điểm đích BE theo mét',exact:true});
- await page.getByRole('button',{name:'Vẽ vùng',exact:true}).click();await zoneCanvas.scrollIntoViewIfNeeded();
+ const finishDrawing=page.getByRole('button',{name:'Hoàn tất vẽ',exact:true});
+ assert.equal(await finishDrawing.isDisabled(),true);
  await clickMap(zoneCanvas,32,15);await clickMap(zoneCanvas,-5.5,9);
  assert.ok(await page.getByRole('button',{name:'Bỏ đỉnh cuối'}).isDisabled(),'Gray and exterior clicks add no vertex');
  await clickMap(zoneCanvas,24,13);await clickMap(zoneCanvas,26,13);
- assert.match(await page.locator('.zm-tools').textContent(),/1 đỉnh/,'An edge crossing the one-cell wall is refused');
+ assert.equal(JSON.parse(await page.getByLabel('Tọa độ vùng (mét)',{exact:true}).inputValue()).points.length,1,'An edge crossing the one-cell wall is refused');
  await page.getByRole('button',{name:'Bỏ đỉnh cuối'}).click();await zoneCanvas.scrollIntoViewIfNeeded();
  const zoneBox=await zoneCanvas.boundingBox(),beforeDraw=writes.length;
  for(const [x,y]of[[.2,.35],[.4,.35],[.4,.6],[.2,.6]])await page.mouse.click(zoneBox.x+zoneBox.width*x,zoneBox.y+zoneBox.height*y);
  assert.equal(writes.length,beforeDraw,'Drawing does not save automatically');
+ await finishDrawing.click();
  await page.getByRole('button',{name:'Lưu vùng',exact:true}).click();await page.getByRole('heading',{name:'Chỉnh sửa vùng',exact:true}).waitFor();
  assert.equal(writes.at(-1).method,'POST');assert.equal(writes.at(-1).body.zoneCode,'ZONE_002','Auto code avoids existing codes ignoring case');
  assert.equal(writes.at(-1).body.zoneName,'Vùng cấm mới');assert.equal(writes.at(-1).body.zoneType,'KEEP_OUT');assert.equal(writes.at(-1).body.polygonJson.points.length,4);
  for(const key of ['speedLimitMps','capacityLimit','calibratedAreaM2','cameraSourceRef','cameraRoiJson'])assert.equal(writes.at(-1).body[key],null);
  assert.equal(writes.at(-1).body.active,true);assert.equal(writes.at(-1).body.publicVisible,false);
  // Editing only the name preserves all advanced fields from the existing API record.
- await page.getByRole('button',{name:/Vùng đã cấu hình/}).click();
+ await backToZones.click();
+ await zoneList.getByRole('button',{name:/Vùng đã cấu hình/}).click();
  assert.equal(await inactiveShape().getAttribute('data-zone-state'),'inactive','Selected inactive zone keeps its gray dashed style');
  assert.equal(await page.getByLabel('Giới hạn tốc độ (m/s)',{exact:true}).isVisible(),true);
  assert.equal(await page.getByLabel('Nguồn camera',{exact:true}).isVisible(),false);
  await page.getByLabel('Tên vùng',{exact:true}).fill('Vùng giảm tốc đã sửa');
- await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
- await page.waitForFunction(()=>document.querySelector('.zm-saved')?.textContent.includes('Vùng giảm tốc đã sửa'));
+ await Promise.all([
+  page.waitForResponse(response=>new URL(response.url()).pathname==='/api/v1/zones/zone-existing'&&response.request().method()==='PUT'),
+  page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click(),
+ ]);
+ await backToZones.click();
+ await zoneList.getByRole('button',{name:/Vùng giảm tốc đã sửa/}).click();
  assert.equal(writes.at(-1).method,'PUT');assert.equal(writes.at(-1).path,'/api/v1/zones/zone-existing');
  for(const key of ['zoneCode','speedLimitMps','capacityLimit','calibratedAreaM2','cameraSourceRef','cameraRoiJson','active','publicVisible','description'])assert.deepEqual(writes.at(-1).body[key],existingZone[key],key+' retained while advanced section is closed');
- // Lifecycle actions are visible, require a reason and preserve the saved configuration.
+ // Lifecycle actions are available on demand, require a reason and preserve the saved configuration.
+ const lifecycleSummary=page.locator('summary').filter({hasText:'Trạng thái hoạt động'});
+ await lifecycleSummary.click();
  const zoneState=page.getByRole('region',{name:'Trạng thái vùng',exact:true});
  const zoneReason=zoneState.getByLabel('Lý do đổi trạng thái vùng',{exact:true});
  const activateZone=()=>zoneState.getByRole('button',{name:'Kích hoạt lại vùng',exact:true});
@@ -138,18 +154,20 @@ try{
  assert.equal(writes.at(-1).path,'/api/v1/zones/zone-existing/deactivate');
  assert.deepEqual(state.zones.find(zone=>zone.zoneId==='zone-existing'),savedZone,'Deactivation preserves geometry and advanced fields');
  await page.reload();await page.getByRole('button',{name:'2. Vùng',exact:true}).click();
- await page.getByRole('button',{name:/Vùng giảm tốc đã sửa/}).click();await activateZone().waitFor();
+ await zoneList.getByRole('button',{name:/Vùng giảm tốc đã sửa/}).click();await lifecycleSummary.click();await activateZone().waitFor();
  assert.ok(reads.some(path=>path.startsWith('/api/v1/zones?')&&path.includes('includeDeleted=true')),'Inactive zones remain available after reload');
+ await backToZones.click();
  const zoneFilters=page.getByRole('navigation',{name:'Lọc danh sách vùng',exact:true});
  await zoneFilters.getByRole('button',{name:/Đã ngừng/}).click();
- assert.equal(await page.locator('.zm-saved .ls-item').count(),1);
- assert.match(await page.locator('.zm-saved .ls-item').textContent(),/Ngừng hoạt động/);
+ assert.equal(await zoneList.getByRole('button',{name:/Vùng giảm tốc đã sửa/}).count(),1);
+ assert.equal(await zoneList.getByRole('button',{name:/Vùng cấm mới/}).count(),0);
  await zoneFilters.getByRole('button',{name:/Đang hoạt động/}).click();
- assert.equal(await page.locator('.zm-saved .ls-item.is-inactive').count(),0);
+ assert.equal(await zoneList.getByRole('button',{name:/Vùng giảm tốc đã sửa/}).count(),0);
+ assert.equal(await zoneList.getByRole('button',{name:/Vùng cấm mới/}).count(),1);
  await zoneFilters.getByRole('button',{name:/Tất cả/}).click();
  await page.screenshot({path:'.workstation-build/facility/zone-inactive.png',fullPage:true});
  // Speed-specific input is shown only for SPEED; geometry can still be entered manually.
- await page.getByRole('button',{name:'+ Vùng mới',exact:true}).click();await page.getByLabel('Tên vùng',{exact:true}).fill('Khu vực giảm tốc');
+ await newZone.click();await page.getByLabel('Tên vùng',{exact:true}).fill('Khu vực giảm tốc');
  await page.getByLabel('Loại vùng',{exact:true}).selectOption('SPEED');
  assert.equal(await page.getByLabel('Giới hạn tốc độ (m/s)',{exact:true}).evaluate(input=>input.required&&!input.checkValidity()),true);
  await page.getByLabel('Giới hạn tốc độ (m/s)',{exact:true}).fill('.9');
@@ -157,6 +175,8 @@ try{
  await page.getByLabel('Giới hạn tốc độ (m/s)',{exact:true}).fill('.4');
  await page.getByText('Nhập tọa độ thủ công',{exact:true}).click();
  const coordinates=page.getByLabel('Tọa độ vùng (mét)',{exact:true});
+ await coordinates.fill('{"points":[[0,0],[6,0],[1,5],[1,1],[5,4]]}');
+ assert.ok(await page.getByRole('button',{name:'Lưu vùng',exact:true}).isDisabled(),'An intersecting polygon cannot be saved even on clear floor');
  await coordinates.fill('{"points":[[24,12],[26,12],[26,15],[24,15]]}');
  assert.ok(await page.getByRole('button',{name:'Lưu vùng',exact:true}).isDisabled(),'A manual polygon enclosing a wall cannot be saved');
  assert.equal(await page.locator('.zm-map-panel polyline').count(),1,'Only the open boundary is shown while the zone cannot close');
@@ -166,6 +186,17 @@ try{
  assert.ok(await page.getByRole('button',{name:'Lưu vùng',exact:true}).isDisabled(),'An unreadable floor invalidates the old mask');
  wrongDimensions=false;await page.getByRole('button',{name:'Tải lại ảnh map'}).click();
  await page.getByText('Nhập tọa độ thủ công',{exact:true}).click();
+ const advanced=page.getByText('Cài đặt nâng cao',{exact:true});
+ const camera=page.getByText('Camera và thông số bổ sung',{exact:true});
+ const roi=page.getByLabel('ROI camera (JSON tùy chọn)',{exact:true});
+ await advanced.click();await camera.click();await roi.fill('{');
+ await camera.click();await advanced.click();
+ const beforeInvalidRoi=writes.length;
+ await page.getByRole('button',{name:'Lưu vùng',exact:true}).click();
+ assert.ok(await roi.isVisible(),'Invalid nested fields reopen for correction');
+ assert.equal(await roi.evaluate(input=>input.validity.customError),true);
+ assert.equal(writes.length,beforeInvalidRoi,'An invalid camera ROI does not create the zone');
+ await roi.fill('');
  await page.getByRole('button',{name:'Lưu vùng',exact:true}).click();await page.getByRole('heading',{name:'Chỉnh sửa vùng',exact:true}).waitFor();
  assert.equal(writes.at(-1).body.zoneType,'SPEED');assert.equal(writes.at(-1).body.speedLimitMps,.4);assert.equal(writes.at(-1).body.zoneCode,'ZONE_003');
  for(const [width,height]of[[1920,1080],[1366,768],[1024,768],[390,844]]){await page.setViewportSize({width,height});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No overflow '+width);await page.screenshot({path:`.workstation-build/facility/zones-${width}.png`,fullPage:true});}
@@ -359,6 +390,20 @@ try{
  assert.ok(Math.abs(Number(await page.getByLabel('X (m)',{exact:true}).inputValue())-floorX)<.1);
  assert.ok(Math.abs(Number(await page.getByLabel('Y (m)',{exact:true}).inputValue())-floorY)<.1);
  assert.equal(writes.length,beforeRotated);
+ await page.evaluate(()=>{
+   const key='mediassist-rover.session',session=JSON.parse(localStorage.getItem(key));
+   session.account.role='STAFF';localStorage.setItem(key,JSON.stringify(session));
+ });
+ await page.goto(new URL('/__test/facility-catalog',page.url()).href);
+ await page.locator('[data-map-id="map-a"]').waitFor();
+ await page.getByRole('button',{name:'2. Vùng',exact:true}).click();
+ await zoneList.getByRole('button',{name:/Vùng cấm mới/}).click();
+ await page.getByRole('heading',{name:'Chi tiết vùng',exact:true}).waitFor();
+ assert.equal(await page.getByLabel('Tên vùng',{exact:true}).isDisabled(),true);
+ assert.equal(await page.getByRole('button',{name:'Lưu thay đổi',exact:true,disabled:false}).count(),0);
+ await backToZones.click();
+ assert.equal(await page.getByRole('button',{name:'Tạo vùng',exact:true,disabled:false}).count(),0);
+ assert.equal(writes.length,beforeRotated,'Staff can inspect zones without changing them');
  assert.deepEqual(errors,[]);assert.ok(writes.every(w=>/\/api\/v1\/(maps|zones|endpoints)/.test(w.path)));
  console.log('PASS: paginated API catalog, map scoping, zone + endpoint payloads and responsive sizes. All writes mocked.');
 }catch(e){console.error(errors);await page.screenshot({path:'.workstation-build/facility/failure.png',fullPage:true});throw e;}finally{await browser.close();}

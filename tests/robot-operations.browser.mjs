@@ -132,7 +132,7 @@ try {
   assert.deepEqual(writes.filter(w => w.path.endsWith('/events'))[1].body, saved.body, 'Save retry must preserve event ID AND timestamp');
   assert.equal(await btn('Vẽ Zone trên map này →').count(), 0);
   job.status = 'SUCCEEDED'; await btn('Vẽ Zone trên map này →').waitFor(); await btn('Vẽ Zone trên map này →').click();
-  await btn('Vẽ vùng').waitFor();
+  await btn('Tạo vùng').waitFor();
   await page.getByText('Bản đồ kiểm thử', { exact: true }).first().waitFor();
   // The shared announcement UI is also available directly in Workstations.
   await page.goto(`${base}/workstations?mode=speech`);

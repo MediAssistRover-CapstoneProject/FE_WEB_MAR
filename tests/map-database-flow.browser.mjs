@@ -31,6 +31,11 @@ const endpoints = [
   samplePoint('SAC_01', 'Trạm sạc chính', 'CHARGER', 8, 5.5),
   samplePoint('DO_01', 'Điểm đỗ hành lang', 'PARK', 7, 2),
 ];
+const zones = [
+  { mapId: 'a', zoneId: 'staff', zoneCode: 'NV_01', zoneName: 'Khu vực nhân viên', zoneType: 'KEEP_OUT', active: true, polygonJson: { points: [[1, 5.5], [3, 5.5], [3, 7], [1, 7]] } },
+  { mapId: 'a', zoneId: 'hall', zoneCode: 'HL_01', zoneName: 'Hành lang phòng khám', zoneType: 'SPEED', speedLimitMps: 0.3, active: true, polygonJson: { points: [[4, 3.5], [6, 3.5], [6, 4.5], [4, 4.5]] } },
+  { mapId: 'a', zoneId: 'entry', zoneCode: 'VAO_01', zoneName: 'Lối vào kho', zoneType: 'NO_STOP', active: false, polygonJson: { points: [[7, 1], [9, 1], [9, 2], [7, 2]] } },
+];
 const raster = await mapImage(page, 200, 160, [
   [0, 0, 200, 160, '#cdcdcd'], [12, 12, 176, 136, '#000'], [15, 15, 170, 130, '#fefefe'],
   [72, 13, 3, 50, '#000'], [130, 13, 3, 50, '#000'], [14, 62, 38, 3, '#000'],
@@ -53,6 +58,7 @@ await page.route(url=>url.pathname.startsWith('/api/'),async route=>{
     return reply({ message: 'Unexpected write' }, 400);
   }
   if (resource === 'endpoints') return reply({ content: endpoints, last: true, totalPages: 1 });
+  if (resource === 'zones') return reply({ content: zones, last: true, totalPages: 1 });
   if(url.pathname.endsWith('/image-metadata')){
     const id=url.pathname.split('/')[4];images.push(id);
     return reply({map_id:id,width_px:200,height_px:160,resolution_m_per_pixel:.05,origin_x_m:0,origin_y_m:0,origin_yaw_rad:0,navigation_reload_safe:true});
@@ -121,10 +127,71 @@ try{
   assert.equal(await page.getByRole('button',{name:/mô phỏng/i}).count(),0);
   await tab('2. Vùng').click();await expectMap('a');
   assert.equal(await page.evaluate(key=>localStorage.getItem(key),STORAGE_KEY),JSON.stringify(legacy),'Mapping does not rewrite legacy local drafts');
+  const newZone=page.getByRole('button',{name:'Tạo vùng',exact:true});
+  const zoneName=page.getByLabel('Tên vùng',{exact:true});
+  const zoneList=page.getByRole('region',{name:'Vùng đã lưu',exact:true});
+  const zoneMap=page.locator('.zm-map-panel');
+  await zoneList.getByRole('button',{name:/Hành lang phòng khám/}).waitFor();
+  assert.equal(await zoneName.isVisible(),false,'Browsing zones starts with the list');
+  const zoneSearch=zoneList.getByRole('searchbox',{name:'Tìm vùng'});
+  await zoneSearch.fill('phong kham');
+  assert.equal(await zoneList.getByRole('listitem').count(),1,'Search matches Vietnamese names without accents');
+  await zoneList.getByRole('button',{name:/Hành lang phòng khám/}).waitFor();
+  await zoneSearch.fill('NV_01');
+  await zoneList.getByRole('button',{name:/Khu vực nhân viên/}).waitFor();
+  await zoneSearch.fill('');
+  await zoneSearch.blur();
   await page.screenshot({path:'.workstation-build/map-database-flow/zones-desktop.png',fullPage:true});
+  await newZone.focus();await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Tên vùng');
+  await page.getByRole('button',{name:'Nhập tọa độ',exact:true}).click();
+  assert.ok(await page.getByLabel('Tọa độ vùng (mét)',{exact:true}).evaluate(input=>input===document.activeElement));
+  await page.getByRole('button',{name:'Hủy tạo vùng',exact:true}).click();
+  await zoneList.waitFor();
   await page.setViewportSize({width:390,height:844});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  const [zoneActionBox,zoneMapBox]=await Promise.all([newZone.boundingBox(),zoneMap.boundingBox()]);
+  assert.ok(zoneActionBox.y+zoneActionBox.height<=zoneMapBox.y+1,'The create action precedes the mobile map');
+  await page.waitForFunction(()=>{
+    const label=document.querySelector('.zm-map-panel [data-zone-id="entry"] text');
+    if(!label)return false;
+    const box=label.getBoundingClientRect(),canvas=label.ownerSVGElement.getBoundingClientRect();
+    return box.width>0&&box.left>=canvas.left-1&&box.right<=canvas.right+1&&box.top>=canvas.top-1&&box.bottom<=canvas.bottom+1;
+  });
   await page.screenshot({path:'.workstation-build/map-database-flow/zones-mobile.png',fullPage:true});
+  await newZone.click();
+  const finishZone=page.getByRole('button',{name:'Hoàn tất vẽ',exact:true});
+  assert.ok(await finishZone.isDisabled(),'Drawing starts immediately and requires three vertices');
+  const zoneCanvas=zoneMap.locator('svg[role="img"]');
+  await zoneCanvas.scrollIntoViewIfNeeded();
+  for(const [x,y]of [[4.1,1.6],[5.3,1.6],[5.3,2.4]]){
+    const coord=await zoneCanvas.locator('.fgp-map-content').evaluate((g,[x,y])=>{
+      const point=new DOMPoint(x,-y).matrixTransform(g.getScreenCTM());
+      return {x:point.x,y:point.y};
+    },[x,y]);
+    await page.mouse.click(coord.x,coord.y);
+  }
+  await finishZone.click();
+  await page.waitForFunction(()=>{
+    const box=document.querySelector('.zm-properties')?.getBoundingClientRect();
+    return box&&box.top>=-1&&box.top<innerHeight/2;
+  });
+  await zoneName.fill('Bản nháp vùng trên điện thoại');
+  await page.locator('.zm-properties').screenshot({path:'.workstation-build/map-database-flow/zone-mobile-create.png'});
+  await page.getByRole('button',{name:'Hủy tạo vùng',exact:true}).click();
+  await zoneList.waitFor();
+  assert.equal(await zoneList.getByRole('button',{name:/Bản nháp vùng trên điện thoại/}).count(),0);
+  await zoneMap.locator('[data-zone-id="hall"] polygon').click();
+  assert.equal(await zoneName.inputValue(),'Hành lang phòng khám','Selecting a polygon opens the matching saved zone');
+  await zoneName.fill('Tên tạm');
+  await page.getByRole('button',{name:'Danh sách vùng',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Hủy',exact:true}).click();
+  assert.equal(await zoneName.inputValue(),'Tên tạm','Cancelling navigation keeps the draft');
+  await page.getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();
+  assert.equal(await zoneName.inputValue(),'Hành lang phòng khám');
+  await page.getByRole('button',{name:'Danh sách vùng',exact:true}).click();
+  await zoneList.waitFor();
+  assert.deepEqual(writes,[],'Browsing, selecting and cancelling a draft never write to the API');
 
   // Even without a completed local scan, database tabs remain available.
   await page.evaluate(()=>localStorage.clear());
@@ -216,7 +283,16 @@ try{
     await back.click();
   }
   await tab('2. Vùng').click();await expectMap('b');
+  assert.equal(await zoneList.getByRole('button',{name:/Hành lang phòng khám/}).count(),0,'Zones from the other map stay out of this list');
   assert.ok(images.includes('a')&&images.includes('b'),'Images requested by selected database map ID');
+
+  maps=maps.map(item=>item.mapId==='a'?{...item,status:'ARCHIVED'}:item);
+  await page.goto(base+'/admin/map?mapId=a&stage=zone');await expectMap('a');
+  await zoneList.getByRole('button',{name:/Hành lang phòng khám/}).click();
+  assert.equal(await zoneName.isDisabled(),true);
+  assert.equal(await page.getByRole('button',{name:'Lưu thay đổi',exact:true,disabled:false}).count(),0);
+  await page.getByRole('button',{name:'Danh sách vùng',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:'Tạo vùng',exact:true,disabled:false}).count(),0,'Archived maps expose no active create action');
 
   // Missing or unavailable database maps never fall back to a local map.
   maps=[];await page.goto(base+'/admin/map');
@@ -225,9 +301,10 @@ try{
   await tab('2. Vùng').click();
   await page.getByText('Chưa có bản đồ để chỉnh sửa',{exact:true}).waitFor();
   assert.equal(await page.locator('.ls-map').count(),0);
-  failMaps=true;await page.goto(base+'/admin/map');
+  failMaps=true;
+  await page.getByRole('button',{name:'← Thư viện bản đồ',exact:true}).click();
   await page.getByRole('alert').filter({hasText:'Database unavailable'}).waitFor();
   assert.deepEqual(writes, types.flatMap(() => [validatePointPath, '/api/v1/endpoints']));
   assert.deepEqual(errors,[]);
-  console.log('PASS: database map selection, endpoint types on create and reload, empty/error states and mobile layout. All API requests mocked.');
+  console.log('PASS: map selection, zone directory, mobile drawing, keyboard input, draft cancellation, archived zones, endpoint types on create and reload, and empty/error states. All API requests mocked.');
 }finally{await browser.close();}

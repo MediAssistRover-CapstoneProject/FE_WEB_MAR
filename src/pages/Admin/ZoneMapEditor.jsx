@@ -1,92 +1,191 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ZONE_CATEGORIES } from '../../features/facility/facilityContract.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { confirmAction } from '../../components/appDialog.js';
+import { parseZonePolygon, ZONE_CATEGORIES } from '../../features/facility/facilityContract.js';
 import { floorUnavailable, polygonOnFloor, zoneFloorWarning } from '../../features/facility/mapFloor.js';
-import FacilityGeometryPreview, { polygonPoints } from './FacilityGeometryPreview.jsx';
+import { polygonPoints, zoneColors } from '../../features/facility/mapZones.js';
+import CatalogMapHeading from './CatalogMapHeading.jsx';
+import FacilityGeometryPreview from './FacilityGeometryPreview.jsx';
+import ZoneFields from './ZoneFields.jsx';
+import { Icon } from './patrol/PatrolUi.jsx';
 import './zoneMapEditor.css';
 
-const descriptions={
-  KEEP_OUT:'Quy tắc vùng cấm gửi tới Pi. Cần xác minh bộ điều hướng trên Pi hỗ trợ và áp dụng vùng này.',
-  SPEED:'Quy tắc tốc độ gửi tới Pi. Cần xác minh bộ điều hướng trên Pi áp dụng giới hạn theo vùng.',
-  NO_STOP:'Chỉ lưu thông tin vùng không dừng. Phiên bản điều hướng hiện tại chưa thực thi quy tắc NO_STOP.',
-};
-const colors={KEEP_OUT:'#e45b69',SPEED:'#3b82f6',NO_STOP:'#e5a020'};
-function Field({label,children,...props}){return <label className="ls-field"><span>{label}</span>{children||<input aria-label={label} {...props}/>}</label>;}
+const measure = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+const searchable = value => value.toLocaleLowerCase('vi').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd');
 
-function nextCode(zones){
-  const used=new Set(zones.map(z=>z.zoneCode?.toUpperCase()));
-  let number=1;
-  while(used.has('ZONE_'+String(number).padStart(3,'0')))number++;
-  return 'ZONE_'+String(number).padStart(3,'0');
+function nextCode(zones) {
+  const used = new Set(zones.map(z => z.zoneCode?.toUpperCase()));
+  let number = 1;
+  while (used.has('ZONE_' + String(number).padStart(3, '0'))) number++;
+  return 'ZONE_' + String(number).padStart(3, '0');
 }
 
-export default function ZoneMapEditor({map,zones,endpoints,zone,setZone,drawing,setDrawing,busy,onSelect,onSave,canManage=false,hasUnsavedChanges=false,onToggleActive}){
-  const locked=busy||map.status==='ARCHIVED';
-  const selected=zones.find(z=>z.zoneId===zone.zoneId);
-  const [reason,setReason]=useState('');
-  const [filter,setFilter]=useState('all');
-  const activeCount=zones.filter(z=>z.active===true).length;
-  const visibleZones=zones.filter(z=>filter==='all'||(filter==='active'?z.active===true:z.active===false));
-  useEffect(()=>setReason(''),[selected?.zoneId,selected?.active]);
-  const [floor,setFloor]=useState(null);
-  const points=useMemo(()=>polygonPoints(zone.polygonJson),[zone.polygonJson]);
-  const onFloor=useMemo(()=>floor?.mapId===map.mapId&&polygonOnFloor(floor,points),[floor,map.mapId,points]);
-  const floorIssue=points.length>=3&&!onFloor?(floor?.mapId===map.mapId?zoneFloorWarning:floorUnavailable):'';
-  const area=Math.abs(points.reduce((sum,p,i)=>{const q=points[(i+1)%points.length];return sum+p[0]*q[1]-q[0]*p[1];},0)/2);
-  const set=(key,value)=>setZone(z=>({...z,[key]:value}));
-  const choose=id=>{onSelect(id);setDrawing(false);};
-  const setPoints=value=>set('polygonJson',JSON.stringify({points:value},null,2));
-  const code=zone.zoneCode?.trim()||nextCode(zones);
-  const ready=onFloor&&area>0;
-  return <div className="zm-editor">
-    <section className="ls-panel zm-map-panel">
-      <header className="zm-heading"><div><h3>{map.mapName}</h3><p>{drawing?'Bấm lần lượt các góc để vẽ ranh giới vùng.':'Chọn vùng trên bản đồ để chỉnh sửa, hoặc vẽ một vùng mới.'}</p></div><span className={'zm-mode '+(drawing?'is-drawing':'')}>{drawing?'Đang vẽ vùng':'Bản đồ đã lưu'}</span></header>
-      <div className="zm-tools"><button type="button" className={'ls-btn '+(drawing?'primary':'')} disabled={locked} aria-pressed={drawing} onClick={()=>setDrawing(value=>!value)}>{drawing?'Dừng vẽ':'Vẽ vùng'}</button><button type="button" className="ls-btn small" disabled={locked||!points.length} onClick={()=>setPoints(points.slice(0,-1))}>Bỏ đỉnh cuối</button><button type="button" className="ls-btn small" disabled={locked||!points.length} onClick={()=>{setPoints([]);setDrawing(true);}}>Vẽ lại</button><span>{points.length?`${points.length} đỉnh · ${area.toLocaleString('vi-VN',{maximumFractionDigits:2})} m²`:'Chọn ít nhất 3 đỉnh trên bản đồ'}</span></div>
-      <FacilityGeometryPreview map={map} zones={zones} endpoints={endpoints} zoneEdit={zone} onFloorChange={setFloor} zoneCanClose={onFloor} showInactiveZones drawing={drawing&&!locked} onZone={choose} onPoint={point=>setZone(current=>({...current,polygonJson:JSON.stringify({points:[...polygonPoints(current.polygonJson),[point.xM,point.yM]]},null,2)}))}/>
-      <div className="zm-legend"><span><i/>Vùng đang hoạt động</span><span><i className="inactive"/>Vùng đã ngừng · chỉ hiển thị tại bước Vùng</span></div>
-      <section className="zm-saved" aria-label="Vùng đã lưu"><header><h4>Vùng đã lưu <span>{zones.length}</span></h4><button type="button" className="ls-btn small" disabled={locked} onClick={()=>choose('')}>+ Vùng mới</button></header>
-        <nav className="zm-filters" aria-label="Lọc danh sách vùng">{[['all','Tất cả',zones.length],['active','Đang hoạt động',activeCount],['inactive','Đã ngừng',zones.length-activeCount]].map(([value,label,count])=><button type="button" key={value} aria-pressed={filter===value} onClick={()=>setFilter(value)}>{label}<span>{count}</span></button>)}</nav>
-        {visibleZones.length?<div className="ls-item-list">{visibleZones.map(z=><button type="button" className={'ls-item '+(z.active?'':'is-inactive ')+(z.zoneId===zone.zoneId?'selected':'')} key={z.zoneId} disabled={busy} onClick={()=>choose(z.zoneId)}><i style={{background:z.active?colors[z.zoneType]:'#94a3b8'}}/><span><strong>{z.zoneName}</strong><small>{ZONE_CATEGORIES[z.zoneType]}</small><span className={'zm-list-state '+(z.active?'active':'inactive')}>{!z.active&&<span aria-hidden="true">⏸ </span>}{z.active?'Đang hoạt động':'Ngừng hoạt động'}</span></span></button>)}</div>:<p className="zm-empty">{zones.length?'Không có vùng trong nhóm này.':'Chưa có vùng nào. Đặt tên và vẽ vùng đầu tiên trên bản đồ.'}</p>}
-      </section>
-    </section>
-    <aside className="ls-panel zm-properties">
-      <header className="zm-heading"><div><h3>{zone.zoneId?'Chỉnh sửa vùng':'Tạo vùng mới'}</h3><p>Đặt tên, chọn chức năng và vẽ ranh giới.</p></div></header>
-      {selected&&<section className="zm-lifecycle" aria-label="Trạng thái vùng">
-        <div className="zm-lifecycle-heading"><strong>Trạng thái hoạt động</strong><span className={'zm-state '+(selected.active?'active':'inactive')} role="status">{selected.active?'Đang hoạt động':'Đã ngừng hoạt động'}</span></div>
-        <p>{selected.active?'Ngừng áp dụng vùng và giữ lại cấu hình để có thể kích hoạt lại.':'Vùng vẫn được lưu trên bản đồ. Kích hoạt lại khi cần áp dụng quy tắc vùng.'}</p>
-        {canManage&&<form onSubmit={event=>{event.preventDefault();if(selected.active||onFloor)onToggleActive?.(reason);}}>
-          <fieldset disabled={locked||hasUnsavedChanges}>
-            <Field label="Lý do đổi trạng thái vùng"><textarea aria-label="Lý do đổi trạng thái vùng" required minLength={5} maxLength={500} rows={2} placeholder="Nhập lý do (5–500 ký tự)" value={reason} onChange={event=>setReason(event.target.value)}/></Field>
-            <button type="submit" className={'ls-btn '+(selected.active?'danger':'primary')} disabled={!onToggleActive||reason.trim().length<5||(!selected.active&&!onFloor)}>{busy?'Đang cập nhật…':selected.active?'Ngừng hoạt động vùng':'Kích hoạt lại vùng'}</button>
-          </fieldset>
-        </form>}
-        {hasUnsavedChanges&&<small role="status">Lưu hoặc bỏ thay đổi trước khi đổi trạng thái vùng.</small>}
-        <small>Robot áp dụng thay đổi sau khi nhận cấu hình vùng mới.</small>
-      </section>}
-      <form onSubmit={event=>{event.preventDefault();if(ready)onSave({...zone,zoneCode:code});}} onInvalidCapture={event=>{let details=event.target.closest('details');while(details){details.open=true;details=details.parentElement.closest('details');}}}>
-        <fieldset disabled={locked}>
-          <Field label="Tên vùng" required maxLength={160} placeholder="VD: Khu vực trước cửa thang máy" value={zone.zoneName} onChange={event=>set('zoneName',event.target.value)}/>
-          <Field label="Loại vùng"><select aria-label="Loại vùng" value={zone.zoneType} onChange={event=>set('zoneType',event.target.value)}>{Object.entries(ZONE_CATEGORIES).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></Field>
-          <p className="zm-type-help"><i style={{background:colors[zone.zoneType]}}/>{descriptions[zone.zoneType]}</p>
-          {zone.zoneType==='SPEED'&&<><Field label="Giới hạn tốc độ (m/s)" required type="number" min="0.000001" max="0.8" step="any" placeholder="VD: 0.3" value={zone.speedLimitMps??''} onChange={event=>set('speedLimitMps',event.target.value)}/><small>Lớn hơn 0, tối đa 0,8 m/s. Tốc độ thực còn phụ thuộc giới hạn robot.</small></>}
-          <div className={'zm-geometry '+(ready?'is-ready':'')}><strong>{ready?'Đã có ranh giới vùng':'Chưa hoàn tất ranh giới'}</strong><span>{points.length>=3?`${points.length} đỉnh · ${area.toLocaleString('vi-VN',{maximumFractionDigits:2})} m²`:'Bấm “Vẽ vùng”, rồi chọn ít nhất 3 góc trên nền trắng.'}</span></div>
-          {floorIssue&&<p className="ls-error" role="alert">{floorIssue}</p>}
-          <details className="zm-options"><summary>Nhập tọa độ thủ công</summary><Field label="Tọa độ vùng (mét)"><textarea aria-label="Tọa độ vùng (mét)" rows={5} value={zone.polygonJson} onChange={event=>set('polygonJson',event.target.value)}/></Field><small>Dạng: {'{"points":[[0,0],[2,0],[2,2],[0,2]]}'}</small></details>
-          <details className="zm-options"><summary>Cài đặt nâng cao</summary><p>Mã vùng được tạo tự động. Các thông tin bên dưới không bắt buộc.</p>
-            <Field label="Mã vùng" maxLength={64} placeholder={code} value={zone.zoneCode||''} onChange={event=>set('zoneCode',event.target.value)}/>
-            <Field label="Mô tả" value={zone.description||''} onChange={event=>set('description',event.target.value)}/>
-            {!selected&&<label className="zm-check"><input type="checkbox" checked={!!zone.active} onChange={event=>set('active',event.target.checked)}/> Vùng hoạt động</label>}
-            <label className="zm-check"><input type="checkbox" checked={!!zone.publicVisible} onChange={event=>set('publicVisible',event.target.checked)}/> Hiển thị công khai</label>
-            <details className="zm-options"><summary>Camera và thông số bổ sung</summary>
-              {zone.zoneType!=='SPEED'&&zone.speedLimitMps!==''&&zone.speedLimitMps!=null&&<Field label="Giới hạn tốc độ đã lưu (m/s)" type="number" min="0.000001" step="any" value={zone.speedLimitMps} onChange={event=>set('speedLimitMps',event.target.value)}/>}
-              <Field label="Sức chứa (người)" type="number" min="0" step="1" value={zone.capacityLimit??''} onChange={event=>set('capacityLimit',event.target.value)}/>
-              <Field label="Diện tích hiệu chuẩn (m²)" type="number" min="0.000001" step="any" value={zone.calibratedAreaM2??''} onChange={event=>set('calibratedAreaM2',event.target.value)}/>
-              <Field label="Nguồn camera" maxLength={255} value={zone.cameraSourceRef||''} onChange={event=>set('cameraSourceRef',event.target.value)}/>
-              <Field label="ROI camera (JSON tùy chọn)"><textarea aria-label="ROI camera (JSON tùy chọn)" rows={3} value={zone.cameraRoiJson||''} onChange={event=>set('cameraRoiJson',event.target.value)}/></Field>
-            </details>
-          </details>
-          <div className="zm-save-bar"><button type="submit" className="ls-btn primary" disabled={!ready||!zone.zoneName.trim()}>{busy?'Đang lưu…':zone.zoneId?'Lưu thay đổi':'Lưu vùng'}</button><button type="button" className="ls-btn" onClick={()=>choose(zone.zoneId||'')}>Bỏ thay đổi</button></div>
+function ZoneDirectory({ zones, hidden, busy, onSelect }) {
+  const [filter, setFilter] = useState('all');
+  const [query, setQuery] = useState('');
+  const term = searchable(query.trim());
+  const rows = zones.filter(z => (filter === 'all' || z.active === (filter === 'active'))
+    && searchable([z.zoneName, z.zoneCode].join(' ')).includes(term));
+  return <section className="zm-saved" hidden={hidden} aria-label="Vùng đã lưu">
+    <header className="zm-side-heading"><h3 tabIndex={-1}>Vùng đã lưu</h3><span className="zm-count">{zones.length}</span></header>
+    {zones.length > 0 && <>
+      <label className="zm-search"><Icon name="search"/>
+        <input type="search" aria-label="Tìm vùng" placeholder="Tìm tên hoặc mã vùng" value={query} onChange={e => setQuery(e.target.value)}/>
+      </label>
+      <nav className="zm-filters" aria-label="Lọc danh sách vùng">
+        {[['all', 'Tất cả'], ['active', 'Đang hoạt động'], ['inactive', 'Đã ngừng']].map(([value, label]) =>
+          <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}
+      </nav>
+    </>}
+    {rows.length ? <ul className="zm-list">{rows.map(z => <li key={z.zoneId}>
+      <button type="button" disabled={busy} onClick={() => onSelect(z.zoneId)}>
+        <i aria-hidden="true" className={'zm-swatch' + (z.active ? '' : ' inactive')} style={{color: zoneColors[z.zoneType]}}/>
+        <span><strong>{z.zoneName || z.zoneCode}</strong><small>{ZONE_CATEGORIES[z.zoneType] || z.zoneType} · {z.zoneCode}</small>
+          {!z.active && <small className="zm-inactive-label">Đã ngừng hoạt động</small>}
+        </span><Icon name="chevron"/>
+      </button>
+    </li>)}</ul> : <p className="zm-empty">{zones.length ? 'Không tìm thấy vùng phù hợp.' : 'Bản đồ này chưa có vùng nào.'}</p>}
+  </section>;
+}
+
+function ZoneLifecycle({ selected, locked, canManage, busy, dirty, ready, onToggle }) {
+  const [reason, setReason] = useState('');
+  useEffect(() => setReason(''), [selected.active]);
+  const canUpdate = !locked && !dirty && reason.trim().length >= 5 && (selected.active || ready);
+  return <details className="zm-manage">
+    <summary>Trạng thái hoạt động <span className={'zm-state' + (selected.active ? ' active' : '')}>{selected.active ? 'Đang hoạt động' : 'Đã ngừng'}</span></summary>
+    <section aria-label="Trạng thái vùng">
+      {canManage && <form onSubmit={e => { e.preventDefault(); if (canUpdate) onToggle(reason); }}>
+        <fieldset disabled={locked || dirty}>
+          <label className="ls-field"><span>Lý do đổi trạng thái vùng</span>
+            <textarea required minLength={5} maxLength={500} rows={2} placeholder="Nhập lý do (5–500 ký tự)" value={reason} onChange={e => setReason(e.target.value)}/>
+          </label>
+          <button type="submit" className={'ls-btn ' + (selected.active ? 'danger' : 'primary')} disabled={!canUpdate}>
+            {busy ? 'Đang cập nhật…' : selected.active ? 'Ngừng hoạt động vùng' : 'Kích hoạt lại vùng'}
+          </button>
         </fieldset>
-      </form>
+        {dirty && <small role="status">Lưu hoặc bỏ thay đổi trước khi đổi trạng thái vùng.</small>}
+      </form>}
+      <small>Robot áp dụng thay đổi sau khi nhận cấu hình vùng mới.</small>
+    </section>
+  </details>;
+}
+
+function showOnMobile(ref) {
+  if (window.matchMedia('(max-width: 900px)').matches) {
+    requestAnimationFrame(() => ref.current?.scrollIntoView({block: 'start'}));
+  }
+}
+
+export default function ZoneMapEditor({ map, zones, endpoints, zone, setZone, drawing, setDrawing, busy, canManage,
+  onNew, onBrowse, onSelect, onSave, hasUnsavedChanges, onToggleActive }) {
+  const readOnly = !canManage || map.status === 'ARCHIVED';
+  const locked = busy || readOnly;
+  const selected = zones.find(z => z.zoneId === zone?.zoneId);
+  const isDrawing = !!zone && drawing && !readOnly;
+  const [floor, setFloor] = useState(null);
+  const mapRef = useRef(null), sideRef = useRef(null), coordinatesRef = useRef(null);
+  const json = zone?.polygonJson;
+  const points = useMemo(() => polygonPoints(json), [json]);
+  const issue = useMemo(() => {
+    if (points.length < 3) return '';
+    if (points.length > 256) return 'Một vùng có tối đa 256 đỉnh.';
+    try { parseZonePolygon(json); } catch (error) { return error.message; }
+    if (floor?.mapId !== map.mapId) return floorUnavailable;
+    return polygonOnFloor(floor, points) ? '' : zoneFloorWarning;
+  }, [json, points, floor, map.mapId]);
+  const ready = points.length >= 3 && !issue;
+  const area = Math.abs(points.reduce((sum, p, i) => {
+    const q = points[(i + 1) % points.length];
+    return sum + p[0] * q[1] - q[0] * p[1];
+  }, 0)) / 2;
+  const code = zone?.zoneCode?.trim() || nextCode(zones);
+  const changePoints = update => setZone(current => current && { ...current,
+    polygonJson: JSON.stringify({points: update(polygonPoints(current.polygonJson))}, null, 2) });
+  const create = event => {
+    onNew();
+    if (event.detail === 0) requestAnimationFrame(() => sideRef.current?.querySelector('form input')?.focus());
+    else showOnMobile(mapRef);
+  };
+  const browse = () => {
+    onBrowse();
+    requestAnimationFrame(() => sideRef.current?.querySelector('h3')?.focus({preventScroll: true}));
+    showOnMobile(sideRef);
+  };
+  const confirmDiscard = () => !hasUnsavedChanges || confirmAction('Bỏ thay đổi chưa lưu của vùng này?');
+  const select = async id => {
+    if (busy || id === zone?.zoneId || !await confirmDiscard()) return;
+    onSelect(id);
+    requestAnimationFrame(() => sideRef.current?.querySelector('.zm-detail-title')?.focus({preventScroll: true}));
+    showOnMobile(sideRef);
+  };
+  const startBoundary = () => { setDrawing(true); showOnMobile(mapRef); };
+  const finishBoundary = () => {
+    setDrawing(false);
+    sideRef.current?.querySelector('form input')?.focus({preventScroll: true});
+    showOnMobile(sideRef);
+  };
+  const enterCoordinates = () => {
+    setDrawing(false);
+    coordinatesRef.current.open = true;
+    coordinatesRef.current.querySelector('textarea')?.focus();
+  };
+  const save = e => {
+    e.preventDefault();
+    if (!locked && ready) onSave({...zone, zoneCode: code});
+  };
+  const revealInvalid = e => {
+    for (let el = e.target.closest('details'); el; el = el.parentElement.closest('details')) el.open = true;
+  };
+  let guide = zones.length ? 'Chọn vùng trên bản đồ hoặc trong danh sách.' : 'Ranh giới vùng sẽ hiển thị trên bản đồ này.';
+  if (zone) guide = 'Ranh giới vùng đang chọn';
+  if (readOnly) guide = map.status === 'ARCHIVED' ? 'Bản đồ đã lưu trữ · Chỉ xem' : 'Bản đồ vùng · Chỉ xem';
+  if (isDrawing) guide = 'Bấm lần lượt ít nhất 3 góc trên phần sàn trắng.';
+  return <div className={'catalog-map-workspace zm-editor' + (zone ? ' is-editing' : ' is-browsing')} data-map-id={map.mapId}>
+    <CatalogMapHeading map={map} createLabel="Tạo vùng" onCreate={!readOnly && (!zone || selected) ? create : undefined}
+      primary={!zone} disabled={busy || hasUnsavedChanges}/>
+    <section ref={mapRef} className="ls-panel catalog-map-canvas zm-map-panel" aria-label="Bản đồ vùng">
+      <header className={'zm-map-guide' + (isDrawing ? ' drawing' : '')}>
+        <span>{isDrawing && <strong>Vẽ ranh giới</strong>}{guide}</span>
+        {isDrawing && <button type="button" className="zm-link" onClick={enterCoordinates}>Nhập tọa độ</button>}
+      </header>
+      <FacilityGeometryPreview map={map} zones={zones} endpoints={endpoints} zoneEdit={zone} onFloorChange={setFloor}
+        editorWorkspace zoneCanClose={ready} showInactiveZones drawing={isDrawing && !busy} onZone={select}
+        onPoint={point => changePoints(previous => [...previous, [point.xM, point.yM]])}/>
+      {isDrawing ? <div className="zm-draw-tools" role="group" aria-label="Vẽ ranh giới">
+        <span className="zm-progress" role="status">{points.length} đỉnh{ready && ' · ' + measure.format(area) + ' m²'}</span>
+        <button type="button" className="ls-btn small" disabled={busy || !points.length} onClick={() => changePoints(previous => previous.slice(0, -1))}>Bỏ đỉnh cuối</button>
+        <button type="button" className="ls-btn small" disabled={busy || !points.length} onClick={() => changePoints(() => [])}>Vẽ lại</button>
+        <button type="button" className="ls-btn primary" disabled={busy || !ready} onClick={finishBoundary}><Icon name="check"/>Hoàn tất vẽ</button>
+        {issue && <p className="ls-error" role="alert">{issue}</p>}
+      </div> : zones.length > 0 && <div className="zm-legend" aria-label="Chú giải vùng">
+        {Object.entries(ZONE_CATEGORIES).filter(([type]) => zones.some(z => z.active && z.zoneType === type)).map(([type, label]) =>
+          <span key={type}><i className="zm-swatch" style={{color: zoneColors[type]}}/>{label}</span>)}
+        {zones.some(z => !z.active) && <span><i className="zm-swatch inactive"/>Đã ngừng</span>}
+      </div>}
+    </section>
+    <aside ref={sideRef} className="ls-panel catalog-map-sidebar zm-properties">
+      <ZoneDirectory zones={zones} hidden={!!zone} busy={busy} onSelect={select}/>
+      {zone && <>
+        <header className="zm-side-heading"><h3 className="zm-detail-title" tabIndex={-1}>{selected ? readOnly ? 'Chi tiết vùng' : 'Chỉnh sửa vùng' : 'Vùng mới'}</h3>
+          {selected && <button type="button" className="zm-link" disabled={busy} aria-label="Danh sách vùng"
+            onClick={async () => { if (await confirmDiscard()) browse(); }}>Danh sách</button>}
+        </header>
+        <form aria-label={selected ? 'Chi tiết vùng' : 'Tạo vùng'} onSubmit={save} onInvalidCapture={revealInvalid}>
+          <fieldset disabled={locked}>
+            <ZoneFields key={zone.zoneId || 'new'} zone={zone} setZone={setZone} code={code} points={points} area={area}
+              ready={ready} floorIssue={issue} coordinatesRef={coordinatesRef} onManualFocus={() => setDrawing(false)}
+              boundaryAction={!isDrawing && !readOnly && <button type="button" className="zm-boundary-action" onClick={startBoundary}>{points.length ? 'Chỉnh ranh giới' : 'Vẽ vùng'}</button>}/>
+            {!readOnly && <div className="catalog-save-bar zm-save-bar">
+              <button type="submit" className="ls-btn primary" disabled={!ready || !zone.zoneName?.trim() || (selected && !hasUnsavedChanges)}>
+                {busy ? 'Đang lưu…' : selected ? 'Lưu thay đổi' : 'Lưu vùng'}
+              </button>
+              <button type="button" className="ls-btn" onClick={selected ? () => onSelect(selected.zoneId) : browse}>{selected ? 'Bỏ thay đổi' : 'Hủy tạo vùng'}</button>
+            </div>}
+          </fieldset>
+        </form>
+        {selected && <ZoneLifecycle key={selected.zoneId} selected={selected} locked={locked} canManage={!readOnly}
+          busy={busy} dirty={hasUnsavedChanges} ready={ready} onToggle={onToggleActive}/>}
+      </>}
     </aside>
   </div>;
 }
