@@ -2,7 +2,9 @@
 
 Mở **Bản đồ → Thư viện bản đồ → Chỉnh giao diện map**, hoặc tab **Chỉnh giao diện** sau khi chọn map đã quét. Đường dẫn: `/admin/map?mapId=<UUID>&stage=presentation`.
 
-Map LiDAR thật được tải làm ảnh nền. Kéo để vẽ phòng. Với đa giác và tường, bấm lần lượt các đỉnh. Chọn **Trạm sạc** rồi bấm vào vị trí cần đặt trên bản đồ. Chọn đối tượng để kéo, sửa từng đỉnh, tên, màu, kích thước chữ, thứ tự lớp hoặc gắn endpoint có thật thuộc map. Có hoàn tác/làm lại, phóng to, vừa khung và công cụ kéo bản đồ. Thanh độ mờ giúp đối chiếu với ảnh thô. Bật **Xem bản đẹp** để ẩn nền thô và kiểm tra phần đã vẽ.
+Map LiDAR thật được tải làm ảnh nền. Kéo để vẽ phòng. Với đa giác và tường, bấm lần lượt các đỉnh. Chọn **Trạm sạc** rồi bấm vào vị trí cần đặt trên bản đồ. Chọn đối tượng để kéo, sửa từng đỉnh, tên, màu, kích thước chữ, thứ tự lớp hoặc gắn endpoint có thật thuộc map. Có hoàn tác/làm lại, phóng to, vừa khung và công cụ kéo bản đồ. Thanh độ mờ giúp đối chiếu với ảnh thô.
+
+Bấm **Tự vẽ tường** để tạo tường theo các nét đen trên ảnh quét. Chọn **Xem trước** để kiểm tra các góc và lối đi. Bạn có thể kéo từng đỉnh để chỉnh, hoặc bấm **Hoàn tác** một lần để gỡ cả lượt tự vẽ. Chọn **Lưu nháp** để sửa tiếp sau, hoặc **Áp dụng bản đồ** để dùng các đường tường này trên bản đồ vận hành 2D và 3D.
 
 **Bắt dính** giúp đặt đỉnh mới theo góc, cạnh hoặc đường gióng của phòng và tường đã vẽ. Khi thu phóng bản đồ, khoảng bắt dính tính bằng pixel trên màn hình. Giữ **Alt** để vẽ tự do hoặc **Shift** để khóa đoạn vẽ theo trục ngang hoặc dọc của màn hình, kể cả khi xoay bản đồ.
 
@@ -10,7 +12,7 @@ Map LiDAR thật được tải làm ảnh nền. Kéo để vẽ phòng. Với 
 
 Thanh công cụ nằm ngang trên canvas. Bảng thuộc tính bên phải hiển thị tọa độ và kích thước trong **Tùy chỉnh nâng cao**. Phòng có nền nhạt và viền mảnh. Khi chọn một phòng, nền và viền đậm hơn. Khi kéo vẽ, vùng xem trước có nền 10% và viền đứt. Phòng mới được đặt tên Phòng 01, 02… và có màu giúp phân biệt với các phòng gần đó. Bản nhân đôi cũng có màu riêng. Đổi **Màu phòng** để cập nhật chấm màu trong danh sách đối tượng. Phòng cũ dùng màu xanh mặc định được gán màu theo mã đối tượng. Khi lưu nháp hoặc xuất bản, màu hiển thị được lưu vào trường `color`.
 
-**Căn hướng map:** thanh **Xoay map** cho nhập góc, kéo thanh trượt, xoay từng 1°/90° và **Về 0°**. Bật **Lưới căn** để đối chiếu ngang/dọc. Với bản quét nghiêng, chọn **Căn theo tường**, rồi bấm hai điểm cách xa nhau trên cùng một đoạn tường thẳng; giao diện xoay về trục ngang/dọc gần nhất. Đây là căn theo hai điểm người dùng chọn, chưa tự nhận diện tường từ ảnh.
+Thanh **Xoay map** cho nhập góc, kéo thanh trượt, xoay từng 1°/90° và **Về 0°**. Bật **Lưới căn** để đối chiếu ngang/dọc. Với bản quét nghiêng, chọn **Căn theo tường**, rồi bấm hai điểm cách xa nhau trên cùng một đoạn tường thẳng để xoay góc nhìn về trục ngang/dọc gần nhất.
 
 Ảnh quét, phòng, tường, điểm đích và nét đang vẽ cùng xoay quanh tâm map. Tên nằm ngang để dễ đọc. Phòng mới được vẽ thẳng theo màn hình rồi quy đổi về tọa độ local gốc. Zoom, kéo và **Vừa khung** sử dụng phạm vi sau xoay. Có thể hoàn tác hoặc làm lại góc xoay. Mỗi lần kéo thanh trượt là một bước hoàn tác.
 
@@ -22,7 +24,7 @@ Cuộn chuột để zoom tại con trỏ hoặc giữ **Space + kéo** để di
 
 Bật **Điểm đích** để xem các điểm đã lưu trên bản đồ. Điểm sạc có biểu tượng tia sét.
 
-Đây là công cụ vẽ/chỉnh lớp trình bày trên map đã quét, chưa tự nhận diện phòng/tường từ ảnh LiDAR. Không xóa vật cản hoặc thay đổi ảnh PGM/YAML điều hướng. Nếu ẩn map thô, những phần chưa vẽ lại sẽ chưa xuất hiện trong bản đẹp.
+Tường tự vẽ thuộc lớp trình bày. Robot tiếp tục dùng bản quét PGM/YAML để điều hướng. Dùng công cụ **Phòng** hoặc **Đa giác** để đánh dấu các phòng trên bản vẽ.
 
 **Lưu nháp** lưu dữ liệu vào BE. **Áp dụng bản đồ** tạo snapshot đã xuất bản. Chỉnh/lưu nháp tiếp không thay đổi snapshot đó; **Ngừng xuất bản** chỉ gỡ snapshot, giữ bản nháp. Chưa thay đổi app staff trong phạm vi này.
 
@@ -56,6 +58,7 @@ Khởi động BE để Flyway áp dụng `V53__map_presentation.sql` (bảng `M
 - FE model: `node --test tests/map-presentation.test.mjs`
 - FE rotation: `node --test tests/map-presentation-view.test.mjs`
 - FE hỗ trợ vẽ: `node --test tests/map-drawing-assist.test.mjs`
+- Chạy `node --test tests/trace-map-walls.test.mjs tests/scan-wall-features.test.mjs` để kiểm tra nhận diện tường, khoảng cửa và các đoạn đã vẽ tay.
 - Trình duyệt: chạy Vite, rồi `node tests/map-presentation.browser.mjs` (API fixture, không ghi dữ liệu thật).
 - Trình duyệt căn hướng: `node tests/map-rotation.browser.mjs`; mặc định Vite 5175 hoặc biến `MAP_TEST_URL`. Bao phủ căn theo tường, vẽ/kéo sau xoay, lưu/xuất bản, zoom và 390/1024/1600px.
 - Chạy `node tests/map-door.browser.mjs` để kiểm tra bản đồ cũ chứa cửa và hành lang trong trình chỉnh sửa, khi lưu và khi áp dụng. Dùng Vite ở cổng 5175 hoặc đặt biến `MAP_TEST_URL`.

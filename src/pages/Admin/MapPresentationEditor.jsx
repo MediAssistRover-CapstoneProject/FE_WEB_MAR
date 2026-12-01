@@ -9,6 +9,8 @@ import { fromView, normalizeRotation, rotationBounds, straightenRotation, viewRe
 import { featureAlignment, nearestAlignment } from '../../features/facility/mapDisplayAlignment.js';
 import useMapImageAlignment from '../../features/facility/useMapImageAlignment.js';
 import { snapDrawingPoint } from '../../features/facility/mapDrawingAssist.js';
+import { readScanWalls } from '../../features/facility/readScanWalls.js';
+import { buildScanWallFeatures } from '../../features/facility/scanWallFeatures.js';
 import { nextRoomColor, nextRoomName, persistRoomColors, preserveRoomColors } from '../../features/facility/roomAppearance.js';
 import { isSosRoom, nextRoomCode, roomTypePatch } from '../../features/facility/roomDefaults.js';
 import { hydrateRoomFeatures, removedPublishedRooms } from '../../features/facility/roomEditing.js';
@@ -20,7 +22,10 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
   const [zoneCatalog, setZoneCatalog] = useState({ rows: [], failed: false });
   const [zoneRetry, setZoneRetry] = useState(0);
   const [endpoints, setEndpoints] = useState([]), [rooms, setRooms] = useState([]), [imageUrl, setImageUrl] = useState(''), [imageError, setImageError] = useState('');
-  const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false), [loading, setLoading] = useState(true);
+  const [error, setError] = useState(''), [notice, setNotice] = useState(''), [saving, setSaving] = useState(false), [loading, setLoading] = useState(true);
+  const [tracingWalls, setTracingWalls] = useState(false);
+  const traceRequest = useRef(null);
+  const busy = saving || tracingWalls;
   const [tool, setTool] = useState('select'), [selectedId, setSelectedId] = useState(''), [opacity, setOpacity] = useState(1), [preview, setPreview] = useState(false), [points, setPoints] = useState([]);
   const [history, setHistory] = useState([]), [future, setFuture] = useState([]), [reload, setReload] = useState(0);
   const [manualView, setView] = useState(null);
@@ -71,6 +76,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
   useEffect(() => { onDirtyChange?.(!!dirty); }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   useEffect(() => {
+    setTracingWalls(false); setNotice('');
     if (!mapId) { setLoading(false); return; }
     const controller = new AbortController(); let url;
     setLoading(true); setError(''); setImageError(''); setEntry(null); setDocument(null); setImageUrl(''); setPoints([]); setSelectedId(''); setHistory([]); setFuture([]);
@@ -88,7 +94,11 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     apiRequest(`/api/v1/maps/${encodeURIComponent(mapId)}/image.png`, { signal: controller.signal, responseType: 'blob' }).then(blob => {
       if (!controller.signal.aborted) { url = URL.createObjectURL(blob); setImageUrl(url); }
     }).catch(e => { if (!controller.signal.aborted) setImageError(e.message); });
-    return () => { controller.abort(); if (url) URL.revokeObjectURL(url); };
+    return () => {
+      controller.abort();
+      traceRequest.current?.abort(); traceRequest.current = null;
+      if (url) URL.revokeObjectURL(url);
+    };
   }, [mapId, reload]);
   useEffect(() => {
     if (!mapId) return;
@@ -151,6 +161,36 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     change({ ...current.current, features: [...current.current.features, feature] }); setSelectedId(feature.id);
     setPoints(continueDrawing ? [values.at(-1)] : []); if (!continueDrawing) setTool('select');
     clearDrawingHints(); return true;
+  };
+  const traceWalls = async () => {
+    if (!imageUrl || !source || source.mapId !== mapId || busy || preview || entry.sourceChanged
+      || actionLock.current || traceRequest.current) return;
+    if (current.current.features.length >= 500) {
+      setNotice('Bản vẽ đã đủ 500 đối tượng. Xóa bớt đối tượng để có thể thêm tường.');
+      return;
+    }
+    const controller = new AbortController();
+    traceRequest.current = controller;
+    setTracingWalls(true); setError(''); setNotice('');
+    try {
+      const paths = await readScanWalls(imageUrl, source, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!paths.length) { setNotice('Không tìm thấy nét đen đủ rõ để vẽ tường.'); return; }
+      const draft = current.current;
+      const { added, omitted } = buildScanWallFeatures(paths, draft.features, source);
+      if (!added.length && !omitted) { setNotice('Các nét tường nhận diện được đã có trong bản vẽ.'); return; }
+      if (added.length) {
+        change({ ...draft, features: [...draft.features, ...added] });
+        setPoints([]); setSelectedId(''); setTool('select'); clearDrawingHints();
+      }
+      setNotice(omitted
+        ? `Đã thêm ${added.length} nét tường. Còn ${omitted} nét vượt giới hạn 500 đối tượng của bản vẽ.`
+        : `Đã thêm ${added.length} nét tường theo bản quét. Bấm vào tường để chỉnh hoặc chọn Hoàn tác để bỏ lần vẽ này.`);
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(cause.message || 'Không thể nhận diện tường từ ảnh quét.');
+    } finally {
+      if (traceRequest.current === controller) { traceRequest.current = null; setTracingWalls(false); }
+    }
   };
   const finish = () => {
     if (tool === 'WALL') { setPoints([]); setTool('select'); clearDrawingHints(); }
@@ -283,10 +323,10 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     } else if (JSON.stringify(active.before) !== JSON.stringify(current.current)) { setHistory(h => [...h.slice(-49), active.before]); setFuture([]); }
   };
   const action = async name => {
-    if (actionLock.current) return;
+    if (actionLock.current || traceRequest.current) return;
     if (name === 'publish' && catalogStale) { setError('Đã áp dụng, chưa tải lại được dữ liệu. Tải lại bản vẽ trước khi áp dụng tiếp.'); return; }
     actionLock.current = true;
-    setBusy(true); setError(''); setNotice('');
+    setSaving(true); setError(''); setNotice('');
     try {
       const snapshot = name === 'unpublish' ? current.current : persistRoomColors(current.current), changed = JSON.stringify(snapshot) !== saved;
       const issues = presentationIssues({ ...snapshot, features: snapshot.features.filter(isVisibleMapFeature) }, entry.source);
@@ -331,7 +371,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
         }
       }
       setNotice(name === 'publish' ? 'Đã áp dụng bản đồ và đồng bộ phòng, điểm đích vào database.' : name === 'unpublish' ? 'Đã bỏ áp dụng bản vẽ, giữ lại bản nháp.' : 'Đã lưu bản nháp trên máy chủ.');
-    } catch (e) { setError(e.message); } finally { actionLock.current = false; setBusy(false); }
+    } catch (e) { setError(e.message); } finally { actionLock.current = false; setSaving(false); }
   };
   const discardReload = async () => { if (!dirty || await confirmAction('Bỏ các chỉnh sửa chưa lưu và tải lại?')) setReload(v => v + 1); };
   const pointerCancel = () => {
@@ -411,7 +451,8 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
   const locked = busy || entry.sourceChanged;
   return <MapPresentationWorkspace {...{
     entry, document, selected, selectedId, setSelectedId, tool, setTool, points, setPoints,
-    busy, dirty, locked, preview, setPreview, opacity, setOpacity, endpoints, rooms, imageUrl: displayImage.url, imageError,
+    busy, saving, dirty, locked, preview, setPreview, opacity, setOpacity, endpoints, rooms, imageUrl: displayImage.url, imageError,
+    traceWalls, tracingWalls, hasScanImage: !!imageUrl,
     zones, zoneLoadFailed: zoneCatalog.failed, retryZones: () => setZoneRetry(n => n + 1),
     error, notice, removedRooms, history, future, undo, redo, action, discardReload, update, change,
     finish, zoom, view, setView, svgRef, pointerDown, pointerMove, pointerUp, featureDown,

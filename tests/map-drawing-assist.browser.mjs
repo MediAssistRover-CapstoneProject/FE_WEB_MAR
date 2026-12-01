@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
 import { localToWorld } from '../src/features/facility/mapPresentation.js';
+import { mapImage } from './fixtures/map-image.mjs';
 
 const base = process.env.MAP_TEST_URL || 'http://127.0.0.1:5175';
 const mapId = '11111111-1111-4111-8111-111111111111';
@@ -12,6 +13,7 @@ const room = feature('reference-room', 'ROOM', 'Phòng mẫu', [{ x: 1, y: 1 }, 
 let entry = { source: structuredClone(source), revision: 1, draft: { schemaVersion: 1, backgroundColor: '#ffffff', rotationDegrees: 20, features: [structuredClone(wall), structuredClone(room)] }, published: null, publishedRevision: null, publishedAt: null, sourceChanged: false };
 const writes = [], errors = [];
 let endpoints = [];
+let scanPng;
 await mkdir('.workstation-build/map-drawing-assist', { recursive: true });
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXECUTABLE || 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
 const page = await browser.newPage({ viewport: { width: 1600, height: 1050 } });
@@ -22,6 +24,7 @@ await page.route('**/*', async route => {
   if (!path.startsWith('/api/v1/')) return url.origin === new URL(base).origin ? route.continue() : route.abort();
   const respond = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   if (request.method() === 'GET') {
+    if (path.endsWith('/image.png') && scanPng) return route.fulfill({ contentType: 'image/png', body: scanPng });
     if (path.endsWith('/image.png')) return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600"><rect width="1000" height="600" fill="#eef2f7"/><path d="M200 400 600 200M100 500H300V400H100Z" fill="white" stroke="#334155" stroke-width="4"/></svg>' });
     if (path === `/api/v1/maps/${mapId}/presentation`) return respond(entry);
     if (path === '/api/v1/maps') return respond({ content: [{ ...source, mapName: 'Map vẽ nhanh', mapCode: 'F1', versionNo: 1, status: 'ACTIVE' }], totalPages: 1, last: true });
@@ -79,6 +82,87 @@ async function resetDraft(features, visibleCount = features.length) {
 }
 const addedWalls = () => entry.draft.features.filter(f => f.type === 'WALL' && f.id !== wall.id);
 const onReferenceWall = p => near((p.x - 2) * 2 - (p.y - 2) * 4, 0, .02);
+
+function distanceToTracedWalls(walls, x, y) {
+  const distances = [];
+  for (const { points } of walls) {
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i], dx = b.x - a.x, dy = b.y - a.y;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy)));
+      distances.push(Math.hypot(x - a.x - t * dx, y - a.y - t * dy));
+    }
+  }
+  return Math.min(...distances);
+}
+
+async function checkAutomaticTracing() {
+  const floor = [[0, 0, source.widthPx, source.heightPx, '#cdcdcd'], [12, 10, 170, 98, '#fff']];
+  scanPng = await mapImage(page, source.widthPx, source.heightPx, [
+    ...floor, [20, 30, 64, 4, '#000'], [114, 30, 50, 4, '#000'], [160, 30, 4, 65, '#000'], [35, 92, 1, 1, '#000'],
+  ]);
+  await resetDraft([wall]);
+  const autoWall = page.getByRole('button', { name: 'Tự vẽ tường', exact: true });
+  const saveDraft = page.getByRole('button', { name: 'Lưu nháp', exact: true });
+  const generated = content.locator('[data-feature-id]:not([data-feature-id="reference-wall"]) > polyline');
+  const writesBefore = writes.length;
+  await wallTool.click();
+  await autoWall.click();
+  await expect.poll(() => generated.count()).toBeGreaterThan(1);
+  const count = await generated.count();
+  assert.equal(writes.length, writesBefore);
+  const preview = page.getByRole('checkbox', { name: 'Xem bản đẹp', exact: true });
+  await expect(content.locator('image')).toHaveCount(1);
+  await preview.check();
+  await expect(content.locator('image')).toHaveCount(0);
+  await expect(generated).toHaveCount(count);
+  await svg.screenshot({ path: '.workstation-build/map-drawing-assist/auto-walls-preview.png' });
+  await preview.uncheck();
+  await expect(content.locator('image')).toHaveCount(1);
+  await page.getByRole('button', { name: '↶ Hoàn tác', exact: true }).click();
+  await expect(generated).toHaveCount(0);
+  await expect(layers).toHaveCount(1);
+  await expect(saveDraft).toBeDisabled();
+  await page.getByRole('button', { name: '↷ Làm lại', exact: true }).click();
+  await expect(generated).toHaveCount(count);
+  await save();
+  const traced = addedWalls();
+  assert.equal(traced.length, count);
+  assert.deepEqual(entry.draft.features.find(f => f.id === wall.id), wall);
+  assert.equal(entry.draft.rotationDegrees, 20);
+  assert.equal(entry.published, null);
+  for (const [x, y] of [[1.5, 4.4], [4, 4.4], [6, 4.4], [8.1, 4], [8.1, 1.5]]) {
+    assert.ok(distanceToTracedWalls(traced, x, y) < .18, `Trace the source wall at (${x}, ${y}) in local metres`);
+  }
+  assert.ok(distanceToTracedWalls(traced, 4.95, 4.4) > .5, 'Keep the doorway between the horizontal runs open');
+  assert.ok(distanceToTracedWalls(traced, 1.775, 1.375) > .5, 'Ignore the isolated black speck');
+  await page.reload();
+  await expect(generated).toHaveCount(count);
+  await autoWall.click();
+  await expect(page.getByRole('status')).toContainText(/đã có/i);
+  await expect(saveDraft).toBeDisabled();
+  await expect(generated).toHaveCount(count);
+  await layers.filter({ hasNotText: wall.label }).first().click();
+  await page.getByLabel('Tên hiển thị', { exact: true }).fill('Tường đã dò');
+  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
+  assert.equal(entry.published.features.filter(f => f.label === 'Tường đã dò').length, 1);
+  assert.deepEqual(entry.published.features, entry.draft.features);
+  assert.deepEqual(entry.source, source);
+  await svg.screenshot({ path: '.workstation-build/map-drawing-assist/auto-walls.png' });
+  scanPng = await mapImage(page, source.widthPx, source.heightPx, floor);
+  await resetDraft([wall]);
+  await autoWall.click();
+  await expect(page.getByRole('status')).toContainText(/không.*tường/i);
+  await expect(layers).toHaveCount(1);
+  await expect(saveDraft).toBeDisabled();
+
+  scanPng = await mapImage(page, source.widthPx / 2, source.heightPx);
+  await resetDraft([wall]);
+  await autoWall.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Kích thước ảnh quét' })).toBeVisible();
+  await expect(layers).toHaveCount(1);
+  await expect(saveDraft).toBeDisabled();
+}
 
 try {
   await page.goto(`${base}/admin/map?mapId=${mapId}&stage=presentation`);
@@ -289,9 +373,10 @@ try {
   assert.deepEqual(entry.published.features, entry.draft.features);
   assert.deepEqual(entry.published.features.find(f => f.id === landmark.id), landmark);
   await svg.screenshot({ path: '.workstation-build/map-drawing-assist/charging-stations.png' });
+  await checkAutomaticTracing();
   assert.ok(writes.every(item => item.path.startsWith(`/api/v1/maps/${mapId}/presentation`)));
   assert.deepEqual(errors, []);
-  console.log('PASS: drawing, mobile layout, charger icons, placement, undo/redo, linking, duplication, save/reload and publication.');
+  console.log('PASS: drawing, mobile layout, charging stations, automatic wall tracing, grouped undo/redo, editing, save/reload and publication.');
 } catch (error) {
   await page.screenshot({ path: '.workstation-build/map-drawing-assist/failure.png', fullPage: true });
   throw error;

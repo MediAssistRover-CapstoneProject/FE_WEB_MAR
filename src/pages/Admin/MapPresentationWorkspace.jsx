@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { featureNames, presentationFeatureKind } from '../../features/facility/mapPresentation.js';
 import MapPresentationCanvas from './MapPresentationCanvas.jsx';
 import MapRotationControls from './MapRotationControls.jsx';
@@ -21,6 +21,7 @@ const paths = {
   select: 'M5 3 19 13l-7 1-3 7Z', pan: 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',
   ROOM: 'M4 4h16v16H4ZM4 9h16', polygon: 'm12 3 9 7-4 11H7L3 10Z',
   WALL: 'm4 20 16-16M4 14l6 6M9 9l6 6M14 4l6 6',
+  trace: 'M3 20V9h7v6h10M15 2l1.5 3.5L20 7l-3.5 1.5L15 12l-1.5-3.5L10 7l3.5-1.5Z',
   LABEL: 'M4 5h16M12 5v15M8 20h8',
   CHARGER: 'M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16M3 21h18M13 6l-4 6h5l-3 5',
 };
@@ -28,7 +29,8 @@ function ToolIcon({ name }) { return <svg viewBox="0 0 24 24" fill="none" stroke
 
 export default function MapPresentationWorkspace(props) {
   const { entry, document, selected, selectedId, setSelectedId, tool, setTool, points, setPoints,
-    busy, dirty, locked, preview, setPreview, opacity, setOpacity, endpoints, rooms, imageUrl, imageError,
+    busy, saving, dirty, locked, preview, setPreview, opacity, setOpacity, endpoints, rooms, imageUrl, imageError,
+    traceWalls, tracingWalls, hasScanImage,
     zones, zoneLoadFailed, retryZones,
     error, notice, history, future, undo, redo, action, discardReload, update, change,
     finish, zoom, view, setView, svgRef, pointerDown, pointerMove, pointerUp, pointerLeave, featureDown,
@@ -46,6 +48,8 @@ export default function MapPresentationWorkspace(props) {
   const roomColors = roomColorsFor(document.features);
   const selectedRoomColor = roomFeature && roomColors[selected.id];
   const layers = document.features.filter(isVisibleMapFeature).reverse();
+  const previewDrawing = preview && layers.some(feature => feature.type === 'WALL' || feature.type === 'ROOM');
+  const scanOpacity = previewDrawing ? 0 : opacity;
   const activeTool = tool === 'align' ? ['align', 'Căn theo tường', '', points.length ? 'Chọn điểm thứ hai trên cùng đoạn tường để căn ngang/dọc.' : 'Bấm hai điểm cách xa nhau trên một đoạn tường thẳng.'] : tool === 'WALL' ? ['WALL', 'Tường liên tục', 'W', points.length ? 'Bấm góc tiếp theo để nối tường. Enter kết thúc, Esc thoát.' : 'Bấm điểm đầu, sau đó bấm lần lượt các góc. Giữ Shift để khóa ngang/dọc.'] : tools.find(t => t[0] === tool);
   const baseFont = Math.max(.05, Math.min(5, Math.min(entry.source.widthM, entry.source.heightM) / 35));
   const chooseTool = id => { setTool(id); setPoints([]); };
@@ -65,7 +69,7 @@ export default function MapPresentationWorkspace(props) {
         <span className={'mp-badge ' + (entry.published ? 'is-published' : '')}><i />{dirty ? 'Có thay đổi chưa lưu' : entry.published ? 'Đã áp dụng' : 'Bản nháp'}</span>
         <button className="mp-button" disabled={busy} onClick={discardReload} title="Tải lại từ máy chủ">Tải lại</button>
         <button className="mp-button" disabled={locked || !dirty && !!entry.revision} onClick={() => action('save')} title="Ctrl + S">Lưu nháp</button>
-        <button className="mp-button is-primary" disabled={locked || !layers.length && rotation === 0 && !entry.published} onClick={() => action('publish')}>{busy ? 'Đang lưu…' : 'Áp dụng bản đồ'}</button>
+        <button className="mp-button is-primary" disabled={locked || !layers.length && rotation === 0 && !entry.published} onClick={() => action('publish')}>{saving ? 'Đang lưu…' : 'Áp dụng bản đồ'}</button>
       </div>
     </header>
     {error && <p className="mp-error" role="alert">{error}</p>}{notice && <p className="mp-notice" role="status">{notice}</p>}
@@ -73,8 +77,11 @@ export default function MapPresentationWorkspace(props) {
     {!!props.removedRooms?.length && <p className="mp-notice" role="note">Có {props.removedRooms.length} phòng bị xóa khỏi bản vẽ: {props.removedRooms.map(room => room.roomName || room.label || room.roomCode).join(', ')}. Khi Áp dụng bản đồ, các điểm đến của phòng trên map này sẽ ngừng sử dụng; phòng ngừng hoạt động nếu không còn dùng trên map khác. Lưu nháp chưa thay đổi trạng thái phòng.</p>}
     {entry.sourceChanged && <p className="mp-error" role="alert">Map gốc đã thay đổi. Chọn đúng phiên bản map trong thư viện để tiếp tục.</p>}
     <div className="mp-toolbar" role="toolbar" aria-label="Công cụ chỉnh bản đồ">
-      <div className="mp-tool-list">{tools.map(([id, label, shortcut, hint], index) => <button key={id} className={index === 2 ? 'mp-tool-divider' : ''} type="button" aria-label={`${id === 'CHARGER' ? 'Đặt trạm sạc' : id === 'select' || id === 'pan' ? label : 'Vẽ ' + label.toLowerCase()} (${shortcut})`} title={`${hint} · ${shortcut}`} aria-pressed={tool === id} disabled={locked || preview} onClick={() => chooseTool(id)}><ToolIcon name={id} /><span>{label}</span><kbd>{shortcut}</kbd></button>)}</div>
-      <button className={'mp-button mp-preview-button' + (preview ? ' is-active' : '')} role="checkbox" aria-checked={preview} aria-label="Xem bản đẹp" onClick={() => { setPreview(!preview); setPoints([]); }}><span aria-hidden="true">◉</span>{preview ? 'Đang xem trước' : 'Xem trước'}</button>
+      <div className="mp-tool-list">{tools.map(([id, label, shortcut, hint], index) => <Fragment key={id}>
+        <button className={index === 2 ? 'mp-tool-divider' : ''} type="button" aria-label={`${id === 'CHARGER' ? 'Đặt trạm sạc' : id === 'select' || id === 'pan' ? label : 'Vẽ ' + label.toLowerCase()} (${shortcut})`} title={`${hint} · ${shortcut}`} aria-pressed={tool === id} disabled={locked || preview} onClick={() => chooseTool(id)}><ToolIcon name={id} /><span>{label}</span><kbd>{shortcut}</kbd></button>
+        {id === 'WALL' && <button type="button" disabled={locked || preview || !hasScanImage} onClick={traceWalls} aria-busy={tracingWalls} title="Vẽ tường theo các nét đen trên bản quét"><ToolIcon name="trace" /><span>{tracingWalls ? 'Đang vẽ tường…' : 'Tự vẽ tường'}</span></button>}
+      </Fragment>)}</div>
+      <button className={'mp-button mp-preview-button' + (preview ? ' is-active' : '')} role="checkbox" aria-checked={preview} aria-label="Xem bản đẹp" disabled={tracingWalls} onClick={() => { setPreview(!preview); setPoints([]); }}><span aria-hidden="true">◉</span>{preview ? 'Đang xem trước' : 'Xem trước'}</button>
     </div>
     <div className="mp-workspace">
       <section className={'mp-stage' + (tool === 'pan' || spacePanning ? ' is-panning' : '')}>
@@ -85,11 +92,11 @@ export default function MapPresentationWorkspace(props) {
         <MapRotationControls rotation={rotation} rotate={rotate} beginRotation={beginRotation} endRotation={endRotation} disabled={locked || preview} aligning={tool === 'align'} onAlign={() => chooseTool(tool === 'align' ? 'select' : 'align')} showGrid={showGrid} setShowGrid={setShowGrid} autoRotation={autoRotation}/>
         <div className="mp-tool-hint"><span className="mp-tool-dot" /><strong>{spacePanning ? 'Kéo bản đồ' : preview ? 'Xem trước bản đồ' : activeTool?.[1]}</strong><span>{spacePanning ? 'Thả Space để trở lại công cụ trước.' : preview ? 'Bỏ chọn Xem trước để tiếp tục chỉnh sửa.' : activeTool?.[3]}</span></div>
         {imageError && <p className="mp-error">Không tải được ảnh nền: {imageError}</p>}
-        <div className="mp-scroll"><MapPresentationCanvas source={entry.source} document={document} imageUrl={imageUrl} opacity={opacity} endpoints={showEndpoints ? endpoints : []} endpointSpan={Math.max(fitBounds.width, fitBounds.height)} labelsAboveOverlays
+        <div className="mp-scroll"><MapPresentationCanvas source={entry.source} document={document} imageUrl={imageUrl} opacity={scanOpacity} endpoints={showEndpoints ? endpoints : []} endpointSpan={Math.max(fitBounds.width, fitBounds.height)} labelsAboveOverlays
           zones={showZones ? zones : []} selectedId={selectedId} preview={preview} points={points} drawingTool={tool} drawingAssist={drawingAssist} drawingPreview={drawingPreview} svgRef={svgRef} contentRef={contentRef} showGrid={showGrid} viewBox={view ? `${view.x} ${view.y} ${view.width} ${view.height}` : undefined} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerLeave={pointerLeave} onPointerCancel={pointerCancel} onFeatureDown={featureDown} onVertexDown={(event, feature, index) => featureDown(event, feature, index)} /></div>
         {points.length > 0 && <div className="mp-drawing"><span>{tool === 'polygon' ? `${points.length} đỉnh đã chọn` : tool === 'WALL' ? 'Tiếp tục nối tường' : tool === 'align' ? 'Chọn điểm thứ hai trên tường' : 'Chọn điểm tiếp theo'}</span>{tool === 'polygon' && <button className="mp-button is-primary" disabled={points.length < 3} onClick={finish}>Hoàn tất vùng ↵</button>}{tool === 'WALL' && <button className="mp-button is-primary" aria-label="Kết thúc tường" onClick={finish}>Kết thúc tường ↵</button>}<button className="mp-button" onClick={pointerCancel}>Hủy <kbd>Esc</kbd></button></div>}
         <footer className="mp-map-controls">
-          <label>Map gốc<input aria-label="Độ mờ map gốc" type="range" min="0" max="1" step=".05" value={opacity} onChange={e => setOpacity(Number(e.target.value))} /><span>{Math.round(opacity * 100)}%</span></label>
+          <label>Map gốc<input aria-label="Độ mờ map gốc" type="range" min="0" max="1" step=".05" value={scanOpacity} disabled={previewDrawing} onChange={e => setOpacity(Number(e.target.value))} /><span>{Math.round(scanOpacity * 100)}%</span></label>
           <label className="mp-toggle mp-snap-toggle" title="Bắt dính vào góc và cạnh đã vẽ; giữ Alt để kéo tự do"><input type="checkbox" aria-label="Bắt dính" checked={!!snapEnabled} disabled={locked || preview} onChange={e => setSnapEnabled(e.target.checked)} />Bắt dính</label>
           <label className="mp-toggle" title="Hiện các vùng đã lưu ở bước Vùng"><input type="checkbox" checked={showZones} onChange={e => setShowZones(e.target.checked)} />Vùng</label>
           <label className="mp-toggle" title="Hiện điểm đích để đối chiếu vị trí."><input type="checkbox" checked={showEndpoints} onChange={e => setShowEndpoints(e.target.checked)} />Điểm đích</label>

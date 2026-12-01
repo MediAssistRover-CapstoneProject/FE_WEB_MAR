@@ -35,10 +35,10 @@ export const featureCenter = feature => ({ x: feature.points.reduce((n, p) => n 
 export function rectangle(a, b) {
   return [{ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y) }, { x: Math.max(a.x, b.x), y: Math.min(a.y, b.y) }, { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y) }, { x: Math.min(a.x, b.x), y: Math.max(a.y, b.y) }];
 }
-export function newFeature(kind, points, source) {
+export function newFeature(kind, points, source, id = newFeatureId(kind)) {
   const type = kind === 'CHARGER' ? 'LANDMARK' : kind;
   const scale = Math.max(.05, Math.min(source.widthM, source.heightM) / 35);
-  return { id: newFeatureId(kind), type, label: type === 'DOOR' ? '' : featureNames[kind], color: ({ ROOM: '#dbeafe', CORRIDOR: '#e2e8f0', WALL: '#334155', DOOR: '#334155', LABEL: '#334155', LANDMARK: '#7c3aed', CHARGER: '#047857' })[kind], points, lineWidthM: type === 'DOOR' ? .02 : Math.min(2, Math.max(.01, Math.round(scale / 3 * 100) / 100)), fontSizeM: Math.min(5, Math.max(.05, Math.round(scale * 100) / 100)), endpointId: null,
+  return { id, type, label: type === 'DOOR' ? '' : featureNames[kind], color: ({ ROOM: '#dbeafe', CORRIDOR: '#e2e8f0', WALL: '#334155', DOOR: '#334155', LABEL: '#334155', LANDMARK: '#7c3aed', CHARGER: '#047857' })[kind], points, lineWidthM: type === 'DOOR' ? .02 : Math.min(2, Math.max(.01, Math.round(scale / 3 * 100) / 100)), fontSizeM: Math.min(5, Math.max(.05, Math.round(scale * 100) / 100)), endpointId: null,
     roomId: null, roomCode: null, roomName: null, roomType: null, departmentCode: type === 'ROOM' ? DEFAULT_ROOM_DEPARTMENT_CODE : null, roomDescription: null, roomPublicVisible: null };
 }
 export function presentationIssues(document, source) {
