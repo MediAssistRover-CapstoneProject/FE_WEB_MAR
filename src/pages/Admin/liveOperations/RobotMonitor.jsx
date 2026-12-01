@@ -27,7 +27,11 @@ import BrandMark from '../../../components/BrandMark.jsx';
 import './robotMonitor.css';
 
 const dateTime = value => value ? new Date(value).toLocaleString('vi-VN') : 'Chưa ghi nhận';
-const LiveMap3D = lazy(() => import('./LiveMap3D.jsx'));
+const LiveMap3D = lazy(() => import('./LiveMap3D.jsx').catch(() => ({ default: LiveMap3DUnavailable })));
+
+function LiveMap3DUnavailable() {
+  return <p className="rm-caption" role="alert">Không tải được trình xem 3D. Tải lại trang để thử lại hoặc chọn 2D.</p>;
+}
 
 const FacilityOverlay = memo(function FacilityOverlay({ zones, endpoints, radius }) {
   return <g className="rm-facility-overlay">
@@ -237,10 +241,9 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
     {stepDetail}
     <div className="rm-map-canvas" data-map-view={viewMode === '3d' ? '3d' : published ? 'published' : 'original'}>
       {saved && viewMode === '3d' ? <Suspense fallback={<p role="status">Đang tải trình xem 3D…</p>}>
-        <LiveMap3D asset={saved} position={displayPosition} heading={displayPose?.yawRad - meta.origin_yaw_rad}
+        <LiveMap3D asset={saved} presentation={published} position={displayPosition} heading={displayPose?.yawRad - meta.origin_yaw_rad}
           live={view.live} path={validPlan ? planPoints : null} destination={destination} endpoints={mapPoints} zones={mapZones}
-          charger={charger} pointRadiusM={pointRadius / pixelsPerMeter}
-          rotationDegrees={published?.document.rotationDegrees ?? null} viewReset={viewReset} />
+          charger={charger} pointRadiusM={pointRadius / pixelsPerMeter} viewReset={viewReset} />
       </Suspense> : saved && published ? <MapPresentationCanvas source={published.source} document={published.document} preview labelsAboveOverlays
         imageUrl={scan.url || saved.url}
         endpointSpan={fittedSpan / pixelsPerMeter}
@@ -256,8 +259,11 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
       {chargerOpen && <>Điểm sạc robot đang hướng tới · <strong>{charger.name || 'Điểm sạc đã chọn'}</strong></>}
     </div>
     {showZones && currentZones?.error && <p className="rm-caption" role="status">Chưa cập nhật được vùng trên bản đồ. Hãy bấm Làm mới để thử lại.</p>}
-    {saved && viewMode === '3d' && <p className="rm-caption">Mặt bằng 3D từ ảnh gốc. Chiều cao vật cản minh họa 1,2 m. Kéo để xoay, cuộn để thu phóng.</p>}
-    {saved && viewMode === '2d' && <p className="rm-caption rm-presentation-status" role="status">{published ? 'Đang dùng giao diện bản đồ đã áp dụng.' : presentationNotice || 'Giao diện không khớp phiên bản map này. Đang hiển thị map gốc.'} {!published && mapId && <Link to={`/admin/map?mapId=${encodeURIComponent(mapId)}&stage=presentation`}>Mở chỉnh sửa và áp dụng bản đồ →</Link>}</p>}
+    {saved && <p className="rm-caption rm-presentation-status" role="status">
+      {published ? 'Đang dùng giao diện bản đồ đã áp dụng.' : presentationNotice || 'Giao diện không khớp phiên bản map này. Đang hiển thị map gốc.'}
+      {viewMode === '3d' && ' Tường minh họa cao 1,2 m. Kéo để xoay, cuộn để thu phóng.'}
+      {!published && mapId && <> <Link to={`/admin/map?mapId=${encodeURIComponent(mapId)}&stage=presentation`}>Mở chỉnh sửa và áp dụng bản đồ →</Link></>}
+    </p>}
     <div className="rm-legend">
       {visibleZoneTypes.map(type => <span key={type}><i className="rm-zone-key" style={{ color: zoneColors[type] || '#7c3aed' }} />{ZONE_CATEGORIES[type] || 'Vùng'}</span>)}
       {mapPoints.length > 0 && <span><i className="rm-endpoint-key" />Điểm đích</span>}

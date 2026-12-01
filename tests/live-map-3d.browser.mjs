@@ -9,6 +9,11 @@ const source={mapId:id(1),assetHash:'a'.repeat(64),widthM:10,heightM:6,widthPx:2
 const r=.05,c=Math.cos(.4),s=Math.sin(.4),h=120;
 const metadata={map_id:id(1),asset_hash:source.assetHash,width_m:10,height_m:6,width_px:200,height_px:120,resolution_m_per_pixel:r,origin_x_m:-2,origin_y_m:3,origin_yaw_rad:.4,frame_id:'map',pixel_center_to_map:[[r*c,r*s,-2+r*c*.5-r*s*(h-.5)],[r*s,-r*c,3+r*s*.5+r*c*(h-.5)],[0,0,1]]};
 let published={source:structuredClone(source),revision:3,document:{schemaVersion:1,backgroundColor:'#fff',rotationDegrees:-37.6,features:[]}},presentationStatus=200;
+const drawnRoom = { id: 'drawn-room', type: 'ROOM', label: 'Phòng đã vẽ', color: '#0d9488',
+  points: [{ x: 3.3, y: 2.7 }, { x: 6.1, y: 2.7 }, { x: 6.1, y: 4.1 }, { x: 3.3, y: 4.1 }],
+  lineWidthM: .04, fontSizeM: .18 };
+const drawnWall = { id: 'drawn-wall', type: 'WALL', label: '', color: '#db2777',
+  points: [{ x: 3.3, y: 2.7 }, { x: 3.3, y: 4.1 }, { x: 6.1, y: 4.1 }], lineWidthM: .12, fontSizeM: .18 };
 const robot={robotId:id(2),currentMapId:id(1),mapAssetHash:source.assetHash,robotName:'MAR-01',status:'BUSY'};
 const job={jobId:id(3),robotId:id(2),status:'RUNNING',jobCode:'3D-TEST',schemaVersion:3,beOrchestrated:true,inputJson:{endpointId:id(5)}};
 const endpoint={endpointId:id(5),mapId:id(1),endpointName:'Phòng khám',active:true,...localToWorld({x:6,y:2},source)};
@@ -25,6 +30,27 @@ const png=Buffer.from(await page.evaluate(()=>{
   x.beginPath();x.moveTo(-10,-30);x.lineTo(-10,5);x.moveTo(20,30);x.lineTo(20,-5);x.stroke();
   return c.toDataURL().split(',')[1];
 }),'base64');
+
+const mapPixels = screenshot => page.evaluate(async encoded => {
+  const image = new Image();
+  image.src = 'data:image/png;base64,' + encoded;
+  await image.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const context = canvas.getContext('2d');
+  context.drawImage(image, 0, 0);
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  let grayPixels = 0, chargerPixels = 0, editedWallPixels = 0, editedRoomPixels = 0;
+  for (let index = 0; index < data.length; index += 4) {
+    const red = data[index], green = data[index + 1], blue = data[index + 2];
+    if ([red, green, blue].every(value => Math.abs(value - 205) < 2)) grayPixels++;
+    if (Math.abs(red - 109) < 8 && Math.abs(green - 40) < 8 && Math.abs(blue - 217) < 8) chargerPixels++;
+    if (red > 135 && red > green * 1.5 && blue > green * 1.3) editedWallPixels++;
+    if (red > 195 && green > red + 5 && blue > red + 5 && green >= blue && green - blue < 5) editedRoomPixels++;
+  }
+  return { grayPixels, chargerPixels, editedWallPixels, editedRoomPixels, total: canvas.width * canvas.height };
+}, screenshot.toString('base64'));
 await page.route('**/api/v1/**',async route=>{
   const request=route.request(),path=new URL(request.url()).pathname;
   const reply=(value,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(value)});
@@ -54,36 +80,51 @@ try{
   await expect(canvas).toBeVisible({timeout:20000});await expect(map.getByRole('status')).toHaveCount(0);
   await expect(view).toHaveAttribute('data-map-rotation','-37.6');await expect(view).toHaveAttribute('data-map-projection','orthographic');
   const screenshot=await canvas.screenshot({path:'.workstation-build/live-map-3d/aligned-desktop.png'});
-  const grayPixels=await page.evaluate(async encoded=>{
-    const img=new Image();img.src='data:image/png;base64,'+encoded;await img.decode();
-    const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const ctx=c.getContext('2d');ctx.drawImage(img,0,0);
-    const d=ctx.getImageData(0,0,c.width,c.height).data;let count=0,chargerPixels=0;
-    for(let i=0;i<d.length;i+=4){
-      if(Math.abs(d[i]-205)<2&&Math.abs(d[i+1]-205)<2&&Math.abs(d[i+2]-205)<2)count++;
-      if(Math.abs(d[i]-109)<8&&Math.abs(d[i+1]-40)<8&&Math.abs(d[i+2]-217)<8)chargerPixels++;
-    }
-    return {count,total:c.width*c.height,chargerPixels};
-  },screenshot.toString('base64'));
+  const scanned = await mapPixels(screenshot);
   // Lit wall edges can contain isolated grey pixels; a padding plane covers a
   // substantial connected area rather than this small antialiasing allowance.
-  assert.ok(grayPixels.count<grayPixels.total*.01,`Exterior grey sheet remains: ${grayPixels.count}/${grayPixels.total} pixels`);
-  assert.ok(grayPixels.chargerPixels>0,'The target charger is highlighted inside the rendered 3D scene');
+  assert.ok(scanned.grayPixels < scanned.total * .01, 'Exterior scan padding is hidden');
+  assert.ok(scanned.chargerPixels > 0, 'The target charger is highlighted inside the rendered 3D scene');
   await expect(page.locator('.rm-legend')).toContainText('Điểm sạc · Trạm sạc');
   for(const name of ['Điểm đích','Vùng']){const button=page.getByRole('button',{name,exact:true});await button.click();await expect(button).toHaveAttribute('aria-pressed','false');await button.click();}
   const original=await canvas.elementHandle();
-  published.document.rotationDegrees=52.4;await page.getByRole('button',{name:'Làm mới',exact:true}).click();
+  published.document.rotationDegrees = 52.4;
+  published.document.features = [drawnRoom, drawnWall];
+  published.revision++;
+  await page.getByRole('button',{name:'Làm mới',exact:true}).click();
   await expect(view).toHaveAttribute('data-map-rotation','52.4');
-  assert.ok(await original.evaluate(el=>el.isConnected),'Published rotation must update the same scene');
+  const edited = await mapPixels(await canvas.screenshot({ path: '.workstation-build/live-map-3d/published-desktop.png' }));
+  assert.ok(edited.editedWallPixels > scanned.editedWallPixels + 100, 'The published wall is visible in 3D');
+  assert.ok(edited.editedRoomPixels > scanned.editedRoomPixels + 100,
+    `The published room is visible in 3D (${edited.editedRoomPixels} colored pixels after editing, ${scanned.editedRoomPixels} before)`);
+  assert.ok(edited.chargerPixels > 0, 'The target charger stays on the edited map');
+  await expect(view).toHaveAttribute('data-map-source', 'published');
+  assert.ok(await original.evaluate(el=>el.isConnected),'Published drawing updates the same scene');
   await page.getByRole('button',{name:'Căn thẳng',exact:true}).click();await expect(view).toHaveAttribute('data-map-rotation','52.4');
   metadata.asset_hash='b'.repeat(64);published.source.assetHash=metadata.asset_hash;robot.mapAssetHash=metadata.asset_hash;
   await page.getByRole('button',{name:'Làm mới',exact:true}).click();
   await expect.poll(()=>original.evaluate(el=>el.isConnected)).toBe(false);
   await expect(canvas).toBeVisible();await expect(map.getByRole('status')).toHaveCount(0);
+  await expect(view).toHaveAttribute('data-map-source', 'published');
+  published.source.assetHash = source.assetHash;
+  await page.getByRole('button',{name:'Làm mới',exact:true}).click();
+  await expect(view).toHaveAttribute('data-map-source', 'original');
   presentationStatus=404;await page.getByRole('button',{name:'Làm mới',exact:true}).click();
   await expect.poll(async()=>Math.abs(Number(await view.getAttribute('data-map-rotation'))+37.6)).toBeLessThan(1);
   await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   await canvas.screenshot({path:'.workstation-build/live-map-3d/aligned-mobile.png'});
   await page.getByRole('button',{name:'2D',exact:true}).click();await expect(map.locator('svg image')).toBeVisible();
+
+  await page.route(/\/LiveMap3D(?:\.jsx|-[^/]+\.js)(?:\?|$)/, route => route.fulfill({
+    status: 504, contentType: 'text/plain', body: 'Outdated Optimize Dep',
+  }));
+  await page.reload();
+  await expect(map.locator('svg image')).toBeVisible();
+  await page.getByRole('button',{name:'3D',exact:true}).click();
+  await expect(map.getByRole('alert')).toHaveText('Không tải được trình xem 3D. Tải lại trang để thử lại hoặc chọn 2D.');
+  await page.getByRole('button',{name:'2D',exact:true}).click();
+  await expect(map.locator('svg image')).toBeVisible();
+
   assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
-  console.log('PASS: WebGL 3D has no exterior grey plane, published/fallback orientation, orthographic view, reset, point/zone toggles, asset replacement, mobile and 2D return. No server writes.');
+  console.log('PASS: WebGL 3D renders the published room, wall and orientation. A missing or stale presentation uses the scan. The 2D map remains accessible after a 3D module load failure. No server writes.');
 }finally{await browser.close();}

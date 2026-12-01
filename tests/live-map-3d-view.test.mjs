@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Group, Vector3 } from 'three';
-import { mapRotation3D, mapPoint3D, visibleFloorBounds } from '../src/features/operations/liveMap3dView.js';
+import { localPoint3D, mapRotation3D, mapPoint3D, visibleFloorBounds } from '../src/features/operations/liveMap3dView.js';
 import { maskExteriorUnknown } from '../src/features/facility/mapDisplayImage.js';
+import { localToWorld } from '../src/features/facility/mapPresentation.js';
 import { imagePoint } from '../src/features/operations/monitorGeometry.js';
 
 const near=(a,b,e=1e-8)=>assert.ok(Math.abs(a-b)<e,`${a} != ${b}`);
@@ -24,6 +25,18 @@ test('one Three.js rotation keeps robot, destination, route, zone and wall in th
     const robot=transformed[0],zoneVertex=mapPoint3D(positions[0],meta,angle);near(robot.x,zoneVertex.x);near(robot.z,zoneVertex.z);
   }
   assert.deepEqual(positions,original);
+});
+test('an edited corner and a robot pose at that location share the same 3D coordinates', () => {
+  const source = { widthM: 10, heightM: 6, originXM: -2, originYM: 3, originYawRad: .4 };
+  const r = .05, c = Math.cos(source.originYawRad), s = Math.sin(source.originYawRad), height = 120;
+  const meta = { width_px: 200, height_px: height, resolution_m_per_pixel: r,
+    pixel_center_to_map: [[r * c, r * s, -2 + r * c * .5 - r * s * (height - .5)],
+      [r * s, -r * c, 3 + r * s * .5 + r * c * (height - .5)], [0, 0, 1]] };
+  const corner = { x: 3.3, y: 4.1 };
+  const edited = localPoint3D(corner, source);
+  const pose = mapPoint3D(imagePoint(localToWorld(corner, source), meta), meta);
+  near(edited.x, pose.x);
+  near(edited.z, pose.z);
 });
 test('3D camera fitting ignores exterior padding but retains the full visible floor and wall cells',()=>{
   const width=10,height=10,data=new Uint8ClampedArray(width*height*4);

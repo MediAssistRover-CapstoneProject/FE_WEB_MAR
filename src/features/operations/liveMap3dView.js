@@ -14,6 +14,11 @@ export function mapPoint3D(point, metadata, degrees = 0) {
   return { x: c * x - s * z, z: s * x + c * z };
 }
 
+// The editor measures metres from the bottom-left corner of the map.
+export function localPoint3D(point, source) {
+  return { x: point.x - source.widthM / 2, z: source.heightM / 2 - point.y };
+}
+
 export function visibleFloorBounds(image, scale, degrees = 0) {
   const { data, width, height } = image;
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
