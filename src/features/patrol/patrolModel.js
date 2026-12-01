@@ -62,21 +62,50 @@ export function patrolTemplateInputs(draft) {
 }
 
 export function patrolJobCheckpoints(detail, catalog = {}) {
-  const bindings = detail?.job?.inputJson?.checkpoints;
+  const job = detail?.job;
+  const bindings = job?.inputJson?.checkpoints;
   if (!Array.isArray(bindings)) return [];
   const steps = [...(detail.steps || [])].sort((a, b) => (a.executionSequenceNo || 0) - (b.executionSequenceNo || 0));
-  const selected = steps.find(step => step.jobStepId === detail.job.selectedJobStepId) || steps.find(step => step.stepId === detail.patrol?.selectedStepId && ['RUNNING', 'READY', 'DISPATCHED', 'WAITING'].includes(step.status));
-  return bindings.map((point, index) => {
-    const number = index + 1;
-    const technical = steps.filter(step => new RegExp(`^(?:CHECKPOINT|MOVE|SENSE|GROUP)_${number}(?:_|$)`).test(step.stepCodeSnapshot || ''));
-    const current = !['SUCCEEDED','FAILED','CANCELLED'].includes(detail.job.status) && selected && technical.includes(selected);
-    const visited = technical.filter(step => step.selectedAt || step.startedAt || step.endedAt || !['PENDING','NOT_VISITED'].includes(step.status));
+  const patrolStepId = detail.patrol?.selectedStepId;
+  const selected = (job.selectedJobStepId && steps.find(step => step.jobStepId === job.selectedJobStepId))
+    || (patrolStepId && steps.find(step => step.jobStepId === patrolStepId))
+    || (patrolStepId && steps.find(step => step.stepId === patrolStepId && ['RUNNING', 'READY', 'DISPATCHED', 'WAITING'].includes(step.status)));
+  const terminal = ['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(job.status);
+  const round = detail.patrol?.round;
+  // Each round starts with a new visit of the template's first checkpoint.
+  const roundStart = round > 1 && steps.find(step => step.stepCodeSnapshot === 'CHECKPOINT_1' && step.visitNo === round);
+  const groups = bindings.map(() => ({ technical: [], visited: [] }));
+  const order = new Set();
+  for (const step of steps) {
+    const bindingIndex = Number(/^(?:CHECKPOINT|MOVE|SENSE|GROUP)_(\d+)(?:_|$)/.exec(step.stepCodeSnapshot)?.[1]) - 1;
+    const group = groups[bindingIndex];
+    if (!group) continue;
+    group.technical.push(step);
+    if (roundStart && step.executionSequenceNo < roundStart.executionSequenceNo) continue;
+    // Steps waiting on a branch already have a sequence number before execution.
+    if (step !== selected && !step.selectedAt && !step.startedAt && !step.endedAt && ['PENDING', 'NOT_VISITED'].includes(step.status)) continue;
+    group.visited.push(step);
+    order.add(bindingIndex);
+  }
+  for (const bindingIndex of bindings.keys()) order.add(bindingIndex);
+
+  return Array.from(order, (bindingIndex, index) => {
+    const point = bindings[bindingIndex];
+    const { technical, visited } = groups[bindingIndex];
+    const current = !terminal && visited.includes(selected);
     const latest = visited.at(-1);
-    const phase = current ? selected.stepTypeSnapshot === 'EXECUTE_SENSING' ? 'Đang quan sát' : selected.stepTypeSnapshot === 'MOVE' ? 'Đang di chuyển' : 'Đang chọn điểm khả dụng' : latest?.errorCode || latest?.status === 'FAILED' ? 'Cần kiểm tra' : latest?.stepTypeSnapshot === 'EXECUTE_SENSING' && latest.status === 'SUCCEEDED' ? 'Đã quan sát' : 'Chờ thực hiện';
-    const concrete = [...technical].reverse().find(step => step.stepTypeSnapshot === 'MOVE' && step.resolvedInputsJson?.endpoint_id)?.resolvedInputsJson?.endpoint_id;
-    const snapshot = detail.job.contextJson?.patrol_checkpoint_snapshot?.checkpoints?.[index];
+    let phase = 'Chờ thực hiện';
+    if (current) {
+      phase = { EXECUTE_SENSING: 'Đang quan sát', MOVE: 'Đang di chuyển' }[selected.stepTypeSnapshot] ?? 'Đang chọn điểm khả dụng';
+    } else if (latest?.errorCode || latest?.status === 'FAILED') {
+      phase = 'Cần kiểm tra';
+    } else if (latest?.stepTypeSnapshot === 'EXECUTE_SENSING' && latest.status === 'SUCCEEDED') {
+      phase = 'Đã quan sát';
+    }
+    const move = visited.findLast(step => step.stepTypeSnapshot === 'MOVE' && step.resolvedInputsJson?.endpoint_id);
+    const snapshot = job.contextJson?.patrol_checkpoint_snapshot?.checkpoints?.[bindingIndex];
     const frozenLabel = snapshot?.target_mode === 'ENDPOINT_GROUP' ? snapshot.endpoint_group_name : snapshot?.endpoint?.endpoint_name || snapshot?.endpoint?.endpoint_code;
-    return { ...point, index: number, label: frozenLabel || patrolCheckpointLabel(point, catalog), phase, current, technical, concreteEndpointId: concrete };
+    return { ...point, index: index + 1, routeIndex: bindingIndex + 1, label: frozenLabel || patrolCheckpointLabel(point, catalog), phase, current, technical, concreteEndpointId: move?.resolvedInputsJson.endpoint_id };
   });
 }
 export function patrolTemplateErrors(draft, catalog = {}) {

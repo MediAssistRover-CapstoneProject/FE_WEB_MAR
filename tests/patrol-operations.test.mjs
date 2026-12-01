@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { allPatrolPages, patrolApi } from '../src/features/patrol/patrolApi.js';
-import { newPatrolDispatch, patrolDraftErrors, patrolHoldSummary, patrolReadiness, patrolRoute } from '../src/features/patrol/patrolModel.js';
+import { newPatrolDispatch, patrolDraftErrors, patrolHoldSummary, patrolJobCheckpoints, patrolReadiness, patrolRoute } from '../src/features/patrol/patrolModel.js';
 import { resumeDispatch } from '../src/features/workflows/dispatchModel.js';
 
 const workflow = { workflowId: 'wf-1', workflowCode: 'WF_PATROL_A', workflowName: 'Tầng 1', serviceType: 'PATROL', status: 'PUBLISHED', acceptsNewJobs: true, startStepId: 'move-b', defaultInputsJson: { map_id: 'map-1', patrol_repeat_count: 0 } };
@@ -27,6 +27,59 @@ test('patrol preview follows the executable success chain and pairs sensing with
   assert.equal(route.checkpoints[1].zoneId, 'zone-1');
   assert.equal(route.continuous, true);
   assert.deepEqual(route.issues, []);
+});
+
+test('patrol progress follows recorded visits and keeps upcoming stops in their configured order', () => {
+  const job = {
+    status: 'RUNNING',
+    selectedJobStepId: 'observe-c',
+    inputJson: { checkpoints: [
+      { endpoint_id: 'a' }, { endpoint_group_id: 'group-c' }, { endpoint_id: 's' }, { endpoint_id: 'd' },
+    ] },
+    contextJson: { patrol_checkpoint_snapshot: { checkpoints: [
+      { target_mode: 'ENDPOINT', endpoint: { endpoint_id: 'a', endpoint_name: 'A' } },
+      { target_mode: 'ENDPOINT_GROUP', endpoint_group_id: 'group-c', endpoint_group_name: 'C' },
+      { target_mode: 'ENDPOINT', endpoint: { endpoint_id: 's', endpoint_name: 'S' } },
+      { target_mode: 'ENDPOINT', endpoint: { endpoint_id: 'd', endpoint_name: 'D' } },
+    ] } },
+  };
+  const progress = [
+    { jobStepId: 'observe-c', stepCodeSnapshot: 'SENSE_2', stepTypeSnapshot: 'EXECUTE_SENSING', executionSequenceNo: 20, status: 'RUNNING' },
+    { jobStepId: 'move-a', stepCodeSnapshot: 'MOVE_1', stepTypeSnapshot: 'MOVE', executionSequenceNo: 1, status: 'PENDING' },
+    { jobStepId: 'observe-s', stepCodeSnapshot: 'SENSE_3', stepTypeSnapshot: 'EXECUTE_SENSING', executionSequenceNo: 18, status: 'SUCCEEDED' },
+    { jobStepId: 'move-c', stepCodeSnapshot: 'GROUP_2_MOVE', stepTypeSnapshot: 'MOVE', executionSequenceNo: 19, status: 'SUCCEEDED', resolvedInputsJson: { endpoint_id: 'c-fallback' } },
+  ];
+  assert.deepEqual(patrolJobCheckpoints({ job }).map(point => point.label), ['A', 'C', 'S', 'D']);
+
+  const checkpoints = patrolJobCheckpoints({ job, steps: progress });
+  assert.deepEqual(checkpoints.map(point => [point.index, point.label, point.phase]), [
+    [1, 'S', 'Đã quan sát'],
+    [2, 'C', 'Đang quan sát'],
+    [3, 'A', 'Chờ thực hiện'],
+    [4, 'D', 'Chờ thực hiện'],
+  ]);
+  assert.equal(checkpoints.find(point => point.current)?.label, 'C');
+  assert.equal(checkpoints[1].concreteEndpointId, 'c-fallback');
+  assert.deepEqual(checkpoints[1].technical.map(step => step.jobStepId), ['move-c', 'observe-c']);
+});
+
+test('patrol progress starts a new round without carrying over previous observations', () => {
+  const job = { status: 'RUNNING', inputJson: { checkpoints: [
+    { endpoint_id: 'a' }, { endpoint_group_id: 'group-c' }, { endpoint_id: 's' },
+  ] } };
+  const progress = [
+    { jobStepId: 'previous-c-move', stepCodeSnapshot: 'GROUP_2_MOVE', stepTypeSnapshot: 'MOVE', executionSequenceNo: 16, status: 'SUCCEEDED', resolvedInputsJson: { endpoint_id: 'c-fallback' } },
+    { jobStepId: 'previous-c-sense', stepCodeSnapshot: 'SENSE_2', stepTypeSnapshot: 'EXECUTE_SENSING', executionSequenceNo: 17, status: 'SUCCEEDED' },
+    { jobStepId: 'previous-s-sense', stepCodeSnapshot: 'SENSE_3', stepTypeSnapshot: 'EXECUTE_SENSING', executionSequenceNo: 25, status: 'SUCCEEDED' },
+    { jobStepId: 'round-start', stepCodeSnapshot: 'CHECKPOINT_1', visitNo: 2, executionSequenceNo: 26, status: 'SUCCEEDED' },
+    { jobStepId: 'current-move', stepId: 'move-definition', stepCodeSnapshot: 'MOVE_1', stepTypeSnapshot: 'MOVE', executionSequenceNo: 27, status: 'RUNNING' },
+  ];
+  const patrol = { round: 2, selectedStepId: 'current-move' };
+  const checkpoints = patrolJobCheckpoints({ job, patrol, steps: progress });
+  assert.deepEqual(checkpoints.map(point => point.phase), ['Đang di chuyển', 'Chờ thực hiện', 'Chờ thực hiện']);
+  assert.equal(checkpoints.find(point => point.current)?.endpoint_id, 'a');
+  assert.equal(checkpoints[1].concreteEndpointId, undefined);
+  assert.equal(checkpoints[1].technical.length, 2);
 });
 
 test('a conditional branch cannot be presented as a ready fixed patrol route', () => {
