@@ -101,7 +101,7 @@ try {
   const mapPage = await context.newPage();
   mapPage.on('pageerror', error => errors.push(error.message));
   await mapPage.goto((process.env.TEST_URL || 'http://localhost:5173') + '/admin/map?mapId=m1&stage=endpoint');
-  await mapPage.getByLabel('Điểm đã lưu', { exact: true }).selectOption('p1');
+  await mapPage.getByRole('button', { name: /Điểm p1/ }).click();
   assert.deepEqual(await fields(mapPage), roomFields, 'Both edit screens share labels, field types and required constraints');
   await mapPage.close();
   await detail.getByRole('form', { name: 'Chỉnh sửa điểm đến' }).getByRole('button', { name: 'Bỏ thay đổi', exact: true }).click();

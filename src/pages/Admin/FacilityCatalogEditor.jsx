@@ -26,7 +26,7 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
   const navigate=useNavigate();
   const canManageCatalog=getSession()?.account?.role==='ADMIN';
   const [catalog,setCatalog]=useState(emptyCatalog),[mapId,setMapId]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false),[ready,setReady]=useState(false);
-  const [zone,setZone]=useState(zoneDefault),[endpoint,setEndpoint]=useState(endpointDefault);
+  const [zone,setZone]=useState(zoneDefault),[endpoint,setEndpoint]=useState(null);
   const [localTab, setLocalTab] = useState('point');
   const endpointTab = selectedTab ?? localTab;
   const [drawing,setDrawing]=useState(false);
@@ -39,7 +39,7 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
   mapSelection.current={initialMapId,onMapChange};
   useEffect(()=>{if(ready)mapSelection.current.onMapChange?.(mapId);},[mapId,ready]);
   useEffect(()=>setDrawing(false),[stage,mapId]);
-  useEffect(()=>{setZone({...zoneDefault});setEndpoint({...endpointDefault});},[mapId]);
+  useEffect(()=>{setZone({...zoneDefault});setEndpoint(null);},[mapId]);
   useEffect(()=>{
     if(!mapId)return;
     const abort=new AbortController();
@@ -158,8 +158,8 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
       setDrawing(false);
     },active?'Đã kích hoạt lại vùng '+target.zoneCode+'.':'Đã ngừng hoạt động vùng '+target.zoneCode+'.').catch(()=>{});
   };
-  const dirty=map&&endpointDraftDirty(endpoint,map,endpoints,zones,rooms);
-  const savedEndpoint=endpoints.find(p=>p.endpointId===endpoint.endpointId);
+  const dirty=map&&endpoint&&endpointDraftDirty(endpoint,map,endpoints,zones,rooms);
+  const savedEndpoint=endpoints.find(p=>p.endpointId===endpoint?.endpointId);
   const endpointStateDirty=!!dirty&&JSON.stringify(endpoint)!==JSON.stringify(savedEndpoint);
   const toggleEndpointActive=async()=>{
     if(!savedEndpoint||busy||writeLock.current||endpointStateDirty||map?.status==='ARCHIVED')return;
@@ -169,7 +169,7 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
       if(result?.endpointId!==point.endpointId||result.mapId!==point.mapId||result.active!==active)throw Error('Máy chủ chưa xác nhận trạng thái của đúng điểm đích.');
       if(!mounted.current)return;
       upsert('endpoints','endpointId',result);
-      setEndpoint(current=>current.endpointId===point.endpointId?{...result}:current);
+      setEndpoint(current=>current?.endpointId===point.endpointId?{...result}:current);
       setDrawing(false);
     },active?'Đã kích hoạt lại điểm '+point.endpointCode+'.':'Đã ngừng sử dụng điểm '+point.endpointCode+'.').catch(()=>{});
   };
@@ -191,7 +191,7 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
         const data=await fetchCatalog();
         if(!mounted.current)return;
         setCatalog(data);setMapId(created.mapId);
-        setZone({...zoneDefault});setEndpoint({...endpointDefault});
+        setZone({...zoneDefault});setEndpoint(null);
         setStatus('Đã mở bản đồ tương thích. Kiểm tra vùng và nhóm điểm trước khi kích hoạt.');
       }catch(error){if(!mounted.current)return;setStatus('Đã tạo bản đồ '+created.mapId+', nhưng chưa tải lại được danh mục: '+error.message+'. Không tạo lại bản sao.');}
       setCheckRevision(v=>v+1);
@@ -215,23 +215,24 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
     for(const point of privatePoints){
       const result=await saveValidatedEndpoint(api,{...point,publicVisible:true},map,zones,rooms);
       upsert('endpoints','endpointId',result);
-      if(endpoint.endpointId===result.endpointId)setEndpoint({...result});
+      if(endpoint?.endpointId===result.endpointId)setEndpoint({...result});
     }
     window.dispatchEvent(new Event('mediassist-facility-updated'));
   }).catch(()=>{});
+  const navigationCheck=map&&<section className="ls-panel" aria-label="Khả năng nạp map dẫn đường">
+        <div className="ls-actions"><strong>{mapCheck.mapId!==mapId||mapCheck.loading?'Đang kiểm tra map dẫn đường…':mapVerified?'Map tương thích để nạp dẫn đường':mapUnsafe?'Map cần bản sao tương thích dẫn đường':'Chưa xác minh được khả năng dẫn đường'}</strong><button type="button" className="ls-btn small" disabled={busy||mapCheck.loading} onClick={()=>setCheckRevision(v=>v+1)}>Kiểm tra lại khả năng dẫn đường</button></div>
+        {mapCheck.mapId===mapId&&mapCheck.error&&<p className="ls-error" role="alert">Không đọc được metadata: {mapCheck.error}</p>}
+        {mapUnsafe&&<><p>Ngưỡng ô trống của map này không phù hợp khi nạp lại. BE có thể tạo một map nháp mới tương thích, giữ nguyên map gốc và sao chép điểm đích. Vùng, nhóm điểm và liên kết phòng không được sao chép; cần thiết lập lại trên bản mới.</p><button type="button" className="ls-btn primary" disabled={busy||dirty||map.status==='ARCHIVED'||!!copyPending} onClick={normalize}>Tạo bản đồ tương thích dẫn đường</button></>}
+        {copyPending&&<p role="status">{copyState.state==='created'?'Đã nhận kết quả bản sao '+copyState.mapId+'. Không tạo lại bản sao này.':'Kết quả yêu cầu tạo bản sao chưa rõ. Kiểm tra danh sách map trước khi thao tác tiếp.'} {onOpenLibrary&&<button type="button" className="ls-btn small" disabled={busy} onClick={onOpenLibrary}>Về thư viện kiểm tra</button>}</p>}
+        {mapVerified&&<p>Kiểm tra này chỉ xác nhận map có thể nạp lại. Robot vẫn cần phiên dẫn đường, vị trí đã xác minh và cấu hình đã đồng bộ trước khi chạy.</p>}
+      </section>;
   return <div className="facility-catalog">
     {!ready&&!status&&<p className="ls-hint" role="status">Đang tải bản đồ…</p>}
     {status&&<div className="ls-notice facility-feedback" role="status"><span>{status}</span>{status.startsWith('Không')&&<button type="button" className="ls-btn small" disabled={busy} onClick={reload}>Tải lại dữ liệu</button>}</div>}
     {ready&&!map&&<div className="ls-empty"><strong>Chưa có bản đồ để chỉnh sửa</strong><p>Quay lại thư viện để chọn bản đồ hoặc tạo bản đồ mới.</p></div>}
     {map&&<>
       {stage!=='endpoint'&&<div className="facility-map-context" data-map-id={mapId}><strong>{map.mapName}</strong><span>v{map.versionNo} · {map.widthM} × {map.heightM} m · {Number(map.resolutionMPerPixel)*100} cm/ô</span></div>}
-      <section className="ls-panel" aria-label="Khả năng nạp map dẫn đường">
-        <div className="ls-actions"><strong>{mapCheck.mapId!==mapId||mapCheck.loading?'Đang kiểm tra map dẫn đường…':mapVerified?'Map tương thích để nạp dẫn đường':mapUnsafe?'Map cần bản sao tương thích dẫn đường':'Chưa xác minh được khả năng dẫn đường'}</strong><button type="button" className="ls-btn small" disabled={busy||mapCheck.loading} onClick={()=>setCheckRevision(v=>v+1)}>Kiểm tra lại khả năng dẫn đường</button></div>
-        {mapCheck.mapId===mapId&&mapCheck.error&&<p className="ls-error" role="alert">Không đọc được metadata: {mapCheck.error}</p>}
-        {mapUnsafe&&<><p>Ngưỡng ô trống của map này không phù hợp khi nạp lại. BE có thể tạo một map nháp mới tương thích, giữ nguyên map gốc và sao chép điểm đích. Vùng, nhóm điểm và liên kết phòng không được sao chép; cần thiết lập lại trên bản mới.</p><button type="button" className="ls-btn primary" disabled={busy||dirty||map.status==='ARCHIVED'||!!copyPending} onClick={normalize}>Tạo bản đồ tương thích dẫn đường</button></>}
-        {copyPending&&<p role="status">{copyState.state==='created'?'Đã nhận kết quả bản sao '+copyState.mapId+'. Không tạo lại bản sao này.':'Kết quả yêu cầu tạo bản sao chưa rõ. Kiểm tra danh sách map trước khi thao tác tiếp.'} {onOpenLibrary&&<button type="button" className="ls-btn small" disabled={busy} onClick={onOpenLibrary}>Về thư viện kiểm tra</button>}</p>}
-        {mapVerified&&<p>Kiểm tra này chỉ xác nhận map có thể nạp lại. Robot vẫn cần phiên dẫn đường, vị trí đã xác minh và cấu hình đã đồng bộ trước khi chạy.</p>}
-      </section>
+      {(stage!=='endpoint'||endpointTab==='group')&&navigationCheck}
       {stage==='scan'&&<section className="ls-panel"><h3>Bản đồ đã có trên BE</h3><p>Quét thật cần robot, phiên mapping và artifact được BE xác minh. Trang này quản lý danh mục vùng/điểm trên bản đồ đã tồn tại.</p><p>Chuyển sang Vùng hoặc Điểm đích để cấu hình trên đúng mapId.</p><p><strong>Không có nhãn phòng trong dữ liệu quét gốc.</strong> Vùng, phòng và điểm đích là các lớp cấu hình thêm sau khi có hình học.</p></section>}
       {stage==='zone'&&<ZoneMapEditor map={map} zones={zones} endpoints={endpoints} zone={zone} setZone={setZone} drawing={drawing} setDrawing={setDrawing} busy={busy} canManage={canManageCatalog} hasUnsavedChanges={zoneStateDirty} onToggleActive={toggleZoneActive} onSelect={editZone} onSave={draft=>{
         let payload;
@@ -243,7 +244,8 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
           groups={groups} endpoints={localEndpoints} rooms={rooms} mapId={mapId} mapName={map.mapName}
           onLoadDetail={loadGroupDetail} onCreatePair={createRoomPair} onSave={saveGroup}
           onSetActive={setGroupActive} onMember={saveMember} onRemove={removeMember}/>
-        :<EndpointMapEditor map={map} zones={zones} rooms={rooms} endpoints={endpoints} endpoint={endpoint} setEndpoint={setEndpoint} drawing={drawing} setDrawing={setDrawing} busy={busy} hasUnsavedChanges={endpointStateDirty} onToggleActive={toggleEndpointActive} onSave={()=>write(async()=>{const result=await saveValidatedEndpoint(api,endpoint,map,zones,rooms);upsert('endpoints','endpointId',result);setEndpoint({...result});setDrawing(false);}).catch(()=>{})}/>}
+        :<EndpointMapEditor map={map} zones={zones} rooms={rooms} endpoints={endpoints} endpoint={endpoint} setEndpoint={setEndpoint} onNew={()=>setEndpoint({...endpointDefault})} drawing={drawing} setDrawing={setDrawing} busy={busy} hasUnsavedChanges={endpointStateDirty} onToggleActive={toggleEndpointActive} onSave={()=>write(async()=>{const result=await saveValidatedEndpoint(api,endpoint,map,zones,rooms);upsert('endpoints','endpointId',result);setEndpoint({...result});setDrawing(false);}).catch(()=>{})}/>}
+        {endpointTab==='point'&&navigationCheck}
       </>}
       {stage==='endpoint'&&<section className="ls-panel ep-publish" aria-label="Hoàn tất bản đồ">
         <div><h3>{map.status==='ACTIVE'?'Bản đồ đã kích hoạt':'Đưa bản đồ vào sử dụng'} <span className={'ep-mode '+(map.status==='ACTIVE'?'ep-live':'')}>{({DRAFT:'Nháp',ACTIVE:'Đang hoạt động',INACTIVE:'Không hoạt động',ARCHIVED:'Lưu trữ'})[map.status]||map.status}</span></h3><p>{usable.length} điểm có thể chọn · {usable.filter(p=>p.publicVisible).length} điểm công khai</p>

@@ -1,1 +1,51 @@
 .ep-fields{min-width:0}.ep-fields .ls-field{display:grid;gap:6px;font-size:11px;color:#475569;margin:12px 0;min-width:0}.ep-fields .ls-field :is(input,select){width:100%;min-width:0;border:1px solid #d5dfec;border-radius:7px;padding:9px 10px;background:white;color:#334b68;font:inherit;font-size:12px}.ep-fields .ls-field :is(input,select):focus{outline:2px solid #bfd7ff;outline-offset:1px}.ep-fields .ls-hint{font-size:11px;line-height:1.8;color:#7c8da5;margin:12px 0}.ep-fields .ep-step{padding-bottom:4px}.ep-shared-button{background:#fff;border:1px solid #cbd5e1;color:#334155;border-radius:7px;padding:8px 11px;font-size:12px;font-weight:600;cursor:pointer;min-height:34px}.ep-shared-button:disabled{cursor:not-allowed;opacity:.5}.ep-shared-button.primary{background:#2f80ff;border-color:#2f80ff;color:#fff}.ep-shared-button.danger{background:#fff1f2;border-color:#fecdd3;color:#be123c}.ep-shared-button.active{border-color:#2f80ff;color:#2563eb;background:#eff6ff}.ep-fields .ep-position small{line-height:1.7}.ep-fields .ep-options>summary{font-size:12px}.ep-fields .ep-check{line-height:1.7}.ep-fields .ep-heading-editor{grid-template-columns:100px minmax(0,1fr)}.ep-fields .ep-angle-presets{flex-wrap:wrap}.ep-fields .ep-angle-presets .ep-shared-button{min-width:32px}.ep-fields select:disabled{background:#f1f5f9;color:#708298}.ep-fields .ep-step:first-child{margin-top:0}
+.ep-fields-compact > .ls-field {
+  gap: 5px;
+  margin: 0 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ep-fields-compact .ls-field :is(input, select) {
+  min-height: 38px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.ep-fields-compact .ep-pose-details,
+.ep-fields-compact .ep-options {
+  padding: 0;
+  border-top: 1px solid #e2e8f0;
+}
+.ep-fields-compact details > summary {
+  position: relative;
+  display: block;
+  padding: 12px 23px 12px 0;
+  list-style: none;
+  color: #334b68;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ep-fields-compact details > summary::-webkit-details-marker { display: none; }
+.ep-fields-compact details > summary::after {
+  position: absolute;
+  top: 17px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-right: 1.6px solid currentColor;
+  border-bottom: 1.6px solid currentColor;
+  transform: rotate(45deg);
+  content: '';
+}
+.ep-fields-compact details[open] > summary::after { transform: rotate(225deg); }
+.ep-fields-compact details > summary:focus-visible { outline: 2px solid #477acb; outline-offset: 2px; }
+.ep-fields-compact summary small {
+  display: block;
+  margin-top: 3px;
+  color: #5c7086;
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.ep-fields-compact .ep-coordinate-fields .ls-field { margin-top: 0; }

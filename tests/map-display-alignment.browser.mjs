@@ -57,7 +57,7 @@ const output='.workstation-build/map-display-alignment';await mkdir(output,{recu
 const content=page.locator('.fgp-map-content');
 const near=(a,b,e=1e-5)=>assert.ok(Math.abs(a-b)<e,`${a} != ${b}`);
 async function screen(x,y){return content.evaluate((el,p)=>{const s=new DOMPoint(p.xM,-p.yM).matrixTransform(el.getScreenCTM());return{x:s.x,y:s.y};},world(x,y));}
-async function ready(angle=-37.6){await expect(content).toHaveAttribute('data-rotation',String(angle));await page.getByText('Bản đồ quét đã lưu · Bấm vùng hoặc điểm để chỉnh sửa.',{exact:false}).waitFor();}
+async function ready(angle=-37.6){await expect(content).toHaveAttribute('data-rotation',String(angle));await expect(content.locator('image')).toHaveCount(1);await expect(page.locator('.fgp-preview')).toHaveAttribute('aria-busy','false');}
 async function assertCleanImage(selector){
   const pixels=await page.locator(selector).evaluate(async el=>{
     const image=new Image();image.src=el.getAttribute('href');await image.decode();
@@ -108,7 +108,8 @@ try{
   triangle.forEach(([x,y],i)=>{const p=world(x,y),expected=snapMapPoint(source,p.xM,p.yM);near(actual[i][0],expected.xM,.03);near(actual[i][1],expected.yM,.03);});
   await page.goto(`${base}/admin/map?mapId=${mapId}&stage=endpoint`);await ready();
   await assertCleanImage('.fgp-map-content image');
-  await page.getByLabel('Điểm đã lưu',{exact:true}).selectOption('point-0');
+  await page.getByRole('button',{name:/Phòng khám 1/}).click();
+  await page.locator('.ep-map-panel svg[role="img"]').scrollIntoViewIfNeeded();
   const start=await screen(4,3),end=await screen(4.6,3.4);
   await page.mouse.move(start.x,start.y);await page.mouse.down();await page.mouse.move(end.x,end.y,{steps:8});await page.mouse.up();
   const p=world(4.6,3.4),expected=snapMapPoint(source,p.xM,p.yM);

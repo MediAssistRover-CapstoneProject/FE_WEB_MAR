@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
 import { vi } from '../src/i18n/vi.js';
+import { ENDPOINT_CATEGORIES } from '../src/features/facility/facilityContract.js';
+import { mapImage } from './fixtures/map-image.mjs';
 
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
@@ -20,7 +22,21 @@ const page=await context.newPage(),errors=[],writes=[],images=[];
 page.on('pageerror',e=>errors.push(e.message));
 const map=(id,status)=>({mapId:id,mapName:`Map database ${id}`,floorId:'floor-1',versionNo:1,status,widthM:10,heightM:8,resolutionMPerPixel:.05,originXM:0,originYM:0,originYawRad:0});
 let maps=[map('a','ACTIVE'),map('b','DRAFT')],failMaps=false;
-const endpoints = [];
+const samplePoint = (id, endpointName, endpointType, xM, yM) => ({
+  mapId: 'b', endpointId: id, endpointCode: id, endpointName, endpointType, xM, yM, yawRad: 0,
+  active: true, accessible: true, publicVisible: false,
+});
+const endpoints = [
+  samplePoint('LT_01', 'Quầy lễ tân', 'WAYPOINT', 2, 5.5),
+  samplePoint('SAC_01', 'Trạm sạc chính', 'CHARGER', 8, 5.5),
+  samplePoint('DO_01', 'Điểm đỗ hành lang', 'PARK', 7, 2),
+];
+const raster = await mapImage(page, 200, 160, [
+  [0, 0, 200, 160, '#cdcdcd'], [12, 12, 176, 136, '#000'], [15, 15, 170, 130, '#fefefe'],
+  [72, 13, 3, 50, '#000'], [130, 13, 3, 50, '#000'], [14, 62, 38, 3, '#000'],
+  [61, 62, 36, 3, '#000'], [110, 62, 43, 3, '#000'], [172, 62, 14, 3, '#000'],
+  [14, 100, 28, 3, '#000'], [59, 100, 46, 3, '#000'], [70, 100, 3, 47, '#000'],
+]);
 const validatePointPath = '/api/v1/maps/b/validate-navigation-point';
 await page.route(url=>url.pathname.startsWith('/api/'),async route=>{
   const req=route.request(),url=new URL(req.url()),resource=url.pathname.split('/')[3];
@@ -39,9 +55,9 @@ await page.route(url=>url.pathname.startsWith('/api/'),async route=>{
   if (resource === 'endpoints') return reply({ content: endpoints, last: true, totalPages: 1 });
   if(url.pathname.endsWith('/image-metadata')){
     const id=url.pathname.split('/')[4];images.push(id);
-    return reply({map_id:id,width_px:200,height_px:160,resolution_m_per_pixel:.05,origin_x_m:0,origin_y_m:0,origin_yaw_rad:0});
+    return reply({map_id:id,width_px:200,height_px:160,resolution_m_per_pixel:.05,origin_x_m:0,origin_y_m:0,origin_yaw_rad:0,navigation_reload_safe:true});
   }
-  if(url.pathname.endsWith('/image.png'))return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=','base64')});
+  if(url.pathname.endsWith('/image.png'))return route.fulfill({contentType:'image/png',body:raster});
   if(resource==='maps'&&failMaps)return reply({message:'Database unavailable'},503);
   if(url.pathname.endsWith('/published/all'))return reply([]);
   return reply({content:resource==='maps'?maps:[],last:true,totalPages:1});
@@ -50,7 +66,8 @@ const base=process.env.TEST_URL||'http://127.0.0.1:5175';
 const tab=name=>page.getByRole('navigation',{name:vi('Map Studio stages'),exact:true}).getByRole('button',{name,exact:true});
 const expectMap=async id=>{
   await page.locator(`[data-map-id="${id}"]`).waitFor();
-  await page.getByText('Bản đồ quét đã lưu · Bấm vùng hoặc điểm để chỉnh sửa.',{exact:false}).waitFor();
+  await page.locator('.fgp-map-content image').waitFor();
+  await page.getByText('Đang đọc bản đồ quét…', {exact:true}).waitFor({state:'hidden'});
   assert.equal(await page.locator('.ls-map').count(),0,'No local simulation canvas');
   assert.equal(await page.getByText('Vùng mô phỏng cũ',{exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:/mô phỏng/i}).count(),0,'No simulation entry');
@@ -118,27 +135,85 @@ try{
   assert.equal(await page.evaluate(key=>localStorage.getItem(key),STORAGE_KEY),null);
   await page.goto(base+'/admin/map?mapId=b');await expectMap('b');
   assert.deepEqual(writes, []);
-  const types = [['WAYPOINT', 'Điểm đường'], ['CHARGER', 'Điểm sạc'], ['PARK', 'Điểm đỗ'], ['STAGING', 'Điểm tập kết']];
+  const types = Object.entries(ENDPOINT_CATEGORIES);
   const typeField = page.getByRole('combobox', { name: 'Loại điểm', exact: true });
-  await typeField.waitFor({ state: 'visible' });
-  assert.deepEqual(await typeField.locator('option').evaluateAll(options => options.map(option => [option.value, option.label])), types);
+  const newPoint = page.getByRole('button', { name: 'Tạo điểm đích', exact: true });
+  const list = page.getByRole('region', { name: 'Điểm đã lưu', exact: true });
+  const back = page.getByRole('button', { name: 'Danh sách điểm đích', exact: true });
+  await list.getByRole('button', { name: /Quầy lễ tân/ }).waitFor();
+  assert.equal(await typeField.isVisible(), false, 'The form opens only for a chosen point or a new point');
+  const search = list.getByRole('searchbox', { name: 'Tìm điểm đích' });
+  await search.fill('tram sac');
+  assert.equal(await list.getByRole('button').count(), 1);
+  await list.getByRole('button', { name: /Trạm sạc chính/ }).waitFor();
+  await search.fill('');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const nameToggle = page.getByRole('checkbox', { name: 'Hiện tên điểm' });
+  const markers = page.locator('.ep-map-panel .fgp-marker');
+  await page.waitForFunction(() => document.querySelector('.ep-map-panel .fgp-endpoint-label.is-hidden') !== null);
+  assert.equal(await nameToggle.isChecked(), false);
+  await nameToggle.check();
+  assert.equal(await markers.locator('.fgp-endpoint-label.is-hidden').count(), 0);
+  await nameToggle.uncheck();
+  const [createBox, mapBox] = await Promise.all([newPoint.boundingBox(), page.locator('.ep-map-panel').boundingBox()]);
+  assert.ok(createBox.y + createBox.height <= mapBox.y + 1, 'The create action precedes the mobile map');
+  await newPoint.click();
+  await page.getByLabel('Mã điểm', { exact: true }).fill('CANCEL');
+  await page.getByLabel('Tên điểm', { exact: true }).fill('Bản nháp sẽ hủy');
+  await page.getByRole('button', { name: 'Lưu điểm đích', exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'X (m)');
+  assert.equal(await page.getByLabel('X (m)', { exact: true }).isVisible(), true);
+  await page.getByRole('button', { name: 'Hủy tạo điểm', exact: true }).click();
+  await list.waitFor();
+  assert.equal(await list.getByRole('button', { name: /Bản nháp sẽ hủy/ }).count(), 0);
+  await list.getByRole('button', { name: /Quầy lễ tân/ }).click();
+  await page.getByLabel('Tên điểm', { exact: true }).fill('Quầy lễ tân tạm');
+  await back.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Hủy', exact: true }).click();
+  assert.equal(await page.getByLabel('Tên điểm', { exact: true }).inputValue(), 'Quầy lễ tân tạm');
+  await page.getByRole('button', { name: 'Bỏ thay đổi', exact: true }).click();
+  assert.equal(await page.getByLabel('Tên điểm', { exact: true }).inputValue(), 'Quầy lễ tân');
+  await back.click();
+  assert.deepEqual(writes, []);
   for (const [code, label] of types) {
-    await page.getByRole('button', { name: '+ Điểm mới', exact: true }).click();
+    await newPoint.click();
     assert.equal(await typeField.inputValue(), 'WAYPOINT');
+    assert.deepEqual(await typeField.locator('option').evaluateAll(options => options.map(option => [option.value, option.label])), types);
     await typeField.selectOption({ label });
     await page.getByLabel('Mã điểm', { exact: true }).fill(code);
     await page.getByLabel('Tên điểm', { exact: true }).fill(label);
-    await page.getByLabel('X (m)', { exact: true }).fill('2');
-    await page.getByLabel('Y (m)', { exact: true }).fill('3');
+    if (code === 'WAYPOINT') {
+      const canvas = page.locator('.ep-map-panel svg[role="img"]');
+      await canvas.scrollIntoViewIfNeeded();
+      const position = await canvas.locator('.fgp-map-content').evaluate(node => {
+        const p = new DOMPoint(2.2, -3.5).matrixTransform(node.getScreenCTM());
+        return { x: p.x, y: p.y };
+      });
+      await page.mouse.click(position.x, position.y);
+      await canvas.locator('[data-draft-endpoint]').waitFor();
+      await page.waitForFunction(() => {
+        const top = document.querySelector('.ep-properties').getBoundingClientRect().top;
+        return top >= 0 && top < innerHeight / 2;
+      });
+      await page.locator('.ep-properties').screenshot({ path: '.workstation-build/map-database-flow/endpoint-mobile-create.png' });
+    } else {
+      await page.getByRole('button', { name: 'Nhập tọa độ', exact: true }).click();
+      assert.equal(await page.getByLabel('X (m)', { exact: true }).evaluate(input => document.activeElement === input), true);
+      await page.getByLabel('X (m)', { exact: true }).fill('2.2');
+      await page.getByLabel('Y (m)', { exact: true }).fill('3.5');
+    }
     await page.getByRole('button', { name: 'Lưu điểm đích', exact: true }).click();
     await page.getByRole('heading', { name: 'Chỉnh điểm đích', exact: true }).waitFor();
     assert.equal(endpoints.at(-1).endpointType, code);
     assert.equal(endpoints.at(-1).mapId, 'b');
+    await back.click();
+    await page.setViewportSize({ width: 1440, height: 1000 });
   }
   await page.reload();
   for (const [code] of types) {
-    await page.getByLabel('Điểm đã lưu', { exact: true }).selectOption('saved-' + code);
+    await list.locator('[data-endpoint-id="saved-' + code + '"]').click();
     assert.equal(await typeField.inputValue(), code);
+    await back.click();
   }
   await tab('2. Vùng').click();await expectMap('b');
   assert.ok(images.includes('a')&&images.includes('b'),'Images requested by selected database map ID');

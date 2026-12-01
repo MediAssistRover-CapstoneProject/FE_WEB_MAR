@@ -173,11 +173,11 @@ try{
  assert.equal(await page.locator('[data-zone-state="inactive"]').count(),0,'Inactive zones are not rendered on the endpoint map');
  assert.equal(await page.locator('[data-zone-id="zone-existing"]').count(),0);
  assert.ok(await page.locator('[data-zone-state="active"]').count()>0,'Active zones remain visible on the endpoint map');
+ await page.getByRole('button',{name:'Tạo điểm đích',exact:true}).click();
  await page.getByText('Cài đặt điểm và liên kết',{exact:true}).click();
  assert.equal(await page.getByLabel('Vùng liên kết',{exact:true}).locator('option').filter({hasText:'Vùng giảm tốc đã sửa'}).count(),0,'Inactive zones are not offered for endpoint links');
  await page.getByText('Cài đặt điểm và liên kết',{exact:true}).click();
- await page.getByText('Bản đồ quét đã lưu · Bấm vùng hoặc điểm để chỉnh sửa.',{exact:false}).waitFor();
- await page.getByRole('button',{name:'+ Điểm mới',exact:true}).click();
+ await page.locator('.ep-pose-details > summary').click();
  const canvas=page.getByRole('img',{name:'Lớp vùng và điểm đích BE theo mét',exact:true});
  await canvas.scrollIntoViewIfNeeded();
  await clickMap(canvas,32,15);await clickMap(canvas,-5.5,9);
@@ -219,7 +219,6 @@ try{
  const beforeSecondDrag=writes.length;
  await page.mouse.move(secondMarker.x,secondMarker.y);await page.mouse.down();
  await page.mouse.move(secondMarker.x+65,secondMarker.y+35,{steps:6});await page.mouse.up();
- assert.equal(await page.getByLabel('Điểm đã lưu',{exact:true}).inputValue(),'end-a','Clicking the second marker selects its own ID');
  assert.equal(await page.getByLabel('Mã điểm',{exact:true}).inputValue(),'end-a','The form must match the selected second point');
  assert.ok(Number(await page.getByLabel('X (m)',{exact:true}).inputValue())>2,'Dragging a saved second endpoint must change its X');
  assert.ok(Number(await page.getByLabel('Y (m)',{exact:true}).inputValue())<3,'Dragging a saved second endpoint must change its Y');
@@ -243,9 +242,10 @@ try{
  });
  await page.mouse.move(secondPlacement.start.x,secondPlacement.start.y);await page.mouse.down();
  await page.mouse.move(secondPlacement.end.x,secondPlacement.end.y,{steps:6});await page.mouse.up();
- assert.equal(await page.getByLabel('Điểm đã lưu',{exact:true}).inputValue(),'end-a','Map placement must retain the second endpoint ID');
+ assert.equal(await page.getByLabel('Mã điểm',{exact:true}).inputValue(),'end-a','Map placement must retain the second endpoint');
  assert.equal(Number(await page.getByLabel('X (m)',{exact:true}).inputValue()),-1.025);
  assert.equal(Number(await page.getByLabel('Y (m)',{exact:true}).inputValue()),1.225);
+ if (!await page.getByLabel('X (m)',{exact:true}).isVisible()) await page.locator('.ep-pose-details > summary').click();
  await page.getByLabel('X (m)',{exact:true}).fill('-1');await page.getByLabel('Y (m)',{exact:true}).fill('1.25');
  const beforeNetworkFailure=writes.length;failPointNetwork=true;
  await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
@@ -263,10 +263,11 @@ try{
  assert.equal(state.endpoints.find(p=>p.endpointId==='end-new').xM,movedX,'Saving the second point preserves the first');
  await page.reload();await page.locator('[data-map-id="map-a"]').waitFor();
  await page.getByRole('button',{name:'3. Điểm đích',exact:true}).click();
- await page.getByLabel('Điểm đã lưu',{exact:true}).selectOption('end-a');
+ await page.getByRole('button',{name:/Điểm quầy A/}).click();
  assert.equal(Number(await page.getByLabel('X (m)',{exact:true}).inputValue()),-1,'Second endpoint X survives reload');
  assert.equal(Number(await page.getByLabel('Y (m)',{exact:true}).inputValue()),1.25,'Second endpoint Y survives reload');
- await page.getByLabel('Điểm đã lưu',{exact:true}).selectOption('end-new');
+ await page.getByRole('button',{name:'Danh sách điểm đích',exact:true}).click();
+ await page.getByRole('button',{name:/Điểm đã sửa/}).click();
  assert.equal(Number(await page.getByLabel('X (m)',{exact:true}).inputValue()),movedX,'Saved X survives reload');
  assert.equal(Number(await page.getByLabel('Y (m)',{exact:true}).inputValue()),movedY,'Saved Y survives reload');
  const writesBeforeRejectedPoint=writes.length;rejectPoint=true;
@@ -277,6 +278,7 @@ try{
  rejectPoint=false;await page.getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();
  // Lifecycle actions operate on the saved endpoint only, without deleting it or saving a draft.
  const pointState=page.getByRole('region',{name:'Trạng thái điểm đích',exact:true});
+ await page.locator('summary').filter({hasText:'Trạng thái sử dụng'}).click();
  await pointState.getByText('Đang hoạt động',{exact:true}).waitFor();
  const beforeDirtyState=writes.length;
  await page.getByLabel('Tên điểm',{exact:true}).fill('Bản nháp chưa lưu');
@@ -294,7 +296,7 @@ try{
  await pointState.getByRole('button',{name:'Kích hoạt lại điểm',exact:true}).waitFor();
  assert.equal(writes.length,beforeDisable+1);assert.equal(writes.at(-1).method,'POST');assert.equal(writes.at(-1).path,'/api/v1/endpoints/end-new/deactivate');
  assert.deepEqual(state.endpoints.find(p=>p.endpointId==='end-new'),{...savedPoint,active:false});
- assert.match(await page.getByLabel('Điểm đã lưu',{exact:true}).locator('option:checked').innerText(),/Ngừng sử dụng/);
+ await pointState.getByText('Ngừng sử dụng',{exact:true}).waitFor();
  assert.equal(await page.locator('[data-endpoint-state="inactive"]').count(),1);
  assert.equal(writes.some(w=>w.path.startsWith('/api/v1/endpoints/')&&w.method==='DELETE'),false);
  await page.screenshot({path:'.workstation-build/facility/endpoint-inactive.png',fullPage:true});
@@ -302,11 +304,13 @@ try{
  assert.equal(await page.locator('[data-endpoint-state="inactive"]').count(),0,'Other map views hide inactive endpoints');
  await page.getByRole('button',{name:'3. Điểm đích',exact:true}).click();
  assert.equal(await page.locator('[data-endpoint-state="inactive"]').count(),1,'Endpoint management retains inactive points for reactivation');
+ if (!await pointState.isVisible()) await page.locator('summary').filter({hasText:'Trạng thái sử dụng'}).click();
  rejectPoint=false;
  await pointState.getByRole('button',{name:'Kích hoạt lại điểm',exact:true}).click();
  await pointState.getByRole('button',{name:'Ngừng sử dụng điểm',exact:true}).waitFor();
  assert.equal(writes.at(-1).path,'/api/v1/endpoints/end-new/activate');assert.equal(writes.at(-1).method,'POST');
  assert.deepEqual(state.endpoints.find(p=>p.endpointId==='end-new'),savedPoint);
+ if (!await page.getByLabel('Hướng đến (độ)',{exact:true}).isVisible()) await page.locator('.ep-pose-details > summary').click();
  await page.getByRole('button',{name:'-90°',exact:true}).click();assert.equal(Number(await page.getByLabel('Hướng đến (độ)',{exact:true}).inputValue()),-90);
  assert.equal(await page.getByRole('button',{name:'Kích hoạt bản đồ',exact:true}).isDisabled(),true);
  await page.getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();assert.equal(Number(await page.getByLabel('Hướng đến (độ)',{exact:true}).inputValue()),90);
@@ -343,9 +347,9 @@ try{
  rotated.originYawRad=yaw;
  const world=(a,b)=>[rotated.originXM+Math.cos(yaw)*a-Math.sin(yaw)*b,rotated.originYM+Math.sin(yaw)*a+Math.cos(yaw)*b];
  await page.goto(new URL('/admin/map?mapId=map-a&stage=endpoint',page.url()).href);
- await page.getByText('Bản đồ quét đã lưu · Bấm vùng hoặc điểm để chỉnh sửa.',{exact:false}).waitFor();
+ await page.locator('.fgp-preview[aria-busy="false"] .fgp-map-content image').waitFor();
  await page.getByRole('button',{name:'Phóng to map',exact:true}).click();
- await page.getByRole('button',{name:'+ Điểm mới',exact:true}).click();
+ await page.getByRole('button',{name:'Tạo điểm đích',exact:true}).click();
  const beforeRotated=writes.length;
  await clickMap(canvas,...world(35.25,15.5));
  await page.getByRole('alert').filter({hasText:'Chỉ được đặt điểm đích'}).waitFor();

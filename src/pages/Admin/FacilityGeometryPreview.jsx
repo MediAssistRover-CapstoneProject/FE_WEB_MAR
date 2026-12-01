@@ -5,6 +5,7 @@ import { endpointHeading, mapGeometry, snapMapPoint } from '../../features/facil
 import { polygonPoints } from '../../features/facility/mapZones.js';
 import { endpointFloorIssue, floorUnavailable, onMapFloor, pathOnFloor, pointFloorWarning, readMapFloor, zoneEdgeWarning } from '../../features/facility/mapFloor.js';
 import EndpointMarker from './EndpointMarker.jsx';
+import { Icon } from './patrol/PatrolUi.jsx';
 import useMapDisplayRotation from '../../features/facility/useMapDisplayRotation.js';
 import { geometryDisplay } from '../../features/facility/mapDisplayAlignment.js';
 import { endpointRadius } from '../../features/facility/mapMarkerSize.js';
@@ -16,7 +17,7 @@ export { polygonPoints };
 function overlayWorldPoints(zones, endpoints) {
   return endpoints.concat(zones.flatMap(zone => polygonPoints(zone.polygonJson).map(([xM, yM]) => ({ xM, yM }))));
 }
-export default function FacilityGeometryPreview({map,zones:allZones,endpoints:allEndpoints,zoneEdit,endpointEdit,onPoint,onZone,onEndpoint,drawing,onPlacementEnd,onFloorChange,zoneCanClose=true,allowDraftMove=false,showInactiveEndpoints=false,showInactiveZones=false}){
+export default function FacilityGeometryPreview({map,zones:allZones,endpoints:allEndpoints,zoneEdit,endpointEdit,onPoint,onZone,onEndpoint,drawing,onPlacementEnd,onFloorChange,zoneCanClose=true,allowDraftMove=false,showInactiveEndpoints=false,showInactiveZones=false,endpointWorkspace=false}){
   const mapId=map.mapId;
   const zones=useMemo(()=>allZones.filter(zone=>zone.mapId===mapId&&(showInactiveZones||zone.active===true)),[allZones,mapId,showInactiveZones]);
   const endpoints=useMemo(()=>allEndpoints.filter(point=>point.mapId===mapId&&(showInactiveEndpoints||point.active===true)),[allEndpoints,mapId,showInactiveEndpoints]);
@@ -27,11 +28,12 @@ export default function FacilityGeometryPreview({map,zones:allZones,endpoints:al
   const floor=currentAsset?.loaded?currentAsset.floor:null;
   useEffect(()=>{onFloorChange?.(floor);},[floor,onFloorChange]);
   const [zoom,setZoom]=useState(1);
-  const [rotationOverride,setRotationOverride]=useState(null),[showNames,setShowNames]=useState(false);
+  const [rotationOverride,setRotationOverride]=useState(null),[showNames,setShowNames]=useState(null);
   const svgRef=useRef(null),contentRef=useRef(null);
   const orientation=useMapDisplayRotation(currentAsset);
   const rotation=rotationOverride??orientation.rotation;
   const [viewport,setViewport]=useState({width:800,height:500});
+  const namesVisible=showNames??(endpoints.length<=5&&(!endpointWorkspace||viewport.width>=500));
   useEffect(()=>{
     const svg=svgRef.current;if(!svg)return;
     const observer=new ResizeObserver(([entry])=>{const {width,height}=entry.contentRect;if(width&&height)setViewport({width,height});});
@@ -52,14 +54,14 @@ export default function FacilityGeometryPreview({map,zones:allZones,endpoints:al
     const svg=event.currentTarget.ownerSVGElement,matrix=contentRef.current?.getScreenCTM();if(!matrix)return;
     const p=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
     event.preventDefault();event.stopPropagation();suppressClick.current=false;
-    if(select)onEndpoint?.(point);
+    if(select&&onEndpoint?.(point)===false)return;
     pointDrag.current={mode:'move',pointerId:event.pointerId,endpointId:point.endpointId,point:{xM:Number(point.xM),yM:Number(point.yM)},start:{xM:p.x,yM:-p.y},clientX:event.clientX,clientY:event.clientY,moved:false,yawRad:Number(point.yawRad)||0};
     svg.setPointerCapture(event.pointerId);
   };
   useEffect(()=>{
     const controller=new AbortController();let url;
     setAsset(null);setError('');setPlacementWarning('');setZoom(1);
-    setRotationOverride(null);setShowNames(false);
+    setRotationOverride(null);setShowNames(null);
     pointDrag.current=null;
     loadSavedMap(mapId,request,controller.signal).then(async({metadata,blob})=>{
       if(controller.signal.aborted)return;
@@ -163,8 +165,18 @@ export default function FacilityGeometryPreview({map,zones:allZones,endpoints:al
     </g>;
   };
   const draftZoneShape=visibleZoneEdit&&renderZone(visibleZoneEdit,true);
-  return <div style={{margin:'16px 0',border:'1px solid #dce5f0',borderRadius:8,overflow:'hidden'}}>
-    <div className="ls-actions fgp-toolbar"><button type="button" className="ls-btn" aria-label="Thu nhỏ map" onClick={()=>setZoom(z=>Math.max(1,z/1.4))}>−</button><button type="button" className="ls-btn" onClick={()=>{setZoom(1);}}>Vừa khung</button><button type="button" className="ls-btn" aria-label="Phóng to map" onClick={()=>setZoom(z=>Math.min(8,z*1.4))}>+</button><button type="button" className="ls-btn" aria-label="Xoay bản đồ trái 90 độ" onClick={()=>{setRotationOverride(normalizeRotation(rotation-90));setZoom(1);}}>↶ 90°</button><button type="button" className="ls-btn" disabled={!orientation.hasAlignment} onClick={()=>{setRotationOverride(orientation.alignment(rotation));setZoom(1);}}>Căn thẳng</button><span>{Math.round(zoom*100)}% · Giữ đúng tỷ lệ</span>{endpoints.length>0&&<label><input type="checkbox" checked={showNames} onChange={e=>setShowNames(e.target.checked)}/>Hiện tên điểm</label>}</div>
+  const readingMap=!currentAsset?.loaded||(needsFloor&&!floor);
+  return <div className="fgp-preview" aria-busy={!error&&readingMap} style={{margin:'16px 0',border:'1px solid #dce5f0',borderRadius:8,overflow:'hidden'}}>
+    <div className="ls-actions fgp-toolbar">
+      <button type="button" className="ls-btn" aria-label="Thu nhỏ map" onClick={()=>setZoom(z=>Math.max(1,z/1.4))}>−</button>
+      <button type="button" className="ls-btn" onClick={()=>setZoom(1)}>Vừa khung</button>
+      <button type="button" className="ls-btn" aria-label="Phóng to map" onClick={()=>setZoom(z=>Math.min(8,z*1.4))}>+</button>
+      <button type="button" className="ls-btn" aria-label="Xoay bản đồ trái 90 độ" onClick={()=>{setRotationOverride(normalizeRotation(rotation-90));setZoom(1);}}>↶ 90°</button>
+      <button type="button" className="ls-btn" disabled={!orientation.hasAlignment} onClick={()=>{setRotationOverride(orientation.alignment(rotation));setZoom(1);}}>Căn thẳng</button>
+      <span>{Math.round(zoom*100)}%{!endpointWorkspace&&' · Giữ đúng tỷ lệ'}</span>
+      {endpoints.length>0&&<label><input type="checkbox" checked={namesVisible} onChange={e=>setShowNames(e.target.checked)}/>Hiện tên điểm</label>}
+      {endpointWorkspace&&!error&&<button type="button" className="ls-btn" aria-label="Tải lại ảnh map" title="Tải lại ảnh map" onClick={()=>setRevision(v=>v+1)}><Icon name="refresh"/></button>}
+    </div>
     <svg ref={svgRef} role="img" aria-label="Lớp vùng và điểm đích BE theo mét" viewBox={`${centerX-viewWidth/2} ${centerY-viewHeight/2} ${viewWidth} ${viewHeight}`} style={{width:'100%',display:'block',aspectRatio:'16 / 10',background:'#f1f5f9',cursor:drawing?'crosshair':'default',touchAction:drawing?'none':'pan-y',userSelect:'none'}}
       onPointerDown={startPlacement} onPointerMove={moveEndpoint} onPointerUp={endPlacement} onPointerCancel={endPlacement}
       onLostPointerCapture={endPlacement} onDragStart={e=>e.preventDefault()} onClick={appendZoneVertex}>
@@ -172,12 +184,12 @@ export default function FacilityGeometryPreview({map,zones:allZones,endpoints:al
       {currentAsset&&orientation.imageUrl&&<image key={currentAsset.url} href={orientation.imageUrl} data-background="exterior-unknown-hidden" x="0" y={-h} width={w} height={h} preserveAspectRatio="none" transform={`translate(${x} ${-y}) rotate(${-yaw*180/Math.PI})`} style={{imageRendering:'pixelated'}} onLoad={()=>setAsset(a=>a?.url===currentAsset.url?{...a,loaded:true}:a)} onError={()=>{setError('Không đọc được ảnh bản đồ. Hãy tải lại ảnh.');setAsset(null);}}/>}
       {zones.filter(z=>!draftZoneShape||z.zoneId!==visibleZoneEdit?.zoneId).map(z=>renderZone(z))}
       {draftZoneShape}
-      {endpoints.filter(p=>!showDraftEndpoint||p.endpointId!==endpointEdit?.endpointId).map(p=><g key={p.endpointId} className="fgp-marker" tabIndex={0} aria-label={p.endpointName} transform={`translate(${p.xM},${-p.yM})`} opacity={p.active?1:.35} style={{cursor:allowDraftMove&&!drawing?'move':'default',touchAction:allowDraftMove?'none':undefined}} onPointerDown={e=>startEndpointMove(e,p,true)} onClick={e=>{if(!drawing&&!suppressClick.current){e.stopPropagation();onEndpoint?.(p);}}}><EndpointMarker point={p} space={markerSpace(p)} unit={markerUnit} radius={pinRadius} displayRotation={display.angle} showLabel={showNames||endpoints.length<=5}/><title>{p.endpointName} · ({p.xM}, {p.yM}) m</title></g>)}
+      {endpoints.filter(p=>!showDraftEndpoint||p.endpointId!==endpointEdit?.endpointId).map(p=><g key={p.endpointId} className="fgp-marker" tabIndex={0} aria-label={p.endpointName} transform={`translate(${p.xM},${-p.yM})`} opacity={p.active?1:.35} style={{cursor:allowDraftMove&&!drawing?'move':'default',touchAction:allowDraftMove?'none':undefined}} onPointerDown={e=>startEndpointMove(e,p,true)} onClick={e=>{if(!drawing&&!suppressClick.current){e.stopPropagation();onEndpoint?.(p);}}}><EndpointMarker point={p} space={markerSpace(p)} unit={markerUnit} radius={pinRadius} displayRotation={display.angle} showLabel={namesVisible}/><title>{p.endpointName} · ({p.xM}, {p.yM}) m</title></g>)}
       {showDraftEndpoint&&<g data-draft-endpoint="true" aria-label="Điểm endpoint đang chỉnh" transform={`translate(${endpointEdit.xM},${-endpointEdit.yM})`} style={{cursor:allowDraftMove&&!drawing?'move':'default',touchAction:'none'}} onPointerDown={e=>startEndpointMove(e,endpointEdit)}><EndpointMarker point={endpointEdit} space={markerSpace(endpointEdit)} unit={markerUnit} radius={pinRadius} draft displayRotation={display.angle}/><title>{allowDraftMove?'Kéo điểm cam để đổi vị trí, giữ nguyên hướng':'Điểm đang chỉnh'}</title></g>}
       </g>
     </svg>
     {placementWarning&&<p className="ls-error" role="alert">{placementWarning}</p>}
-    {error?<p className="ls-error" role="alert">{error}</p>:!currentAsset?.loaded||(needsFloor&&!floor)?<p style={{padding:10}} role="status">Đang đọc bản đồ quét…</p>:<p style={{padding:10,fontSize:12}}>{drawing?endpointEdit?'Bấm trên sàn trắng, kéo để chọn hướng robot rồi thả.':'Bấm trên sàn trắng để thêm từng đỉnh vùng.':'Bản đồ quét đã lưu · Bấm vùng hoặc điểm để chỉnh sửa.'} Tọa độ tính bằng mét trong hệ tọa độ của map.</p>}
-    <button type="button" className="ls-btn" onClick={()=>setRevision(v=>v+1)}>Tải lại ảnh map</button>
+    {error?<p className="ls-error" role="alert">{error}</p>:readingMap?<p style={{padding:10}} role="status">Đang đọc bản đồ quét…</p>:!endpointWorkspace&&<p style={{padding:10,fontSize:12}}>{drawing?endpointEdit?'Bấm trên sàn trắng, kéo để chọn hướng robot rồi thả.':'Bấm trên sàn trắng để thêm từng đỉnh vùng.':'Bản đồ quét đã lưu · Bấm vùng hoặc điểm để chỉnh sửa.'} Tọa độ tính bằng mét trong hệ tọa độ của map.</p>}
+    {(!endpointWorkspace||error)&&<button type="button" className="ls-btn" onClick={()=>setRevision(v=>v+1)}>Tải lại ảnh map</button>}
   </div>;
 }
