@@ -27,6 +27,7 @@ import BrandMark from '../../../components/BrandMark.jsx';
 import './robotMonitor.css';
 
 const dateTime = value => value ? new Date(value).toLocaleString('vi-VN') : 'Chưa ghi nhận';
+const noMapItems = [];
 const LiveMap3D = lazy(() => import('./LiveMap3D.jsx').catch(() => ({ default: LiveMap3DUnavailable })));
 
 function LiveMap3DUnavailable() {
@@ -48,7 +49,7 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
   const [catalogError, setCatalogError] = useState('');
   const [chosenMapId, setChosenMapId] = useState('');
   const [viewMode, setViewMode] = useState('2d');
-  const [viewReset, setViewReset] = useState(0);
+  const [viewControls, setViewControls] = useState(null);
   const robotMapId = snapshot?.robot?.currentMapId;
   const activeMap = maps.find(map => map.mapId === chosenMapId)
     || maps.find(map => map.mapId === robotMapId)
@@ -59,6 +60,7 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
   const [zoneData, setZoneData] = useState(null);
   const [showPoints, setShowPoints] = useState(true);
   const [showZones, setShowZones] = useState(true);
+  const [showLabels, setShowLabels] = useState(true);
   const [openChargerId, setOpenChargerId] = useState(null);
   const chargerInfoId = useId();
   useEffect(() => {
@@ -152,14 +154,14 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
     .filter(item => item.mapId === mapId && item.active !== false)
     .map(item => ({ id: item.endpointId, point: imagePoint(item, meta), name: item.endpointName || item.endpointCode }))
     .filter(item => item.point) : [], [endpoints, mapId, meta]);
-  const mapPoints = showPoints ? savedPoints : [];
+  const mapPoints = showPoints ? savedPoints : noMapItems;
   const charger = savedPoints.find(item => item.id === chargerId);
   const chargerOpen = viewMode === '2d' && !!charger && openChargerId === charger.id;
   useEffect(() => setOpenChargerId(null), [mapId, chargerId, viewMode]);
   const currentZones = zoneData && zoneData.mapId === mapId && zoneData.assetHash === assetHash ? zoneData : null;
   const savedZones = useMemo(() => meta && currentZones
     ? mapZoneShapes(currentZones.rows, mapId, vertices => imagePolygon(vertices, meta)) : [], [mapId, meta, currentZones]);
-  const mapZones = showZones ? savedZones : [];
+  const mapZones = showZones ? savedZones : noMapItems;
   const visibleZoneTypes = useMemo(() => [...new Set(mapZones.map(zone => zone.type))], [mapZones]);
   const clientNow = Date.now();
   const view = monitorPoseView(remembered.current, { snapshot, livePose, metadata: meta, job, fresh, now: clientNow, serverNow: clientNow + (serverClockOffsetMs ?? 0) });
@@ -231,8 +233,13 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
       <div className="rm-view-switch" role="group" aria-label="Lớp bản đồ">
         <button type="button" aria-pressed={showZones} onClick={() => setShowZones(value => !value)}>Vùng</button>
         <button type="button" aria-pressed={showPoints} onClick={() => setShowPoints(value => !value)}>Điểm đích</button>
-        {viewMode === '3d' && <button type="button" onClick={() => setViewReset(value => value + 1)}>Căn thẳng</button>}
+        {viewMode === '3d' && <button type="button" aria-pressed={showLabels} onClick={() => setShowLabels(value => !value)}>Nhãn</button>}
       </div>
+      {viewMode === '3d' && <div className="rm-view-switch" role="group" aria-label="Khung nhìn 3D">
+        <button type="button" disabled={!viewControls} aria-label="Thu nhỏ bản đồ" onClick={() => viewControls.zoomBy(1 / 1.4)}>−</button>
+        <button type="button" disabled={!viewControls} onClick={() => viewControls.fit()}>Căn thẳng</button>
+        <button type="button" disabled={!viewControls} aria-label="Phóng to bản đồ" onClick={() => viewControls.zoomBy(1.4)}>+</button>
+      </div>}
       {viewMode === '2d' && <><button type="button" aria-pressed={follow} disabled={!position} onClick={() => { setFollow(!follow); setZoom(value => Math.max(value, 2)); }}>Theo robot</button>
       <button type="button" aria-label="Thu nhỏ bản đồ" disabled={!saved || zoom <= 1} onClick={() => setZoom(value => Math.max(1, value - .5))}>−</button>
       <button type="button" disabled={!saved || (zoom === 1 && !follow)} onClick={() => { setFollow(false); setZoom(1); }}>Vừa khung</button>
@@ -243,7 +250,7 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
       {saved && viewMode === '3d' ? <Suspense fallback={<p role="status">Đang tải trình xem 3D…</p>}>
         <LiveMap3D asset={saved} presentation={published} position={displayPosition} heading={displayPose?.yawRad - meta.origin_yaw_rad}
           live={view.live} path={validPlan ? planPoints : null} destination={destination} endpoints={mapPoints} zones={mapZones}
-          charger={charger} pointRadiusM={pointRadius / pixelsPerMeter} viewReset={viewReset} />
+          charger={charger} pointRadiusM={pointRadius / pixelsPerMeter} showLabels={showLabels} onViewControls={setViewControls} />
       </Suspense> : saved && published ? <MapPresentationCanvas source={published.source} document={published.document} preview labelsAboveOverlays
         imageUrl={scan.url || saved.url}
         endpointSpan={fittedSpan / pixelsPerMeter}
@@ -261,7 +268,7 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
     {showZones && currentZones?.error && <p className="rm-caption" role="status">Chưa cập nhật được vùng trên bản đồ. Hãy bấm Làm mới để thử lại.</p>}
     {saved && <p className="rm-caption rm-presentation-status" role="status">
       {published ? 'Đang dùng giao diện bản đồ đã áp dụng.' : presentationNotice || 'Giao diện không khớp phiên bản map này. Đang hiển thị map gốc.'}
-      {viewMode === '3d' && ' Tường minh họa cao 1,2 m. Kéo để xoay, cuộn để thu phóng.'}
+      {viewMode === '3d' && ' Kéo để xoay, phóng to để xem thêm tên phòng và điểm đích.'}
       {!published && mapId && <> <Link to={`/admin/map?mapId=${encodeURIComponent(mapId)}&stage=presentation`}>Mở chỉnh sửa và áp dụng bản đồ →</Link></>}
     </p>}
     <div className="rm-legend">

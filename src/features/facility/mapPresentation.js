@@ -32,6 +32,62 @@ export function localToWorld(point, source) {
 export const insideMap = (point, source) => Number.isFinite(point.x) && Number.isFinite(point.y) && point.x >= 0 && point.y >= 0 && point.x <= source.widthM && point.y <= source.heightM;
 export const svgPoint = (point, source) => ({ x: point.x, y: source.heightM - point.y });
 export const featureCenter = feature => ({ x: feature.points.reduce((n, p) => n + p.x, 0) / feature.points.length, y: feature.points.reduce((n, p) => n + p.y, 0) / feature.points.length });
+
+function closestOnEdge(point, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const lengthSquared = dx * dx + dy * dy;
+  if (!lengthSquared) return a;
+  const t = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared));
+  return { x: a.x + t * dx, y: a.y + t * dy };
+}
+
+const finitePoint = point => Number.isFinite(point?.x) && Number.isFinite(point?.y);
+
+function locateInRoom(point, points) {
+  if (!finitePoint(point) || !Array.isArray(points) || points.length < 3 || !points.every(finitePoint)) return null;
+  let inside = false, nearest = null, distance = Infinity;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const a = points[j], b = points[i];
+    const edge = closestOnEdge(point, a, b);
+    const d = Math.hypot(point.x - edge.x, point.y - edge.y);
+    if (d < distance) { nearest = edge; distance = d; }
+    if ((a.y > point.y) !== (b.y > point.y) && point.x < a.x + (b.x - a.x) * (point.y - a.y) / (b.y - a.y)) {
+      inside = !inside;
+    }
+  }
+  return { inside, nearest, distance };
+}
+
+export function pointInRoom(point, points) {
+  const location = locateInRoom(point, points);
+  return !!location && (location.inside || location.distance <= 1e-9);
+}
+
+export function clampRoomLabel(point, points) {
+  const location = locateInRoom(point, points);
+  return location?.inside ? point : location?.nearest ?? null;
+}
+
+export function roomLabelPosition(feature) {
+  const { points, labelPosition } = feature;
+  if (feature.type === 'ROOM' && pointInRoom(labelPosition, points)) return labelPosition;
+  const center = featureCenter(feature);
+  if (feature.type !== 'ROOM' || pointInRoom(center, points)) return center;
+  // The vertex average can land in the notch of a concave room. At its height,
+  // use the midpoint of the widest interior span.
+  const cuts = [];
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = points[(i + 1) % points.length];
+    if ((a.y > center.y) !== (b.y > center.y)) cuts.push(a.x + (b.x - a.x) * (center.y - a.y) / (b.y - a.y));
+  }
+  cuts.sort((a, b) => a - b);
+  let width = 0, x = center.x;
+  for (let i = 1; i < cuts.length; i += 2) {
+    const span = cuts[i] - cuts[i - 1];
+    if (span > width) { width = span; x = (cuts[i] + cuts[i - 1]) / 2; }
+  }
+  return { x, y: center.y };
+}
 export function rectangle(a, b) {
   return [{ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y) }, { x: Math.max(a.x, b.x), y: Math.min(a.y, b.y) }, { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y) }, { x: Math.min(a.x, b.x), y: Math.max(a.y, b.y) }];
 }
@@ -52,6 +108,8 @@ export function presentationIssues(document, source) {
   if (document.features.length > 500) errors.push('Tối đa 500 đối tượng.');
   for (const feature of document.features) {
     if (feature.points.some(p => !insideMap(p, source))) errors.push(`${feature.label || 'Đối tượng'} nằm ngoài map.`);
+    if (feature.labelPosition != null && (feature.type !== 'ROOM' || !insideMap(feature.labelPosition, source)
+      || !pointInRoom(feature.labelPosition, feature.points))) errors.push('Vị trí tên phòng phải nằm trong phạm vi phòng.');
     if (feature.type === 'DOOR') {
       const door = doorGeometry(feature, source);
       if (!door) errors.push('Cửa cần hai mép cách nhau để xác định chiều rộng.');

@@ -1,0 +1,65 @@
+import { useLayoutEffect, useRef } from 'react';
+import { Matrix4, Vector3 } from 'three';
+import { layoutMapLabels } from '../../../features/operations/mapLabelLayout.js';
+
+export default function LiveMapLabels({ sceneRef, labels }) {
+  const overlay = useRef(null);
+  useLayoutEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    const { mapRoot, camera, marker, goal } = scene;
+    const element = overlay.current;
+    const rows = labels.map((label, i) => ({ label, node: element.children[i], width: 0, height: 0 }));
+    const transform = new Matrix4(), point = new Vector3();
+    let measuredWidth = 0;
+
+    const update = () => {
+      const w = element.clientWidth, h = element.clientHeight;
+      if (!w || !h) return;
+      if (w !== measuredWidth) {
+        for (const row of rows) row.node.hidden = false;
+        for (const row of rows) {
+          row.width = row.node.offsetWidth;
+          row.height = row.node.offsetHeight;
+        }
+        measuredWidth = w;
+      }
+      transform.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mapRoot.matrixWorld);
+      const pxPerMetre = w * camera.zoom / (camera.right - camera.left);
+      const project = ({ x, y, z }, radius) => {
+        point.set(x, y, z).applyMatrix4(transform);
+        if (point.z < -1 || point.z > 1) return null;
+        return { x: (point.x + 1) * w / 2, y: (1 - point.y) * h / 2, radius: radius * pxPerMetre };
+      };
+      const reserved = [];
+      if (marker.visible) reserved.push(project(marker.position, scene.markerSize));
+      if (goal.visible) reserved.push(project(goal.position, goal.scale.x));
+      if (scene.chargerRing) reserved.push(project(scene.chargerRing.position, scene.chargerRing.geometry.parameters.outerRadius));
+      const candidates = [];
+      for (const { label, width, height } of rows) {
+        const anchor = project(label, label.radius);
+        if (!anchor) continue;
+        if (!label.text) reserved.push(anchor);
+        else candidates.push({ ...label, ...anchor, width, height });
+      }
+      const positions = layoutMapLabels(candidates, w, h, reserved.filter(Boolean));
+      for (const { label, node } of rows) {
+        const position = positions.get(label.id);
+        node.hidden = !position;
+        if (position) node.style.transform = `translate(${Math.round(position.left)}px, ${Math.round(position.top)}px)`;
+      }
+    };
+    scene.layoutLabels = update;
+    update();
+    const measureText = () => { measuredWidth = 0; update(); };
+    document.fonts?.addEventListener('loadingdone', measureText);
+    return () => {
+      delete scene.layoutLabels;
+      document.fonts?.removeEventListener('loadingdone', measureText);
+    };
+  }, [labels, sceneRef]);
+
+  return <div className="rm-3d-labels" ref={overlay} role="group" aria-label="Nhãn trên bản đồ 3D">
+    {labels.map(label => <span className="rm-3d-label" key={label.id} data-kind={label.kind}>{label.text}</span>)}
+  </div>;
+}

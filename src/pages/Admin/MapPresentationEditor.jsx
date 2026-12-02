@@ -3,9 +3,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest } from '../../features/api/client.js';
 import { getSession } from '../../features/auth/session.js';
 import { allFacilityPages, facilityApi } from '../../features/facility/facilityApi.js';
-import { insideMap, mapPresentationApi, newFeature, newFeatureId, presentationFeatureKind, presentationIssues, worldToLocal } from '../../features/facility/mapPresentation.js';
+import { clampRoomLabel, insideMap, mapPresentationApi, newFeature, newFeatureId, pointInRoom, presentationFeatureKind, presentationIssues, roomLabelPosition, worldToLocal } from '../../features/facility/mapPresentation.js';
 import { clipMapPolygon, mapZoneShapes } from '../../features/facility/mapZones.js';
-import { fromView, normalizeRotation, rotationBounds, straightenRotation, viewRectangle, contentBounds, isVisibleMapFeature } from '../../features/facility/mapPresentationView.js';
+import { fromView, normalizeRotation, rotationBounds, straightenRotation, toView, viewRectangle, contentBounds, isVisibleMapFeature } from '../../features/facility/mapPresentationView.js';
 import { featureAlignment, nearestAlignment } from '../../features/facility/mapDisplayAlignment.js';
 import useMapImageAlignment from '../../features/facility/useMapImageAlignment.js';
 import { snapDrawingPoint } from '../../features/facility/mapDrawingAssist.js';
@@ -16,6 +16,41 @@ import { isSosRoom, nextRoomCode, roomTypePatch } from '../../features/facility/
 import { hydrateRoomFeatures, removedPublishedRooms } from '../../features/facility/roomEditing.js';
 import MapPresentationWorkspace, { toolShortcuts } from './MapPresentationWorkspace.jsx';
 import './mapPresentation.css';
+
+const arrowSteps = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const samePosition = (a, b) => !!a && !!b && Math.hypot(a.x - b.x, a.y - b.y) < 1e-8;
+
+function reshapeFeature(feature, points, offset) {
+  const next = { ...feature, points };
+  if (feature.type === 'ROOM' && feature.labelPosition) {
+    const { x, y } = feature.labelPosition;
+    next.labelPosition = offset ? { x: x + offset.x, y: y + offset.y } : clampRoomLabel(feature.labelPosition, points);
+  }
+  return next;
+}
+
+function constrainLabel(target, previous, points, corners) {
+  const next = clampRoomLabel(target, points);
+  if (!next) return previous;
+  const fits = anchor => pointInRoom(anchor, points) && corners.every(corner => pointInRoom({ x: anchor.x + corner.x, y: anchor.y + corner.y }, points));
+  if (fits(next) || !fits(previous)) return next;
+  // Slide along the edge when the pointer moves beyond it.
+  let shifted = next;
+  for (const corner of corners) {
+    const vertex = { x: shifted.x + corner.x, y: shifted.y + corner.y };
+    const clipped = clampRoomLabel(vertex, points);
+    shifted = { x: shifted.x + (clipped.x - vertex.x), y: shifted.y + (clipped.y - vertex.y) };
+  }
+  if (fits(shifted)) return shifted;
+  // At concave notches fall back to the nearest admissible step from the previous position.
+  let inside = previous, outside = next;
+  for (let i = 0; i < 16; i++) {
+    const middle = { x: (inside.x + outside.x) / 2, y: (inside.y + outside.y) / 2 };
+    if (fits(middle)) inside = middle;
+    else outside = middle;
+  }
+  return inside;
+}
 
 export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyChange }) {
   const [entry, setEntry] = useState(null), [document, setDocument] = useState(null), [saved, setSaved] = useState('');
@@ -143,7 +178,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     if (selected?.type === 'ROOM' && Object.hasOwn(patch, 'roomType') && !Object.hasOwn(patch, 'roomCode')) {
       patch = { ...patch, ...roomTypePatch(selected, patch.roomType, [...roomCatalog.current, ...current.current.features], selected) };
     }
-    const next = { ...selected, ...patch };
+    const next = patch.points ? reshapeFeature({ ...selected, ...patch }, patch.points) : { ...selected, ...patch };
     if (patch.color && next.type === 'ROOM') next.color = patch.color.toUpperCase();
     change({ ...document, features: document.features.map(f => f.id === selectedId ? next : f) });
   };
@@ -210,11 +245,19 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     if (!future.length) { if (drag.current) restoreHistory(before); return; }
     setHistory(h => [...h, before]); restoreHistory(future[0]); setFuture(f => f.slice(1));
   };
-  const localPoint = event => {
+  const localPoint = (event, allowOutside = false) => {
     const matrix = contentRef.current?.getScreenCTM(); if (!matrix) return null;
     const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
     const local = fromView(p, entry.source, 0);
-    return insideMap(local, entry.source) ? local : null;
+    return allowOutside || insideMap(local, entry.source) ? local : null;
+  };
+  const labelCorners = (element, anchor) => {
+    const { left, top, right, bottom } = element.getBoundingClientRect();
+    const inverse = contentRef.current.getScreenCTM().inverse();
+    return [[left, top], [right, top], [right, bottom], [left, bottom]].map(([x, y]) => {
+      const local = fromView(new DOMPoint(x, y).matrixTransform(inverse), source);
+      return { x: local.x - anchor.x, y: local.y - anchor.y };
+    });
   };
   const snapTolerance = () => {
     const matrix = contentRef.current?.getScreenCTM();
@@ -244,16 +287,38 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     const xRatio = anchor ? (anchor.x - previous.x) / previous.width : .5, yRatio = anchor ? (anchor.y - previous.y) / previous.height : .5;
     return { width, height, x: Math.max(bounds.x, Math.min(bounds.x + bounds.width - width, previous.x + (previous.width - width) * xRatio)), y: Math.max(bounds.y, Math.min(bounds.y + bounds.height - height, previous.y + (previous.height - height) * yRatio)) };
   });
-  const featureDown = (event, feature, vertex = null) => {
-    if (tool !== 'select' || spacePanning || preview || busy || entry.sourceChanged || event.button !== 0) return;
+  const featureDown = (event, feature, handle = null) => {
+    if (tool !== 'select' || spacePanning || preview || busy || entry.sourceChanged || event.button !== 0 || drag.current) return;
     event.stopPropagation(); event.preventDefault(); setSelectedId(feature.id);
-    svgRef.current.focus({ preventScroll: true });
-    const start = localPoint(event); if (!start) return;
+    const label = handle === 'label';
+    (label ? event.currentTarget : svgRef.current).focus({ preventScroll: true });
+    const start = localPoint(event, label); if (!start) return;
     setView(view);
     svgRef.current.setPointerCapture(event.pointerId);
-    drag.current = { id: feature.id, vertex, start, before: current.current };
+    const active = { id: feature.id, handle, start, before: current.current, pointerId: event.pointerId };
+    if (label) {
+      active.labelStart = roomLabelPosition(feature);
+      active.labelPosition = active.labelStart;
+      active.corners = labelCorners(event.currentTarget, active.labelStart);
+    }
+    drag.current = active;
+  };
+  const roomLabelKeyDown = (event, feature) => {
+    const step = arrowSteps[event.key];
+    if (!step || event.ctrlKey || event.metaKey || event.altKey || drag.current) return;
+    event.preventDefault(); event.stopPropagation(); setSelectedId(feature.id);
+    const anchor = roomLabelPosition(feature);
+    const start = toView(anchor, source, rotation);
+    const distance = source.resolutionMPerPixel * (event.shiftKey ? 5 : 1);
+    const target = fromView({ x: start.x + step[0] * distance, y: start.y + step[1] * distance }, source, rotation);
+    const labelPosition = constrainLabel(target, anchor, feature.points, labelCorners(event.currentTarget, anchor));
+    if (!samePosition(anchor, labelPosition)) {
+      const draft = current.current;
+      change({ ...draft, features: draft.features.map(f => f.id === feature.id ? { ...f, labelPosition } : f) });
+    }
   };
   const pointerDown = event => {
+    if (drag.current) return;
     svgRef.current.focus({ preventScroll: true });
     if (tool === 'pan' || spacePanning || event.button === 1) {
       event.preventDefault();
@@ -284,34 +349,49 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
   const pointerMove = event => {
     lastPointer.current = { clientX: event.clientX, clientY: event.clientY, altKey: event.altKey, shiftKey: event.shiftKey };
     const active = drag.current; if (!active) { showDrawingHover(event); return; }
+    if (active.pointerId != null && event.pointerId != null && active.pointerId !== event.pointerId) return;
     if (active.pan) {
       const bounds = rotationBounds(entry.source, rotation);
       setView({ ...active.view, x: Math.max(bounds.x, Math.min(bounds.x + bounds.width - active.view.width, active.view.x - (event.clientX - active.start.x) / active.scale)), y: Math.max(bounds.y, Math.min(bounds.y + bounds.height - active.view.height, active.view.y - (event.clientY - active.start.y) / active.scale)) });
       return;
     }
-    const raw = localPoint(event); if (!raw) { clearDrawingHints(); return; }
+    const raw = localPoint(event, active.handle === 'label'); if (!raw) { clearDrawingHints(); return; }
     if (active.roomStart) {
       const result = assistedPoint(event, { orthogonal: false }); if (!result) return;
       setDrawingAssist(result.kind ? result : null);
       setPoints(viewRectangle(active.roomStart, result.point, entry.source, rotation)); return;
     }
     const original = active.before.features.find(f => f.id === active.id);
+    if (active.handle === 'label') {
+      const anchor = active.labelStart;
+      const target = { x: anchor.x + (raw.x - active.start.x), y: anchor.y + (raw.y - active.start.y) };
+      const labelPosition = constrainLabel(target, active.labelPosition, original.points, active.corners);
+      active.labelPosition = labelPosition;
+      const next = samePosition(anchor, labelPosition) ? active.before : {
+        ...active.before, features: active.before.features.map(f => f.id === original.id ? { ...f, labelPosition } : f),
+      };
+      current.current = next; setDocument(next);
+      return;
+    }
     const first = original.points[0];
-    const moving = active.vertex === null;
+    const moving = active.handle === null;
     const target = moving ? { x: first.x + raw.x - active.start.x, y: first.y + raw.y - active.start.y } : raw;
-    const previousVertex = original.points[(active.vertex + original.points.length - 1) % original.points.length];
+    const previousVertex = original.points[(active.handle + original.points.length - 1) % original.points.length];
     const anchor = moving ? (event.shiftKey ? first : null) : previousVertex;
     const result = ['LABEL', 'LANDMARK'].includes(original.type) ? { point: target, kind: null } : assistedPoint(event, { excludeId: original.id, point: target, anchor });
     if (!result) return;
     setDrawingAssist(result.kind ? result : null);
     const p = result.point;
-    const values = original.points.map((point, i) => moving ? { x: point.x + p.x - first.x, y: point.y + p.y - first.y } : i === active.vertex ? p : point);
+    const values = original.points.map((point, i) => moving ? { x: point.x + p.x - first.x, y: point.y + p.y - first.y } : i === active.handle ? p : point);
     if (values.some(point => !insideMap(point, entry.source))) return;
-    const next = preserveRoomColors(active.before, { ...active.before, features: active.before.features.map(f => f.id === active.id ? { ...f, points: values } : f) });
+    const offset = moving ? { x: p.x - first.x, y: p.y - first.y } : null;
+    const next = preserveRoomColors(active.before, { ...active.before, features: active.before.features.map(f => f.id === active.id ? reshapeFeature(f, values, offset) : f) });
     current.current = next; setDocument(next);
   };
   const pointerUp = event => {
     const active = drag.current; if (!active) return;
+    if (active.pointerId != null && active.pointerId !== event.pointerId) return;
+    if (active.handle === 'label') pointerMove(event);
     drag.current = null; clearDrawingHints();
     if (active.pan) return;
     if (active.roomStart) {
@@ -340,7 +420,16 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
       // Commit save acknowledgement before publishing so a failed publish can be retried.
       setEntry(value);
       if (name !== 'unpublish' && Math.abs((value.draft.rotationDegrees ?? 0) - (snapshot.rotationDegrees ?? 0)) > .000001) throw Error('Máy chủ chưa lưu được góc xoay. Cập nhật backend hỗ trợ căn hướng bản đồ rồi lưu lại.');
-      if (name !== 'unpublish') { current.current = snapshot; setDocument(snapshot); setSaved(JSON.stringify(snapshot)); }
+      if (name !== 'unpublish') {
+        const savedRooms = new Map(value.draft.features.filter(f => f.type === 'ROOM').map(f => [f.id, f]));
+        const missingLabel = snapshot.features.some(f => {
+          if (f.type !== 'ROOM') return false;
+          const position = savedRooms.get(f.id)?.labelPosition;
+          return (f.labelPosition || position) && !samePosition(f.labelPosition, position);
+        });
+        if (missingLabel) throw Error('Máy chủ chưa lưu được vị trí tên phòng. Bản chỉnh sửa vẫn còn ở đây để bạn lưu lại.');
+        current.current = snapshot; setDocument(snapshot); setSaved(JSON.stringify(snapshot));
+      }
       if (name === 'publish') value = await mapPresentationApi.publish(mapId, value.revision);
       if (name === 'unpublish') value = await mapPresentationApi.unpublish(mapId, value.revision);
       setEntry(value);
@@ -374,8 +463,11 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     } catch (e) { setError(e.message); } finally { actionLock.current = false; setSaving(false); }
   };
   const discardReload = async () => { if (!dirty || await confirmAction('Bỏ các chỉnh sửa chưa lưu và tải lại?')) setReload(v => v + 1); };
-  const pointerCancel = () => {
-    if (drag.current?.before) { current.current = drag.current.before; setDocument(drag.current.before); }
+  const pointerCancel = event => {
+    const active = drag.current;
+    if (active?.pointerId != null && event?.pointerId != null && event.pointerId !== active.pointerId) return;
+    if (active?.before) { current.current = active.before; setDocument(active.before); }
+    if (active?.pointerId != null && svgRef.current?.hasPointerCapture(active.pointerId)) svgRef.current.releasePointerCapture(active.pointerId);
     drag.current = null; setPoints([]); lastPointer.current = null; clearDrawingHints();
   };
   const pointerLeave = () => { if (!drag.current) { lastPointer.current = null; clearDrawingHints(); } };
@@ -385,7 +477,8 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     const dx = Math.min(.15, entry.source.widthM - Math.max(...selected.points.map(p => p.x)));
     const dy = Math.min(.15, entry.source.heightM - Math.max(...selected.points.map(p => p.y)));
     const kind = presentationFeatureKind(selected);
-    const clone = { ...selected, id: newFeatureId(kind), label: selected.label ? (selected.label + ' (bản sao)').slice(0, 120) : '', points: selected.points.map(p => ({ x: p.x + dx, y: p.y + dy })) };
+    const translated = reshapeFeature(selected, selected.points.map(p => ({ x: p.x + dx, y: p.y + dy })), { x: dx, y: dy });
+    const clone = { ...translated, id: newFeatureId(kind), label: selected.label ? (selected.label + ' (bản sao)').slice(0, 120) : '' };
     if (kind === 'CHARGER') clone.endpointId = null;
     if (clone.type === 'ROOM') {
       clone.color = nextRoomColor(clone.points, document.features); clone.roomId = null; clone.endpointId = null;
@@ -455,7 +548,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     traceWalls, tracingWalls, hasScanImage: !!imageUrl,
     zones, zoneLoadFailed: zoneCatalog.failed, retryZones: () => setZoneRetry(n => n + 1),
     error, notice, removedRooms, history, future, undo, redo, action, discardReload, update, change,
-    finish, zoom, view, setView, svgRef, pointerDown, pointerMove, pointerUp, featureDown,
+    finish, zoom, view, setView, svgRef, pointerDown, pointerMove, pointerUp, featureDown, roomLabelKeyDown,
     pointerCancel, pointerLeave, expanded, setExpanded, spacePanning, showEndpoints, setShowEndpoints, duplicateSelected,
     rotation, rotate, beginRotation, endRotation, fitBounds, contentRef, showGrid, setShowGrid, autoRotation,
     snapEnabled, setSnapEnabled, drawingAssist, drawingPreview, removeSelected,

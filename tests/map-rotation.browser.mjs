@@ -22,6 +22,7 @@ let zonesUnavailable = false;
 let entry = { source: structuredClone(source), revision: 1, draft: { schemaVersion: 1, backgroundColor: '#f8fafc', features: [structuredClone(wall), structuredClone(marker)] }, published: null, publishedRevision: null, publishedAt: null, sourceChanged: false };
 const writes = [], errors = [];
 let ignoreRotation = false;
+let ignoreRoomLabel = false;
 await mkdir('.workstation-build/map-rotation', { recursive: true });
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXECUTABLE || 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
 const page = await browser.newPage({ viewport: { width: 1600, height: 1050 } });
@@ -57,6 +58,7 @@ await page.route('**/*', async route => {
     assert.ok(!('zones' in body.document) && body.document.features.every(f => f.id !== speedZone.zoneId && f.id !== keepOut.zoneId));
     entry.draft = structuredClone(body.document);
     if (ignoreRotation) delete entry.draft.rotationDegrees;
+    if (ignoreRoomLabel) entry.draft.features.forEach(feature => { delete feature.labelPosition; });
   } else if (path.endsWith('/publish')) {
     entry.published = structuredClone(entry.draft);
     entry.publishedRevision = entry.revision;
@@ -161,12 +163,77 @@ try {
     const a = displayed[i], b = displayed[(i + 1) % displayed.length];
     assert.ok(Math.abs(a.x - b.x) < .02 || Math.abs(a.y - b.y) < .02, 'Drawn room edges align with display axes');
   }
-  await page.getByLabel('Tên phòng *', { exact: true }).fill('Phòng đã căn');
+  await page.getByLabel('Tên phòng *', { exact: true }).fill('Phòng X quang');
   await page.getByLabel(/Endpoint của phòng/).selectOption(endpointId);
+
+  const roomLabel = content.getByText('Phòng X quang', { exact: true });
+  const roomId = await polygon.locator('..').getAttribute('data-feature-id');
+  const labelHandle = content.locator(`[data-room-label-id="${roomId}"]`);
+  await expect(labelHandle).toBeVisible();
+  const roomPoints = await polygon.getAttribute('points');
+  const roomVertices = await polygon.evaluate(el => Array.from(el.points, p => ({ x: p.x, y: 6 - p.y })));
+  const readAnchor = () => roomLabel.evaluate(el => ({ x: Number(el.getAttribute('x')), y: 6 - Number(el.getAttribute('y')) }));
+  const labelOrigin = await readAnchor();
+  await svg.screenshot({ path: '.workstation-build/map-rotation/room-label-before.png' });
+  const dragLabel = async (to, steps = 5) => {
+    await svg.scrollIntoViewIfNeeded();
+    const from = await readAnchor(), start = await point(from.x, from.y), end = await point(to.x, to.y);
+    await page.mouse.move(start.x, start.y); await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps }); await page.mouse.up();
+  };
+  const towardCorner = (origin, corner, fraction) => ({
+    x: origin.x + (corner.x - origin.x) * fraction, y: origin.y + (corner.y - origin.y) * fraction,
+  });
+  // Try a point outside the rotated room but still on the map.
+  const edgeMid = towardCorner(roomVertices[0], roomVertices[1], .5);
+  await dragLabel(towardCorner(labelOrigin, edgeMid, 1.55), 1);
+  const constrained = await readAnchor(), constrainedPixel = await point(constrained.x, constrained.y);
+  const currentBox = await polygon.boundingBox();
+  assert.ok(constrainedPixel.x >= currentBox.x - .5 && constrainedPixel.x <= currentBox.x + currentBox.width + .5
+    && constrainedPixel.y >= currentBox.y - .5 && constrainedPixel.y <= currentBox.y + currentBox.height + .5,
+  'Label remains inside this screen-aligned room even when dragged outside');
+  const textBox = await roomLabel.boundingBox();
+  if (textBox.width < currentBox.width && textBox.height < currentBox.height) {
+    assert.ok(textBox.x >= currentBox.x - 1 && textBox.y >= currentBox.y - 1
+      && textBox.x + textBox.width <= currentBox.x + currentBox.width + 1
+      && textBox.y + textBox.height <= currentBox.y + currentBox.height + 1, 'All letters fit inside the room');
+  }
+  await expect(polygon).toHaveAttribute('points', roomPoints);
+  const beforeDrag = await readAnchor(), target = towardCorner(labelOrigin, roomVertices[2], .22);
+  const writesBeforeDrag = writes.length;
+  await dragLabel(target);
+  const positioned = await readAnchor();
+  near(positioned.x, target.x); near(positioned.y, target.y);
+  await expect(polygon).toHaveAttribute('points', roomPoints);
+  await expect(page.getByLabel(/Endpoint của phòng/)).toHaveValue(endpointId);
+  assert.equal(writes.length, writesBeforeDrag, 'Dragging changes only the local draft');
+  const focusOutlinePx = await labelHandle.evaluate(el => {
+    const style = getComputedStyle(el), matrix = el.getScreenCTM();
+    return style.outlineStyle === 'none' ? 0 : parseFloat(style.outlineWidth) * Math.hypot(matrix.a, matrix.b);
+  });
+  assert.ok(focusOutlinePx <= 4, 'The SVG focus indicator must not expand to several metres on the map');
+  await svg.screenshot({ path: '.workstation-build/map-rotation/room-label-after.png' });
+  await page.getByRole('button', { name: '↶ Hoàn tác', exact: true }).click();
+  assert.deepEqual(await readAnchor(), beforeDrag, 'A multi-event drag is one undo step');
+  await page.getByRole('button', { name: '↷ Làm lại', exact: true }).click();
+  assert.deepEqual(await readAnchor(), positioned);
+  await labelHandle.focus();
+  await page.keyboard.press('ArrowRight');
+  const nudged = await readAnchor();
+  const fromPixel = await point(positioned.x, positioned.y), toPixel = await point(nudged.x, nudged.y);
+  assert.ok(toPixel.x > fromPixel.x + .5);
+  near(toPixel.y, fromPixel.y, .5);
+  await page.getByRole('button', { name: '↶ Hoàn tác', exact: true }).click();
+  assert.deepEqual(await readAnchor(), positioned);
+  const preview = page.getByRole('checkbox', { name: 'Xem bản đẹp', exact: true });
+  await preview.check();
+  await dragLabel(labelOrigin);
+  assert.deepEqual(await readAnchor(), positioned, 'Preview displays the saved anchor and cannot drag it');
+  await preview.uncheck();
 
   // Vertex drag uses the inverse content transform while retaining source units.
   await page.locator('.mp-layers button').filter({ hasText: 'Mốc kiểm tra' }).click();
-  const markerGroup = content.locator('g').filter({ has: page.locator('text').filter({ hasText: 'Mốc kiểm tra' }) });
+  const markerGroup = content.locator(`[data-feature-id="${marker.id}"]`);
   const markerVertex = markerGroup.locator('circle').first();
   const markerStart = await point(7, 2), markerEnd = await point(7.4, 2.25);
   await expect(markerVertex).toBeVisible();
@@ -183,22 +250,39 @@ try {
   assert.equal(entry.draft.rotationDegrees, undefined);
   const ignoredRevision = entry.revision;
   ignoreRotation = false;
+  ignoreRoomLabel = true;
+  await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Máy chủ chưa lưu được vị trí tên phòng');
+  assert.equal(writes.at(-1).body.expectedRevision, ignoredRevision);
+  assert.deepEqual(await readAnchor(), positioned, 'A server that drops the label position leaves the draft available');
+  const retryRevision = entry.revision;
+  ignoreRoomLabel = false;
   await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Đã lưu bản nháp' })).toBeVisible();
-  assert.equal(writes.at(-1).body.expectedRevision, ignoredRevision, 'Retry uses the acknowledged revision without losing local rotation');
+  assert.equal(writes.at(-1).body.expectedRevision, retryRevision, 'Retry uses the acknowledged revision without losing local edits');
   near(entry.draft.rotationDegrees, -23.5, 1e-8);
   assert.deepEqual(entry.draft.features.find(f => f.id === wall.id).points, wall.points);
   near(entry.draft.features.find(f => f.id === marker.id).points[0].x, 7.4);
   near(entry.draft.features.find(f => f.id === marker.id).points[0].y, 2.25);
+  const savedRoom = entry.draft.features.find(f => f.id === roomId);
+  near(savedRoom.labelPosition.x, positioned.x);
+  near(savedRoom.labelPosition.y, positioned.y);
+  assert.equal(savedRoom.endpointId, endpointId);
+  assert.equal(savedRoom.points.length, roomVertices.length);
+  savedRoom.points.forEach((p, i) => {
+    near(p.x, roomVertices[i].x, 1e-5); near(p.y, roomVertices[i].y, 1e-5);
+  });
   assert.deepEqual(entry.source, source);
   await page.reload();
   await expect(angle).toHaveValue('-23.5');
   await assertFits();
   await expect(polygon).toHaveCount(1);
+  assert.deepEqual(await readAnchor(), positioned, 'Reload keeps the label at the chosen position');
 
   // Published orientation remains a snapshot when later draft angle changes.
   await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
+  assert.deepEqual(entry.published.features.find(f => f.id === roomId).labelPosition, savedRoom.labelPosition);
   await setAngle(-10);
   await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Đã lưu bản nháp' })).toBeVisible();
@@ -320,5 +404,5 @@ try {
   assert.deepEqual(endpoint, { endpointId, mapId, endpointName: 'Điểm đích đã đo', endpointCode: 'FIXED', xM: source.originXM + Math.cos(.4) * 2 - Math.sin(.4), yM: source.originYM + Math.sin(.4) * 2 + Math.cos(.4), active: true, accessible: true });
   assert.ok(writes.every(item => item.path.includes('/presentation')));
   assert.deepEqual(errors, []);
-  console.log('PASS: map-scoped, paginated zones in the editor and preview, layer toggle, retry preserving the draft, drawing/rotation/zoom, publish isolation and mobile layouts. All APIs mocked.');
+  console.log('PASS: map-scoped zones, room label dragging and keyboard positioning, undo/redo, save and publish recovery, rotation, zoom and mobile layouts. All APIs mocked.');
 } finally { await browser.close(); }

@@ -9,7 +9,7 @@ import RoomTypeSelect from './facility/RoomTypeSelect.jsx';
 import RoomSosNotice from './facility/RoomSosNotice.jsx';
 
 const tools = [
-  ['select', 'Chọn', 'V', 'Chọn và kéo đối tượng'],
+  ['select', 'Chọn', 'V', 'Kéo tên phòng để đặt lại chữ. Kéo nền phòng để di chuyển cả phòng.'],
   ['pan', 'Kéo map', 'H', 'Kéo bản đồ'],
   ['ROOM', 'Phòng', 'R', 'Kéo chuột để vẽ phòng'],
   ['polygon', 'Đa giác', 'P', 'Bấm từng đỉnh, Enter để hoàn tất'],
@@ -33,13 +33,14 @@ export default function MapPresentationWorkspace(props) {
     traceWalls, tracingWalls, hasScanImage,
     zones, zoneLoadFailed, retryZones,
     error, notice, history, future, undo, redo, action, discardReload, update, change,
-    finish, zoom, view, setView, svgRef, pointerDown, pointerMove, pointerUp, pointerLeave, featureDown,
+    finish, zoom, view, setView, svgRef, pointerDown, pointerMove, pointerUp, pointerLeave, featureDown, roomLabelKeyDown,
     pointerCancel, expanded, setExpanded, spacePanning, showEndpoints, setShowEndpoints, duplicateSelected,
     rotation, rotate, beginRotation, endRotation, fitBounds, contentRef, showGrid, setShowGrid, autoRotation,
     snapEnabled, setSnapEnabled, drawingAssist, drawingPreview, removeSelected,
   } = props;
   const [showZones, setShowZones] = useState(true);
   const roomFeature = selected?.type === 'ROOM';
+  const canMoveLabel = tool === 'select' && !spacePanning && !locked && !preview;
   const selectedKind = selected && presentationFeatureKind(selected);
   const chargerFeature = selectedKind === 'CHARGER';
   const linkableEndpoints = endpoints.filter(endpoint => endpoint.active && endpoint.accessible
@@ -93,7 +94,12 @@ export default function MapPresentationWorkspace(props) {
         <div className="mp-tool-hint"><span className="mp-tool-dot" /><strong>{spacePanning ? 'Kéo bản đồ' : preview ? 'Xem trước bản đồ' : activeTool?.[1]}</strong><span>{spacePanning ? 'Thả Space để trở lại công cụ trước.' : preview ? 'Bỏ chọn Xem trước để tiếp tục chỉnh sửa.' : activeTool?.[3]}</span></div>
         {imageError && <p className="mp-error">Không tải được ảnh nền: {imageError}</p>}
         <div className="mp-scroll"><MapPresentationCanvas source={entry.source} document={document} imageUrl={imageUrl} opacity={scanOpacity} endpoints={showEndpoints ? endpoints : []} endpointSpan={Math.max(fitBounds.width, fitBounds.height)} labelsAboveOverlays
-          zones={showZones ? zones : []} selectedId={selectedId} preview={preview} points={points} drawingTool={tool} drawingAssist={drawingAssist} drawingPreview={drawingPreview} svgRef={svgRef} contentRef={contentRef} showGrid={showGrid} viewBox={view ? `${view.x} ${view.y} ${view.width} ${view.height}` : undefined} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerLeave={pointerLeave} onPointerCancel={pointerCancel} onFeatureDown={featureDown} onVertexDown={(event, feature, index) => featureDown(event, feature, index)} /></div>
+          zones={showZones ? zones : []} selectedId={selectedId} preview={preview} points={points} drawingTool={tool} drawingAssist={drawingAssist} drawingPreview={drawingPreview} svgRef={svgRef} contentRef={contentRef} showGrid={showGrid} viewBox={view ? `${view.x} ${view.y} ${view.width} ${view.height}` : undefined}
+          onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerLeave={pointerLeave} onPointerCancel={pointerCancel}
+          onFeatureDown={featureDown} onVertexDown={featureDown}
+          onRoomLabelDown={canMoveLabel ? (event, feature) => featureDown(event, feature, 'label') : undefined}
+          onRoomLabelFocus={canMoveLabel ? (event, feature) => setSelectedId(feature.id) : undefined}
+          onRoomLabelKeyDown={canMoveLabel ? roomLabelKeyDown : undefined}/></div>
         {points.length > 0 && <div className="mp-drawing"><span>{tool === 'polygon' ? `${points.length} đỉnh đã chọn` : tool === 'WALL' ? 'Tiếp tục nối tường' : tool === 'align' ? 'Chọn điểm thứ hai trên tường' : 'Chọn điểm tiếp theo'}</span>{tool === 'polygon' && <button className="mp-button is-primary" disabled={points.length < 3} onClick={finish}>Hoàn tất vùng ↵</button>}{tool === 'WALL' && <button className="mp-button is-primary" aria-label="Kết thúc tường" onClick={finish}>Kết thúc tường ↵</button>}<button className="mp-button" onClick={pointerCancel}>Hủy <kbd>Esc</kbd></button></div>}
         <footer className="mp-map-controls">
           <label>Map gốc<input aria-label="Độ mờ map gốc" type="range" min="0" max="1" step=".05" value={scanOpacity} disabled={previewDrawing} onChange={e => setOpacity(Number(e.target.value))} /><span>{Math.round(scanOpacity * 100)}%</span></label>
@@ -122,6 +128,7 @@ export default function MapPresentationWorkspace(props) {
           {roomFeature && <div className="mp-room-note"><span className="mp-room-sample" style={{ backgroundColor: `${selectedRoomColor}18`, borderColor: selectedRoomColor }} /><div><strong>Nền màu nhạt, viền mảnh</strong><p>Màu riêng giúp phân biệt các phòng cạnh nhau, vẫn thấy rõ map bên dưới.</p></div></div>}
           <label className="mp-field mp-color-field">{roomFeature ? 'Màu phòng' : 'Màu hiển thị'}<input type="color" value={roomFeature ? selectedRoomColor : selected.color} onChange={e => update({ color: e.target.value })} /></label>
           <div className="mp-field"><span>Cỡ nhãn</span><div className="mp-segmented">{[['Nhỏ', .7], ['Vừa', 1], ['Lớn', 1.5]].map(([name, factor]) => { const size = Math.min(5, Math.max(.05, Math.round(baseFont * factor * 100) / 100)); return <button key={name} aria-pressed={Math.abs(selected.fontSizeM - size) < .005} onClick={() => update({ fontSizeM: size })}>{name}</button>; })}</div></div>
+          {roomFeature && selected.labelPosition && <button type="button" className="mp-button" onClick={() => update({ labelPosition: null })}>Đặt lại vị trí tên phòng</button>}
           <label className="mp-field">{roomFeature ? 'Endpoint của phòng *' : chargerFeature ? 'Điểm sạc liên kết' : 'Gắn điểm đích thật'}<select value={selected.endpointId || ''} onChange={e => update({ endpointId: e.target.value || null })}><option value="">{roomFeature ? 'Chọn endpoint của phòng' : 'Không gắn điểm'}</option>{linkableEndpoints.map(e => <option key={e.endpointId} value={e.endpointId}>{e.endpointName}</option>)}</select></label>
           <details className="mp-advanced"><summary>Tùy chỉnh nâng cao</summary><label className="mp-field">Cỡ chữ (m)<input type="number" min=".05" max="5" step=".01" value={selected.fontSizeM} onChange={e => update({ fontSizeM: Number(e.target.value) })} /></label>{!roomFeature && !chargerFeature && <label className="mp-field">Độ dày nét (m)<input type="number" min=".01" max="2" step=".01" value={selected.lineWidthM} onChange={e => update({ lineWidthM: Number(e.target.value) })} /></label>}<p className="mp-field-label">Tọa độ đỉnh (m)</p>{selected.points.map((point, index) => <div className="mp-coordinate" key={index}><small>{index + 1}</small>{['x', 'y'].map(axis => <label key={axis}><span>{axis.toUpperCase()}</span><input aria-label={`Đỉnh ${index + 1} ${axis}`} type="number" step=".01" min="0" max={axis === 'x' ? entry.source.widthM : entry.source.heightM} value={point[axis]} onChange={e => update({ points: selected.points.map((v, i) => i === index ? { ...v, [axis]: Number(e.target.value) } : v) })} /></label>)}</div>)}<div className="mp-layer-order"><button onClick={() => change({ ...document, features: [selected, ...document.features.filter(f => f.id !== selectedId)] })}>Đưa xuống dưới</button><button onClick={() => change({ ...document, features: [...document.features.filter(f => f.id !== selectedId), selected] })}>Đưa lên trên</button></div></details>
           <div className="mp-object-actions"><button onClick={duplicateSelected}>⧉ Nhân bản</button><button className="mp-delete" onClick={removeSelected}>Xóa <kbd>Del</kbd></button></div>

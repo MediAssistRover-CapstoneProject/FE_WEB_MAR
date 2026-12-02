@@ -1,38 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { maskExteriorUnknown } from '../../../features/facility/mapDisplayImage.js';
 import { imageAlignment } from '../../../features/facility/mapDisplayAlignment.js';
-import { featureCenter, insideMap, presentationFeatureKind } from '../../../features/facility/mapPresentation.js';
+import { featureCenter, insideMap, presentationFeatureKind, roomLabelPosition } from '../../../features/facility/mapPresentation.js';
 import { isVisibleMapFeature } from '../../../features/facility/mapPresentationView.js';
 import { roomColorsFor } from '../../../features/facility/roomAppearance.js';
 import { localPoint3D, mapRotation3D, visibleFloorBounds } from '../../../features/operations/liveMap3dView.js';
+import LiveMapLabels from './LiveMapLabels.jsx';
 
-const WALL_HEIGHT = 1.2;
 const OCCUPIED_SHADE = 89;
 
-function mapLabel(name, size) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 80;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#142235';
-  ctx.fillRect(0, 0, 512, 80);
-  ctx.font = '36px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'white';
-  ctx.fillText(name, 256, 40, 480);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
-  sprite.scale.set(size * 8, size * 1.25, 1);
-  return sprite;
+function visibleDrawingFeatures(presentation) {
+  if (!presentation) return [];
+  return presentation.document.features.filter(feature =>
+    Array.isArray(feature?.points) && feature.points.length && isVisibleMapFeature(feature)
+    && feature.points.every(point => point && insideMap(point, presentation.source)));
 }
 
 function disposeLayer(group) {
   group.traverse(object => {
-    if (!object.isSprite) object.geometry?.dispose();
+    object.geometry?.dispose();
     object.material?.map?.dispose();
     object.material?.dispose();
   });
@@ -53,12 +41,10 @@ function solidFloorTexture(scan) {
   return texture;
 }
 
-function drawPresentation(layer, presentation) {
+function drawPresentation(layer, presentation, wallHeight) {
   if (!presentation) return false;
   const { source, document: drawing } = presentation;
-  const features = drawing.features.filter(feature =>
-    Array.isArray(feature?.points) && feature.points.length && isVisibleMapFeature(feature)
-    && feature.points.every(point => point && insideMap(point, source)));
+  const features = visibleDrawingFeatures(presentation);
   const roomColors = roomColorsFor(features);
   let hasGeometry = false;
 
@@ -90,37 +76,30 @@ function drawPresentation(layer, presentation) {
         const length = Math.hypot(dx, dz);
         if (length <= 1e-8) continue;
         const wall = new THREE.Mesh(
-          new THREE.BoxGeometry(length + thickness, WALL_HEIGHT, thickness),
+          new THREE.BoxGeometry(length + thickness, wallHeight, thickness),
           new THREE.MeshStandardMaterial({ color: feature.color, roughness: .9 }),
         );
-        wall.position.set((a.x + b.x) / 2, WALL_HEIGHT / 2, (a.z + b.z) / 2);
+        wall.position.set((a.x + b.x) / 2, wallHeight / 2, (a.z + b.z) / 2);
         wall.rotation.y = -Math.atan2(dz, dx);
         layer.add(wall);
         hasGeometry = true;
       }
     }
-    if (kind === 'CHARGER' || feature.label) {
+    if (kind === 'CHARGER') {
       const center = localPoint3D(featureCenter(feature), source);
       const size = Math.max(.08, feature.fontSizeM || .16);
-      if (kind === 'CHARGER') {
-        const station = new THREE.Mesh(
-          new THREE.BoxGeometry(size, size, size * .7),
-          new THREE.MeshBasicMaterial({ color: feature.color }),
-        );
-        station.position.set(center.x, size / 2, center.z);
-        layer.add(station);
-      }
-      if (feature.label) {
-        const label = mapLabel(feature.label, size);
-        label.position.set(center.x, size * (kind === 'CHARGER' ? 2 : 1), center.z);
-        layer.add(label);
-      }
+      const station = new THREE.Mesh(
+        new THREE.BoxGeometry(size, size, size * .7),
+        new THREE.MeshBasicMaterial({ color: feature.color }),
+      );
+      station.position.set(center.x, size / 2, center.z);
+      layer.add(station);
     }
   }
   return hasGeometry;
 }
 
-function wallGeometry(data, width, height, scale) {
+function wallGeometry(data, width, height, scale, wallHeight) {
   const occupied = new Uint8Array(width * height);
   for (let i = 0; i < occupied.length; i += 1) {
     occupied[i] = Number(data[i * 4 + 3] === 255 && data[i * 4] <= OCCUPIED_SHADE);
@@ -152,19 +131,19 @@ function wallGeometry(data, width, height, scale) {
   for (let row = 0; row <= height; row += 1) {
     const depth = z(row);
     spans(width, col => cell(col, row) - cell(col, row - 1), (start, end, side) => {
-      quad([x(start), 0, depth], [x(start), WALL_HEIGHT, depth],
-        [x(end), WALL_HEIGHT, depth], [x(end), 0, depth], side < 0);
+      quad([x(start), 0, depth], [x(start), wallHeight, depth],
+        [x(end), wallHeight, depth], [x(end), 0, depth], side < 0);
     });
     if (row < height) spans(width, col => cell(col, row), (start, end) => {
-      quad([x(start), WALL_HEIGHT, depth], [x(start), WALL_HEIGHT, z(row + 1)],
-        [x(end), WALL_HEIGHT, z(row + 1)], [x(end), WALL_HEIGHT, depth]);
+      quad([x(start), wallHeight, depth], [x(start), wallHeight, z(row + 1)],
+        [x(end), wallHeight, z(row + 1)], [x(end), wallHeight, depth]);
     });
   }
   for (let col = 0; col <= width; col += 1) {
     const offset = x(col);
     spans(height, row => cell(col, row) - cell(col - 1, row), (start, end, side) => {
       quad([offset, 0, z(start)], [offset, 0, z(end)],
-        [offset, WALL_HEIGHT, z(end)], [offset, WALL_HEIGHT, z(start)], side < 0);
+        [offset, wallHeight, z(end)], [offset, wallHeight, z(start)], side < 0);
     });
   }
   const geometry = new THREE.BufferGeometry();
@@ -174,12 +153,31 @@ function wallGeometry(data, width, height, scale) {
   return geometry;
 }
 
-export default function LiveMap3D({ asset, presentation, position, heading, live, path, destination, endpoints, zones, charger, pointRadiusM, viewReset = 0 }) {
+export default function LiveMap3D({ asset, presentation, position, heading, live, path, destination, endpoints, zones, charger, pointRadiusM, showLabels = true, onViewControls }) {
   const host = useRef(null);
   const sceneRef = useRef(null);
   const [status, setStatus] = useState('loading');
   const [appliedRotation, setAppliedRotation] = useState(0);
   const [mapSource, setMapSource] = useState('original');
+  const pinRadius = pointRadiusM * .8;
+  const labels = useMemo(() => {
+    const anchors = [];
+    for (const feature of visibleDrawingFeatures(presentation)) {
+      const kind = presentationFeatureKind(feature);
+      if (!feature.label?.trim() || (kind === 'WALL' && feature.label.trim() === 'Tường')) continue;
+      const { x, z } = localPoint3D(kind === 'ROOM' ? roomLabelPosition(feature) : featureCenter(feature), presentation.source);
+      const radius = kind === 'CHARGER' ? Math.max(.08, feature.fontSizeM || .16) / 2 : 0;
+      anchors.push({ id: 'feature-' + feature.id, endpointId: feature.endpointId, kind: kind === 'ROOM' ? 'room' : kind === 'CHARGER' ? 'charger' : 'label',
+        text: feature.label, x, y: radius || .005, z, radius });
+    }
+    const { width_px, height_px, resolution_m_per_pixel } = asset.metadata;
+    for (const { id, name, point } of endpoints) {
+      anchors.push({ id: 'endpoint-' + id, endpointId: id, kind: 'endpoint', text: name || '',
+        x: (point.x - width_px / 2) * resolution_m_per_pixel, y: pinRadius,
+        z: (point.y - height_px / 2) * resolution_m_per_pixel, radius: pinRadius });
+    }
+    return anchors;
+  }, [presentation, asset, endpoints, pinRadius]);
 
   useEffect(() => {
     let disposed = false;
@@ -201,6 +199,9 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
       context.drawImage(bitmap, 0, 0);
       const pixels = context.getImageData(0, 0, width, height).data;
       const cleaned = maskExteriorUnknown({ data: pixels, width, height });
+      const floorBounds = visibleFloorBounds(cleaned, scale);
+      const floorSpan = Math.max(floorBounds.maxX - floorBounds.minX, floorBounds.maxZ - floorBounds.minZ);
+      const wallHeight = Math.min(1.2, floorSpan * .05);
       const analysis = document.createElement('canvas');
       const ratio = Math.min(1, 320 / Math.max(width, height));
       analysis.width = Math.round(width * ratio); analysis.height = Math.round(height * ratio);
@@ -211,7 +212,7 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
       context.putImageData(new ImageData(cleaned.data, width, height), 0, 0);
 
       scene = new THREE.Scene();
-      scene.background = new THREE.Color('#142235');
+      scene.background = new THREE.Color('#eef2f6');
       const camera = new THREE.OrthographicCamera(-span, span, span, -span, Math.max(.005, span / 10000), span * 20 + 20);
       renderer = new THREE.WebGLRenderer({ antialias: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -220,7 +221,10 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
       controls.maxPolarAngle = Math.PI / 2 - .02;
       controls.maxDistance = span * 8 + 5;
       controls.minZoom = .2; controls.maxZoom = 10;
-      const draw = () => renderer.render(scene, camera);
+      const draw = () => {
+        renderer.render(scene, camera);
+        sceneRef.current?.layoutLabels?.();
+      };
       controls.addEventListener('change', draw);
       scene.add(new THREE.HemisphereLight('#edf5ff', '#5d6d84', 2));
       const sun = new THREE.DirectionalLight('#fff7ea', 2);
@@ -240,15 +244,15 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
       floor.rotation.x = -Math.PI / 2;
       mapRoot.add(floor);
       const walls = new THREE.Mesh(
-        wallGeometry(pixels, width, height, scale),
-        new THREE.MeshStandardMaterial({ color: '#d5dfeb', roughness: .9 }),
+        wallGeometry(pixels, width, height, scale, wallHeight),
+        new THREE.MeshStandardMaterial({ color: '#61768d', roughness: .9 }),
       );
       mapRoot.add(walls);
       const edited = new THREE.Group();
       mapRoot.add(edited);
       const applyPresentation = published => {
         disposeLayer(edited);
-        const hasGeometry = drawPresentation(edited, published);
+        const hasGeometry = drawPresentation(edited, published, wallHeight);
         if (hasGeometry) editedTexture ||= solidFloorTexture(raster);
         walls.visible = !hasGeometry;
         floor.material.map = hasGeometry ? editedTexture : texture;
@@ -264,14 +268,18 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
       marker.visible = goal.visible = route.visible = false;
       const annotations = new THREE.Group();
       mapRoot.add(marker, goal, route, annotations);
-      let frameWidth = span, frameHeight = span;
+      const frameCorners = [];
       const resize = () => {
         const w = element.clientWidth;
         const h = element.clientHeight;
         if (!w || !h) return;
-        const aspect = w / h, halfHeight = Math.max(frameHeight, frameWidth / aspect) * .56;
-        camera.left = -halfHeight * aspect; camera.right = halfHeight * aspect;
-        camera.top = halfHeight; camera.bottom = -halfHeight;
+        camera.updateMatrixWorld();
+        const projected = new THREE.Box3().setFromPoints(frameCorners.map(p => p.clone().applyMatrix4(camera.matrixWorldInverse)));
+        const extent = projected.getSize(new THREE.Vector3());
+        const padding = Math.min(24, Math.min(w, h) * .055);
+        const unitsPerPixel = Math.max(extent.x / (w - 2 * padding), extent.y / (h - 2 * padding));
+        camera.left = -w * unitsPerPixel / 2; camera.right = -camera.left;
+        camera.top = h * unitsPerPixel / 2; camera.bottom = -camera.top;
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
         draw();
@@ -279,25 +287,28 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
       const align = value => {
         const angle = mapRotation3D(value, detectedRotation);
         mapRoot.rotation.y = -angle * Math.PI / 180;
-        const bounds = visibleFloorBounds(cleaned, scale, angle);
+        const bounds = angle ? visibleFloorBounds(cleaned, scale, angle) : floorBounds;
         mapRoot.updateMatrixWorld(true);
         const drawingBounds = new THREE.Box3().setFromObject(edited);
         const minX = Math.min(bounds.minX, drawingBounds.min.x), maxX = Math.max(bounds.maxX, drawingBounds.max.x);
         const minZ = Math.min(bounds.minZ, drawingBounds.min.z), maxZ = Math.max(bounds.maxZ, drawingBounds.max.z);
-        const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
-        controls.target.set(cx, WALL_HEIGHT / 2, cz);
-        camera.zoom = 1;
-        camera.position.set(cx, span * 1.05 + WALL_HEIGHT, cz + span * .85);
-        camera.lookAt(controls.target); camera.updateMatrixWorld();
-        const corners = [];
-        for (const x of [minX, maxX]) for (const y of [0, Math.max(WALL_HEIGHT, drawingBounds.max.y)]) for (const z of [minZ, maxZ]) {
-          corners.push(new THREE.Vector3(x, y, z).applyMatrix4(camera.matrixWorldInverse));
+        const maxY = Math.max(wallHeight, drawingBounds.max.y);
+        frameCorners.length = 0;
+        for (const x of [minX, maxX]) for (const y of [0, maxY]) for (const z of [minZ, maxZ]) {
+          frameCorners.push(new THREE.Vector3(x, y, z));
         }
-        frameWidth = Math.max(.1, Math.max(...corners.map(p => p.x)) - Math.min(...corners.map(p => p.x)));
-        frameHeight = Math.max(.1, Math.max(...corners.map(p => p.y)) - Math.min(...corners.map(p => p.y)));
+        controls.target.set((minX + maxX) / 2, maxY / 2, (minZ + maxZ) / 2);
+        camera.zoom = 1;
+        camera.position.copy(controls.target).add(new THREE.Vector3(0, span * 1.4, span * .55));
+        camera.lookAt(controls.target);
         controls.update(); resize(); setAppliedRotation(angle);
       };
-      sceneRef.current = { marker, goal, route, draw, markerSize, annotations, align, applyPresentation };
+      const zoomBy = factor => {
+        camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom);
+        camera.updateProjectionMatrix();
+        draw();
+      };
+      sceneRef.current = { marker, goal, route, draw, markerSize, annotations, align, applyPresentation, camera, mapRoot, zoomBy };
       align(presentation?.document.rotationDegrees ?? null);
       observer = new ResizeObserver(resize);
       observer.observe(element);
@@ -311,8 +322,7 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
       observer?.disconnect();
       controls?.dispose();
       scene?.traverse(object => {
-        if (!object.isSprite) object.geometry?.dispose();
-        if (object.isSprite) object.material.map?.dispose();
+        object.geometry?.dispose();
         object.material?.dispose();
       });
       texture?.dispose();
@@ -327,8 +337,13 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
   }, [asset, status, presentation]);
 
   useEffect(() => {
-    if (status === 'ready') sceneRef.current?.align(presentation?.document.rotationDegrees ?? null);
-  }, [asset, status, presentation, viewReset]);
+    const scene = sceneRef.current;
+    if (status !== 'ready' || !scene) return;
+    const fit = () => scene.align(presentation?.document.rotationDegrees ?? null);
+    fit();
+    onViewControls?.({ fit, zoomBy: scene.zoomBy });
+    return () => onViewControls?.(null);
+  }, [asset, status, presentation, onViewControls]);
 
   useEffect(() => {
     const layer = sceneRef.current;
@@ -341,7 +356,7 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
       const shape = new THREE.Shape(zone.points.map(point => new THREE.Vector2(x(point), -z(point))));
       const color = zone.color;
       const area = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({
-        color, opacity: .34, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        color, opacity: .2, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       }));
       area.rotation.x = -Math.PI / 2;
       area.position.y = .008;
@@ -351,15 +366,10 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
       );
       annotations.add(area, border);
     }
-    for (const { point, name } of endpoints) {
-      const pin = new THREE.Mesh(new THREE.SphereGeometry(pointRadiusM, 12, 8), new THREE.MeshBasicMaterial({ color: '#078b83' }));
-      pin.position.set(x(point), pointRadiusM, z(point));
+    for (const { point } of endpoints) {
+      const pin = new THREE.Mesh(new THREE.SphereGeometry(pinRadius, 16, 12), new THREE.MeshBasicMaterial({ color: '#078b83' }));
+      pin.position.set(x(point), pinRadius, z(point));
       annotations.add(pin);
-      if (name) {
-        const label = mapLabel(name, pointRadiusM);
-        label.position.set(x(point), pointRadiusM * 2.8, z(point));
-        annotations.add(label);
-      }
     }
     if (charger) {
       const ring = new THREE.Mesh(new THREE.RingGeometry(pointRadiusM, pointRadiusM * 1.5, 32),
@@ -367,10 +377,11 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(x(charger.point), pointRadiusM * .55, z(charger.point));
       annotations.add(ring);
+      layer.chargerRing = ring;
     }
     draw();
-    return () => disposeLayer(annotations);
-  }, [asset, status, endpoints, zones, charger, pointRadiusM]);
+    return () => { layer.chargerRing = null; disposeLayer(annotations); };
+  }, [asset, status, endpoints, zones, charger, pointRadiusM, pinRadius]);
 
   useEffect(() => {
     const layer = sceneRef.current;
@@ -398,6 +409,7 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
 
   return <div className="rm-map-3d" data-map-source={mapSource} data-map-rotation={appliedRotation} data-map-projection="orthographic" data-map-background="exterior-unknown-hidden">
     <div className="rm-map-3d-scene" ref={host} aria-label="Mặt bằng 3D và vị trí robot" />
+    {status === 'ready' && showLabels && <LiveMapLabels sceneRef={sceneRef} labels={labels}/>}
     {status === 'loading' && <p role="status">Đang dựng bản đồ 3D…</p>}
     {status === 'error' && <p role="alert">Không mở được bản đồ 3D. Hãy dùng chế độ 2D.</p>}
   </div>;

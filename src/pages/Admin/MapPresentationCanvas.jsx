@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import MapZonePolygons from '../../components/MapZonePolygons.jsx';
-import { featureCenter, svgPoint, worldToLocal, insideMap, presentationFeatureKind } from '../../features/facility/mapPresentation.js';
+import { featureCenter, roomLabelPosition, svgPoint, worldToLocal, insideMap, presentationFeatureKind } from '../../features/facility/mapPresentation.js';
 import { isVisibleMapFeature, rotationBounds } from '../../features/facility/mapPresentationView.js';
 import { endpointRadius } from '../../features/facility/mapMarkerSize.js';
 import { nextRoomColor, roomColorsFor } from '../../features/facility/roomAppearance.js';
@@ -18,7 +18,7 @@ function ChargingStation({ point, rotation, radius, label, color = '#047857', fo
   </g>;
 }
 
-export default function MapPresentationCanvas({ source, document, imageUrl, opacity, endpoints = [], endpointSpan, zones = [], selectedId, preview, points = [], drawingTool, drawingAssist = null, drawingPreview = [], onFeatureDown, onVertexDown, svgRef, contentRef, showGrid = false, labelsAboveOverlays = false, children, afterLabels, ...events }) {
+export default function MapPresentationCanvas({ source, document, imageUrl, opacity, endpoints = [], endpointSpan, zones = [], selectedId, preview, points = [], drawingTool, drawingAssist = null, drawingPreview = [], onFeatureDown, onVertexDown, onRoomLabelDown, onRoomLabelKeyDown, onRoomLabelFocus, svgRef, contentRef, showGrid = false, labelsAboveOverlays = false, children, afterLabels, ...events }) {
   const gridId = useId(), rotation = document.rotationDegrees ?? 0, bounds = rotationBounds(source, rotation);
   const [paperX, paperY, paperWidth, paperHeight] = String(events.viewBox || `0 0 ${source.widthM} ${source.heightM}`).split(/[\s,]+/).map(Number);
   const localSvgRef = useRef(null), canvasRef = svgRef ?? localSvgRef;
@@ -49,7 +49,8 @@ export default function MapPresentationCanvas({ source, document, imageUrl, opac
   const { featureNodes, foregroundLabels, stations, linkedChargers } = useMemo(() => {
     const foregroundLabels = [], stations = [], linkedChargers = new Set();
     const featureNodes = features.map(feature => {
-      const center = screen(featureCenter(feature)), polygon = feature.type === 'ROOM', single = feature.type === 'LABEL', selected = selectedId === feature.id && !preview;
+      const polygon = feature.type === 'ROOM', single = feature.type === 'LABEL', selected = selectedId === feature.id && !preview;
+      const center = screen(polygon ? roomLabelPosition(feature) : featureCenter(feature));
       if (presentationFeatureKind(feature) === 'CHARGER') {
         if (feature.endpointId) linkedChargers.add(feature.endpointId);
         stations.push(<g key={feature.id} data-feature-id={feature.id} pointerEvents={onFeatureDown && !preview ? undefined : 'none'} onPointerDown={event => onFeatureDown?.(event, feature)} style={{ cursor: onFeatureDown && !preview ? 'move' : undefined }}>
@@ -58,9 +59,17 @@ export default function MapPresentationCanvas({ source, document, imageUrl, opac
         return null;
       }
       const color = roomColors[feature.id];
+      const movableLabel = polygon && !preview && drawingTool === 'select' && !!onRoomLabelDown;
       const label = feature.label && <text key={feature.id} x={center.x} y={center.y} transform={`rotate(${-rotation} ${center.x} ${center.y})`}
         textAnchor="middle" dominantBaseline="central" fontSize={feature.fontSizeM} fontWeight="700" fill={single ? feature.color : '#0f172a'}
-        stroke="white" strokeWidth={Math.max(.03, feature.fontSizeM * .26)} strokeLinejoin="round" paintOrder="stroke" pointerEvents="none">{feature.label}</text>;
+        stroke="white" strokeWidth={Math.max(.03, feature.fontSizeM * .26)} strokeLinejoin="round" paintOrder="stroke"
+        data-room-label-id={polygon ? feature.id : undefined} pointerEvents={movableLabel ? 'bounding-box' : 'none'}
+        className={movableLabel ? 'mp-room-label-handle' : undefined} tabIndex={movableLabel ? 0 : undefined}
+        aria-label={movableLabel ? 'Di chuyển tên phòng ' + feature.label : undefined}
+        aria-keyshortcuts={movableLabel ? 'ArrowLeft ArrowRight ArrowUp ArrowDown' : undefined}
+        onFocus={movableLabel ? event => onRoomLabelFocus?.(event, feature) : undefined}
+        onPointerDown={movableLabel ? event => onRoomLabelDown(event, feature) : undefined}
+        onKeyDown={movableLabel ? event => onRoomLabelKeyDown?.(event, feature) : undefined}>{feature.label}</text>;
       if (labelsAboveOverlays && label) foregroundLabels.push(label);
       return <g key={feature.id} data-feature-id={feature.id} onPointerDown={event => onFeatureDown?.(event, feature)} style={{ cursor: onFeatureDown ? 'move' : 'default' }}>
         {!single && (polygon
@@ -71,7 +80,7 @@ export default function MapPresentationCanvas({ source, document, imageUrl, opac
       </g>;
     });
     return { featureNodes, foregroundLabels, stations, linkedChargers };
-  }, [features, source, rotation, selectedId, preview, onFeatureDown, onVertexDown, labelsAboveOverlays, markerSize, stationRadius, minStationFont]);
+  }, [features, source, rotation, selectedId, preview, drawingTool, onFeatureDown, onVertexDown, onRoomLabelDown, onRoomLabelKeyDown, onRoomLabelFocus, labelsAboveOverlays, markerSize, stationRadius, minStationFont]);
   const endpointDots = [], chargerEndpoints = [];
   for (const endpoint of endpoints) {
     if (!endpoint.active || !endpoint.accessible) continue;
