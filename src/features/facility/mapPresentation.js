@@ -108,6 +108,7 @@ export function presentationIssues(document, source) {
   if (document.features.length > 500) errors.push('Tối đa 500 đối tượng.');
   for (const feature of document.features) {
     if (feature.points.some(p => !insideMap(p, source))) errors.push(`${feature.label || 'Đối tượng'} nằm ngoài map.`);
+    if (feature.endpointGroupId && (feature.type !== 'ROOM' || feature.endpointId)) errors.push('Chọn một nhóm điểm hoặc một điểm đích cho phòng.');
     if (feature.labelPosition != null && (feature.type !== 'ROOM' || !insideMap(feature.labelPosition, source)
       || !pointInRoom(feature.labelPosition, feature.points))) errors.push('Vị trí tên phòng phải nằm trong phạm vi phòng.');
     if (feature.type === 'DOOR') {

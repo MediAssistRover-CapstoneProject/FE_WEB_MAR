@@ -5,10 +5,15 @@ import { localToWorld } from '../src/features/facility/mapPresentation.js';
 
 const base = process.env.MAP_TEST_URL || 'http://127.0.0.1:5175';
 const mapId = '11111111-1111-4111-8111-111111111111', endpointId = '22222222-2222-4222-8222-222222222222';
+const floorId = '33333333-3333-4333-8333-333333333333', legacyRoomId = '44444444-4444-4444-8444-444444444444';
 const source = { mapId, assetHash: 'a'.repeat(64), widthM: 10, heightM: 6, resolutionMPerPixel: .05, originXM: -2, originYM: 3, originYawRad: .4, frameId: 'map', widthPx: 200, heightPx: 120 };
 const wall = { id: 'reference-wall', type: 'WALL', label: 'Tường mẫu', color: '#334155', points: [{ x: 2, y: 4.5 }, { x: 8, y: 2.5 }], lineWidthM: .03, fontSizeM: .15, endpointId: null };
 const marker = { id: 'reference-marker', type: 'LABEL', label: 'Mốc kiểm tra', color: '#334155', points: [{ x: 7, y: 2 }], lineWidthM: .03, fontSizeM: .15, endpointId: null };
 const endpoint = { endpointId, mapId, endpointName: 'Điểm đích đã đo', endpointCode: 'FIXED', xM: source.originXM + Math.cos(.4) * 2 - Math.sin(.4), yM: source.originYM + Math.sin(.4) * 2 + Math.cos(.4), active: true, accessible: true };
+const backup = { ...endpoint, endpointId: 'fallback-endpoint', endpointName: 'Điểm dự phòng', endpointCode: 'OUTSIDE',
+  endpointType: 'WAYPOINT', ...localToWorld({ x: 2.4, y: 1 }, source) };
+const roomGroup = { endpointGroupId: 'exam-group', groupName: 'Nhóm điểm phòng khám', groupCode: 'EXAM_GROUP', mapId, active: true, selectionPolicy: 'PRIORITY' };
+let includeGroups = false;
 const worldVertices = vertices => vertices.map(([x, y]) => {
   const { xM, yM } = localToWorld({ x, y }, source);
   return [xM, yM];
@@ -20,9 +25,12 @@ const keepOut = { ...speedZone, zoneId: 'closed', zoneName: 'Khu sửa chữa', 
 let zonesUnavailable = false;
 // No rotationDegrees field deliberately exercises legacy saved documents.
 let entry = { source: structuredClone(source), revision: 1, draft: { schemaVersion: 1, backgroundColor: '#f8fafc', features: [structuredClone(wall), structuredClone(marker)] }, published: null, publishedRevision: null, publishedAt: null, sourceChanged: false };
-const writes = [], errors = [];
+const writes = [], roomWrites = [], bindingWrites = [], errors = [];
 let ignoreRotation = false;
 let ignoreRoomLabel = false;
+let ignoreRoomGroup = false;
+let legacyRoom, legacyRoomCreations = 0, rejectRoomUpdate = false;
+let fallbackRoomId = null, otherRoom, rejectGroupBinding = false;
 await mkdir('.workstation-build/map-rotation', { recursive: true });
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXECUTABLE || 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
 const page = await browser.newPage({ viewport: { width: 1600, height: 1050 } });
@@ -35,8 +43,19 @@ await page.route('**/*', async route => {
   if (request.method() === 'GET') {
     if (path.endsWith('/image.png')) return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600" viewBox="0 0 1000 600"><rect width="1000" height="600" fill="#cdcdcd"/><path d="M200 150 800 350 730 560 130 360Z" fill="white" stroke="#111" stroke-width="7" stroke-linejoin="round"/><path d="m300 184-23 69 86 29 23-69m180 60-23 69 86 29 23-69M200 384l95 32 23-69-95-32m318 199 23-69 95 32-23 69" fill="none" stroke="#111" stroke-width="7"/></svg>' });
     if (path === `/api/v1/maps/${mapId}/presentation`) return respond(entry);
-    if (path === '/api/v1/maps') return respond({ content: [{ ...source, mapName: 'Map quét nghiêng', mapCode: 'F1', versionNo: 1, status: 'ACTIVE' }], totalPages: 1, last: true });
-    if (path === '/api/v1/endpoints') return respond({ content: [endpoint], totalPages: 1, last: true });
+    if (path === '/api/v1/maps') return respond({ content: [{ ...source, floorId, mapName: 'Map quét nghiêng', mapCode: 'F1', versionNo: 1, status: 'ACTIVE' }], totalPages: 1, last: true });
+    if (path === '/api/v1/endpoints') {
+      const primary = legacyRoom ? { ...endpoint, roomId: legacyRoom.roomId } : endpoint;
+      return respond({ content: includeGroups ? [primary, { ...backup, roomId: fallbackRoomId }] : [primary], totalPages: 1, last: true });
+    }
+    if (path === '/api/v1/rooms') return respond({ content: [legacyRoom, otherRoom].filter(Boolean), totalPages: 1, last: true });
+    if (path === '/api/v1/endpoint-groups' && includeGroups) return respond({ content: [roomGroup,
+      { ...roomGroup, endpointGroupId: 'other-map', groupName: 'Nhóm khác bản đồ', mapId: 'other' },
+      { ...roomGroup, endpointGroupId: 'empty-group', groupName: 'Nhóm chưa có điểm' },
+    ], totalPages: 1, last: true });
+    if (path === '/api/v1/endpoint-group-members' && includeGroups) return respond({ content: [endpoint, backup].map((point, index) => ({
+      endpointGroupId: roomGroup.endpointGroupId, endpointId: point.endpointId, mapId, active: true, sequenceNo: index + 1,
+    })), totalPages: 1, last: true });
     if (path === '/api/v1/zones') {
       if (zonesUnavailable) return respond({ message: 'Zone catalog unavailable' }, 503);
       assert.equal(url.searchParams.get('size'), '100');
@@ -47,8 +66,50 @@ await page.route('**/*', async route => {
     }
     return respond({ content: [], totalPages: 1, last: true });
   }
-  assert.ok(path.includes('/presentation'), `Rotation must not mutate navigation data: ${request.method()} ${path}`);
   const body = request.postDataJSON();
+  if (path === `/api/v1/endpoints/${backup.endpointId}` && request.method() === 'PUT') {
+    assert.equal(body.roomId, legacyRoom.roomId);
+    assert.equal(body.mapId, mapId);
+    assert.equal(body.xM, backup.xM);
+    assert.equal(body.yM, backup.yM);
+    assert.equal(body.yawRad, backup.yawRad);
+    bindingWrites.push('endpoint');
+    fallbackRoomId = body.roomId;
+    return respond({ ...backup, ...body });
+  }
+  if (path === `/api/v1/endpoint-groups/${roomGroup.endpointGroupId}` && request.method() === 'PUT') {
+    assert.equal(body.roomId, legacyRoom.roomId);
+    assert.equal(body.mapId, mapId);
+    assert.equal(body.groupCode, roomGroup.groupCode);
+    assert.equal(body.selectionPolicy, 'PRIORITY');
+    assert.equal(body.allowFallback, true);
+    assert.equal(body.pathSearchBudgetSec, 15);
+    assert.equal(fallbackRoomId, legacyRoom.roomId, 'Both endpoints must be linked before assigning the group');
+    bindingWrites.push('group');
+    if (rejectGroupBinding) {
+      rejectGroupBinding = false;
+      return respond({ message: 'Group binding unavailable' }, 503);
+    }
+    Object.assign(roomGroup, body);
+    return respond(roomGroup);
+  }
+  if (path === `/api/v1/rooms/${legacyRoomId}` && request.method() === 'PUT') {
+    roomWrites.push(body);
+    assert.equal(body.floorId, floorId);
+    assert.equal(body.roomCode, legacyRoom.roomCode);
+    assert.equal(body.roomName, legacyRoom.roomName);
+    if (rejectRoomUpdate) {
+      rejectRoomUpdate = false;
+      return respond({ message: 'Room update unavailable' }, 503);
+    }
+    if (roomGroup.allowFallback) {
+      assert.equal(roomGroup.roomId, legacyRoomId, 'The scoped group must be saved before assigning it as the room default');
+      bindingWrites.push('default');
+    }
+    legacyRoom = { ...body, roomId: legacyRoomId };
+    return respond(legacyRoom);
+  }
+  assert.ok(path.includes('/presentation'), `Rotation must not mutate navigation data: ${request.method()} ${path}`);
   writes.push({ method: request.method(), path, body });
   if (body.expectedRevision !== entry.revision) return respond({ message: 'Revision conflict' }, 409);
   entry = structuredClone(entry);
@@ -56,10 +117,22 @@ await page.route('**/*', async route => {
   if (request.method() === 'PUT') {
     assert.equal(body.sourceAssetHash, source.assetHash);
     assert.ok(!('zones' in body.document) && body.document.features.every(f => f.id !== speedZone.zoneId && f.id !== keepOut.zoneId));
+    assert.ok(body.document.features.every(feature => !Object.hasOwn(feature, 'bindRoomFallback')));
     entry.draft = structuredClone(body.document);
     if (ignoreRotation) delete entry.draft.rotationDegrees;
     if (ignoreRoomLabel) entry.draft.features.forEach(feature => { delete feature.labelPosition; });
+    if (ignoreRoomGroup) entry.draft.features.forEach(feature => { delete feature.endpointGroupId; });
   } else if (path.endsWith('/publish')) {
+    if (ignoreRoomGroup) {
+      const roomFeature = entry.draft.features.find(feature => feature.type === 'ROOM');
+      assert.equal(roomFeature.endpointId, endpointId);
+      if (!legacyRoom) {
+        legacyRoomCreations++;
+        legacyRoom = { roomId: legacyRoomId, floorId, roomCode: roomFeature.roomCode, roomName: roomFeature.roomName,
+          roomType: roomFeature.roomType, active: true, publicVisible: true, defaultEndpointGroupId: null };
+      }
+      roomFeature.roomId = legacyRoom.roomId;
+    }
     entry.published = structuredClone(entry.draft);
     entry.publishedRevision = entry.revision;
     entry.publishedAt = '2026-11-07T00:00:00Z';
@@ -164,7 +237,7 @@ try {
     assert.ok(Math.abs(a.x - b.x) < .02 || Math.abs(a.y - b.y) < .02, 'Drawn room edges align with display axes');
   }
   await page.getByLabel('Tên phòng *', { exact: true }).fill('Phòng X quang');
-  await page.getByLabel(/Endpoint của phòng/).selectOption(endpointId);
+  await page.getByLabel(/Điểm đến của phòng/).selectOption(endpointId);
 
   const roomLabel = content.getByText('Phòng X quang', { exact: true });
   const roomId = await polygon.locator('..').getAttribute('data-feature-id');
@@ -205,7 +278,7 @@ try {
   const positioned = await readAnchor();
   near(positioned.x, target.x); near(positioned.y, target.y);
   await expect(polygon).toHaveAttribute('points', roomPoints);
-  await expect(page.getByLabel(/Endpoint của phòng/)).toHaveValue(endpointId);
+  await expect(page.getByLabel(/Điểm đến của phòng/)).toHaveValue(endpointId);
   assert.equal(writes.length, writesBeforeDrag, 'Dragging changes only the local draft');
   const focusOutlinePx = await labelHandle.evaluate(el => {
     const style = getComputedStyle(el), matrix = el.getScreenCTM();
@@ -400,9 +473,130 @@ try {
   await expect(zonePolygons).toHaveCount(2);
   await expect(angle).toHaveValue('12');
   await expect(page.getByText('Có thay đổi chưa lưu', { exact: true })).toBeVisible();
+  includeGroups = true;
+  entry = { ...entry, draft: { ...entry.draft, features: [savedRoom] }, published: null, publishedRevision: null };
+  await page.reload();
+  const roomRow = page.locator('.mp-layers button').filter({ hasText: savedRoom.label });
+  await roomRow.click();
+  const roomDestination = page.getByLabel(/Điểm đến của phòng/);
+  const groupValue = `group:${roomGroup.endpointGroupId}`;
+  await expect(roomDestination.locator(`option[value="${groupValue}"]`)).toHaveText('Nhóm điểm phòng khám · 2 điểm');
+  await expect(roomDestination.locator('option[value="group:other-map"], option[value="group:empty-group"]')).toHaveCount(0);
+  await roomDestination.selectOption(groupValue);
+  await expect(page.getByText(/Điểm trong nhóm: Điểm đích đã đo, Điểm dự phòng/)).toBeVisible();
+  await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu bản nháp' })).toBeVisible();
+  assert.equal(entry.draft.features[0].endpointId, null);
+  assert.equal(entry.draft.features[0].endpointGroupId, roomGroup.endpointGroupId);
+  await page.reload();
+  await roomRow.click();
+  await expect(roomDestination).toHaveValue(groupValue);
+  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
+  assert.equal(entry.published.features[0].endpointGroupId, roomGroup.endpointGroupId);
+  await roomDestination.selectOption(endpointId);
+  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
+  assert.equal(entry.published.features[0].endpointId, endpointId);
+  assert.equal(entry.published.features[0].endpointGroupId, null);
+
+  // The deployed presentation contract drops endpointGroupId and creates rooms from an endpoint link.
+  ignoreRoomGroup = true;
+  entry = { ...entry, draft: { ...entry.draft, features: [structuredClone(savedRoom)] }, published: null, publishedRevision: null };
+  await page.reload();
+  await roomRow.click();
+  await roomDestination.selectOption(groupValue);
+  assert.equal(roomWrites.length, 0);
+  rejectRoomUpdate = true;
+  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Đã áp dụng bản đồ. Chưa lưu được nhóm điểm của phòng.');
+  assert.equal(entry.published.features[0].roomId, legacyRoomId);
+  assert.equal(entry.published.features[0].endpointId, endpointId);
+  assert.equal(entry.published.features[0].endpointGroupId, undefined);
+  assert.equal(legacyRoom.defaultEndpointGroupId, null);
+  await page.reload();
+  await roomRow.click();
+  await expect(roomDestination).toHaveValue(groupValue);
+  await expect(page.getByText('Có thay đổi chưa lưu', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
+  assert.equal(legacyRoomCreations, 1);
+  assert.equal(legacyRoom.defaultEndpointGroupId, roomGroup.endpointGroupId);
+  assert.deepEqual(roomWrites.map(body => body.defaultEndpointGroupId), [roomGroup.endpointGroupId, roomGroup.endpointGroupId]);
+  await page.reload();
+  await roomRow.click();
+  await expect(roomDestination).toHaveValue(groupValue);
+  await roomDestination.selectOption(endpointId);
+  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
+  assert.equal(legacyRoom.defaultEndpointGroupId, null);
+  await roomDestination.selectOption(groupValue);
+  await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Lựa chọn nhóm được giữ trong tab này');
+  assert.equal(legacyRoom.defaultEndpointGroupId, null);
+  await page.reload();
+  await roomRow.click();
+  await expect(roomDestination).toHaveValue(groupValue);
+
+  // Select an existing unscoped pair before the room exists. A conflict must be caught before publishing.
+  Object.assign(roomGroup, { allowFallback: true, pathSearchBudgetSec: 15 });
+  legacyRoom = null;
+  legacyRoomCreations = 0;
+  entry = { ...entry, revision: entry.revision + 1, draft: { ...entry.draft, features: [structuredClone(savedRoom)] }, published: null, publishedRevision: null };
+  otherRoom = { roomId: 'other-room', roomName: 'Phòng khác', roomCode: 'OTHER_ROOM', floorId, active: true, defaultEndpointGroupId: roomGroup.endpointGroupId };
+  await page.reload();
+  await roomRow.click();
+  await roomDestination.selectOption(groupValue);
+  const bindPair = page.getByRole('checkbox', { name: 'Gắn nhóm và hai điểm vào phòng khi áp dụng' });
+  const apply = page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true });
+  await expect(bindPair).toBeChecked();
+  const beforeConflict = writes.length;
+  await apply.click();
+  await expect(page.getByRole('alert')).toContainText('đang là nhóm mặc định của phòng khác');
+  assert.equal(writes.length, beforeConflict);
+  assert.deepEqual(bindingWrites, []);
+
+  otherRoom = null;
+  await page.reload();
+  await roomRow.click();
+  await roomDestination.selectOption(groupValue);
+  await expect(page.locator('.mp-room-pair')).toContainText('Điểm chính');
+  await expect(page.locator('.mp-room-pair')).toContainText('Điểm dự phòng');
+  await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Lựa chọn nhóm được giữ trong tab này');
+  assert.equal(legacyRoom, null);
+  assert.deepEqual(bindingWrites, []);
+  await page.reload();
+  await roomRow.click();
+  await expect(roomDestination).toHaveValue(groupValue);
+  await expect(bindPair).toBeChecked();
+
+  rejectGroupBinding = true;
+  await apply.click();
+  await expect(page.getByRole('alert')).toContainText('Group binding unavailable');
+  assert.equal(legacyRoomCreations, 1);
+  assert.equal(legacyRoom.defaultEndpointGroupId, null);
+  assert.deepEqual(bindingWrites, ['endpoint', 'group']);
+  const beforeRetry = writes.length;
+  await page.reload();
+  await roomRow.click();
+  await expect(bindPair).toBeChecked();
+  await apply.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
+  assert.equal(writes.length, beforeRetry, 'Retry completes the binding using the published room');
+  assert.equal(legacyRoomCreations, 1);
+  assert.deepEqual(bindingWrites, ['endpoint', 'group', 'group', 'default']);
+  assert.equal(legacyRoom.defaultEndpointGroupId, roomGroup.endpointGroupId);
+  assert.equal(roomGroup.roomId, legacyRoomId);
+  assert.equal(fallbackRoomId, legacyRoomId);
+  await page.reload();
+  await roomRow.click();
+  await expect(roomDestination).toHaveValue(groupValue);
+  await expect(bindPair).toHaveCount(0);
+
   assert.deepEqual(entry.source, source);
   assert.deepEqual(endpoint, { endpointId, mapId, endpointName: 'Điểm đích đã đo', endpointCode: 'FIXED', xM: source.originXM + Math.cos(.4) * 2 - Math.sin(.4), yM: source.originYM + Math.sin(.4) * 2 + Math.cos(.4), active: true, accessible: true });
   assert.ok(writes.every(item => item.path.includes('/presentation')));
   assert.deepEqual(errors, []);
-  console.log('PASS: map-scoped zones, room label dragging and keyboard positioning, undo/redo, save and publish recovery, rotation, zoom and mobile layouts. All APIs mocked.');
+  console.log('PASS: map presentation, room destinations, and binding an existing fallback group to a new room with safe retry. All APIs mocked.');
 } finally { await browser.close(); }

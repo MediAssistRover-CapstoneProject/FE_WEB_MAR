@@ -51,40 +51,49 @@ export function endpointPayload(form,map,zones,rooms) {
   return {mapId:map.mapId,zoneId:form.zoneId||null,roomId:form.roomId||null,endpointCode:text(form.endpointCode,'Mã điểm',64),endpointName:text(form.endpointName,'Tên điểm',160),endpointType:form.endpointType,
     xM:number(form.xM,'X (m)'),yM:number(form.yM,'Y (m)'),yawRad,active:!!form.active,accessible:!!form.accessible,publicVisible:!!form.publicVisible,description:form.description||''};
 }
-const fallbackTrigger = 'ON_PATH_UNAVAILABLE';
+export const PATH_SEARCH_BUDGET = { min: 5, max: 30, defaultValue: 10 };
+
+export function validPathSearchBudget(value) {
+  const seconds = Number(value);
+  return Number.isInteger(seconds) && seconds >= PATH_SEARCH_BUDGET.min && seconds <= PATH_SEARCH_BUDGET.max;
+}
+
+export function pathSearchPolicyPayload(value = PATH_SEARCH_BUDGET.defaultValue) {
+  if (!validPathSearchBudget(value)) {
+    throw Error(`Thời gian tìm đường phải là số nguyên từ ${PATH_SEARCH_BUDGET.min} đến ${PATH_SEARCH_BUDGET.max} giây.`);
+  }
+  return { fallbackTrigger: 'ON_PATH_UNAVAILABLE', pathSearchBudgetSec: Number(value) };
+}
+
 export function groupFromApi(group, members) {
   return {
     id: group.endpointGroupId, mapId: group.mapId, code: group.groupCode, name: group.groupName,
     selectionPolicy: group.selectionPolicy, allowFallback: group.allowFallback, active: group.active,
     description: group.description || '', roomId: group.roomId || null, fallbackRadiusM: group.fallbackRadiusM ?? 0.75,
-    fallbackTrigger: group.fallbackTrigger == null ? undefined : fallbackTrigger,
-    pathSearchBudgetSec: group.pathSearchBudgetSec,
+    pathSearchBudgetSec: group.pathSearchBudgetSec ?? PATH_SEARCH_BUDGET.defaultValue,
     members: members.filter(member => member.endpointGroupId === group.endpointGroupId)
       .map(({ endpointId, sequenceNo, active }) => ({ endpointId, sequenceNo, active }))
       .sort((first, second) => first.sequenceNo - second.sequenceNo),
   };
 }
-export function groupPayload(group,mapId){
-  if(!['PRIORITY','NEAREST_REACHABLE'].includes(group.selectionPolicy))throw Error('Chính sách này chỉ dùng trong mô phỏng, chưa thuộc hợp đồng API nhóm điểm.');
-  const result={mapId,groupCode:group.code,groupName:group.name,selectionPolicy:group.selectionPolicy,allowFallback:group.allowFallback,description:group.description||'',active:group.active};
-  if(group.roomId || group.fallbackRadiusM != null){
-    const radius=number(group.fallbackRadiusM??0.75,'Bán kính điểm dự phòng');
-    if(radius<0.1||radius>2)throw Error('Bán kính điểm dự phòng phải từ 0,1 đến 2 m.');
-    result.fallbackRadiusM=radius;
+export function groupPayload(group, mapId) {
+  if (!['PRIORITY', 'NEAREST_REACHABLE'].includes(group.selectionPolicy)) {
+    throw Error('Chính sách này chỉ dùng trong mô phỏng, chưa thuộc hợp đồng API nhóm điểm.');
   }
-  if(group.roomId){
-    if(group.selectionPolicy!=='PRIORITY')throw Error('Nhóm theo phòng cần chọn điểm theo thứ tự ưu tiên.');
-    result.roomId=group.roomId;
+  if (group.roomId && group.selectionPolicy !== 'PRIORITY') {
+    throw Error('Nhóm theo phòng cần chọn điểm theo thứ tự ưu tiên.');
   }
-  if(group.fallbackTrigger != null || group.pathSearchBudgetSec != null) {
-    if(group.fallbackTrigger != null && group.fallbackTrigger !== fallbackTrigger) {
-      throw Error('Chính sách điểm dự phòng không còn được hỗ trợ. Tải lại cấu hình BE mới.');
-    }
-    const budget = number(group.pathSearchBudgetSec ?? 10, 'Thời gian tìm đường');
-    if(!Number.isInteger(budget) || budget < 5 || budget > 30) {
-      throw Error('Thời gian tìm đường phải là số nguyên từ 5 đến 30 giây.');
-    }
-    Object.assign(result, { fallbackTrigger, pathSearchBudgetSec: budget });
+
+  const payload = {
+    mapId, groupCode: group.code, groupName: group.name, selectionPolicy: group.selectionPolicy,
+    allowFallback: group.allowFallback, active: group.active, roomId: group.roomId ?? null,
+    ...pathSearchPolicyPayload(group.pathSearchBudgetSec),
+  };
+  if (group.id || group.description) payload.description = group.description || '';
+  if (group.fallbackRadiusM != null) {
+    const radius = number(group.fallbackRadiusM, 'Bán kính điểm dự phòng');
+    if (radius < 0.1 || radius > 2) throw Error('Bán kính điểm dự phòng phải từ 0,1 đến 2 m.');
+    payload.fallbackRadiusM = radius;
   }
-  return result;
+  return payload;
 }

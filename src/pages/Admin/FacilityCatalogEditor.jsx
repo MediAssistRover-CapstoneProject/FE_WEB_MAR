@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { facilityApi as api, allFacilityPages } from '../../features/facility/facilityApi.js';
-import { zonePayload,groupFromApi,groupPayload } from '../../features/facility/facilityContract.js';
+import { zonePayload, groupFromApi, groupPayload } from '../../features/facility/facilityContract.js';
 import EndpointGroupEditor from './EndpointGroupEditor.jsx';
 import WorkspaceTabs from '../../components/WorkspaceTabs.jsx';
 import EndpointMapEditor from './EndpointMapEditor.jsx';
@@ -18,8 +18,18 @@ const zoneForm=value=>({...value,polygonJson:typeof value.polygonJson==='string'
 
 function verifyGroup(group, mapId, id) {
   if (!group?.endpointGroupId || group.mapId !== mapId || (id && group.endpointGroupId !== id)) {
-    throw Error('Dữ liệu nhóm điểm trả về không khớp với bản đồ hoặc nhóm đã chọn.');
+    throw Object.assign(Error('Dữ liệu nhóm điểm trả về không khớp với bản đồ hoặc nhóm đã chọn.'), { uncertain: true });
   }
+}
+
+function verifyGroupRoom(group, roomId) {
+  if ((group.roomId ?? null) !== roomId) {
+    throw Object.assign(Error('Máy chủ trả về nhóm với phòng khác yêu cầu. Tải lại danh sách để kiểm tra.'), { uncertain: true });
+  }
+}
+
+function groupCreationRouteMissing(error) {
+  return error.status === 405 || (error.status === 404 && error.message === 'API endpoint not found');
 }
 
 export default function FacilityCatalogEditor({stage, initialMapId = '', onMapChange, onMapCopied, onOpenLibrary, endpointTab: selectedTab, onEndpointTabChange}) {
@@ -66,7 +76,7 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
   const write=async (action,successMessage='Đã lưu thay đổi.')=>{
     if(writeLock.current)throw Error('Đang lưu, vui lòng chờ.');writeLock.current=true;setBusy(true);
     try{const result=await action();setStatus(successMessage);window.dispatchEvent(new Event('mediassist-facility-updated'));return result;}
-    catch(e){setStatus(`Không lưu được${e.status?' (HTTP '+e.status+')':''}: ${e.message}. Hãy tải lại dữ liệu để kiểm tra trước khi thử lại.`);throw e;}
+    catch(e){setStatus(e.uncertain || e.retryInPlace ? e.message : `Không lưu được${e.status?' (HTTP '+e.status+')':''}: ${e.message}. Hãy tải lại dữ liệu để kiểm tra trước khi thử lại.`);throw e;}
     finally{writeLock.current=false;setBusy(false);}
   };
   const upsert=(key,id,value)=>setCatalog(c=>({...c,[key]:[...c[key].filter(item=>item[id]!==value[id]),value]}));
@@ -86,30 +96,107 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
     if (id && !saved) throw Error('Nhóm điểm không thuộc bản đồ đang chọn.');
     return action(saved);
   }, message);
-  const createRoomPair = body => writeGroup(null, async () => {
-    const result = await api.createRoomEndpointPair({ ...body, mapId });
-    verifyGroup(result, mapId);
-    if (result.roomId !== body.roomId) throw Error('Máy chủ trả về nhóm của phòng khác.');
-    // The room-pair endpoint commits the ordered memberships and optional room default in one transaction.
-    const members = [body.primaryEndpointId, body.fallbackEndpointId].map((endpointId, index) => ({
-      endpointGroupId: result.endpointGroupId, mapId, endpointId, active: true, sequenceNo: index + 1,
-    }));
+  const storeMember = (groupId, endpointId, member) => {
+    if (member?.endpointGroupId !== groupId || member.endpointId !== endpointId || member.mapId !== mapId) {
+      throw Error('Máy chủ chưa xác nhận thành viên của đúng nhóm trên bản đồ.');
+    }
     setCatalog(current => ({
-      ...current, groups: [...current.groups, result], members: [...current.members, ...members],
-      rooms: body.setAsRoomDefault ? current.rooms.map(room => room.roomId === body.roomId
-        ? { ...room, defaultEndpointGroupId: result.endpointGroupId } : room) : current.rooms,
+      ...current, members: [...current.members.filter(row => row.endpointGroupId !== groupId || row.endpointId !== endpointId), member],
     }));
-    return groupFromApi(result, members);
-  }, 'Đã tạo nhóm điểm chính và dự phòng cho phòng.');
+  };
 
-  const saveGroup = group => writeGroup(group.id, async saved => {
+  const refreshGroupMembers = async groupId => {
+    const members = (await allFacilityPages(api.listEndpointGroupMembers))
+      .filter(member => member.endpointGroupId === groupId && member.mapId === mapId);
+    setCatalog(current => ({ ...current, members: [...current.members.filter(member => member.endpointGroupId !== groupId), ...members] }));
+    return members;
+  };
+
+  const completeGroupCreation = async (groupId, endpointIds, { initialGroup, activate, onProgress }) => {
+    try {
+      let result = initialGroup ?? await api.getEndpointGroup(groupId, { includeDeleted: true });
+      verifyGroup(result, mapId, groupId);
+      verifyGroupRoom(result, null);
+      const members = initialGroup ? [] : await refreshGroupMembers(groupId);
+      if (members.some(member => !member.active || endpointIds[member.sequenceNo - 1] !== member.endpointId)) {
+        throw Error('Thành viên của nhóm đã thay đổi. Mở chi tiết nhóm để kiểm tra thứ tự các điểm.');
+      }
+      const savedIds = new Set(members.map(member => member.endpointId));
+      let completed = savedIds.size;
+      onProgress?.({ groupId, completed });
+      for (const [index, endpointId] of endpointIds.entries()) {
+        if (savedIds.has(endpointId)) continue;
+        const sequenceNo = index + 1;
+        const member = await api.createEndpointGroupMember({ endpointGroupId: groupId, endpointId, sequenceNo, active: true });
+        if (member?.sequenceNo !== sequenceNo || member.active !== true) {
+          throw Error('Máy chủ chưa xác nhận thứ tự của điểm vừa thêm.');
+        }
+        storeMember(groupId, endpointId, member);
+        members.push(member);
+        completed += 1;
+        onProgress?.({ groupId, completed });
+      }
+      if (activate && !result.active) {
+        result = await api.activateEndpointGroup(groupId, 'Đã lưu đủ điểm đích khi tạo nhóm.');
+        verifyGroup(result, mapId, groupId);
+        verifyGroupRoom(result, null);
+        if (result.active !== true) throw Error('Máy chủ chưa xác nhận bật nhóm điểm đích.');
+      }
+      upsert('groups', 'endpointGroupId', result);
+      return groupFromApi(result, members);
+    } catch (error) {
+      // A retry reads memberships from the server before sending more writes.
+      throw Object.assign(new Error(`Chưa hoàn tất lưu nhóm và các điểm đích. ${error.message}`, { cause: error }), { retryInPlace: true });
+    }
+  };
+
+  const saveGroup = (group, endpointIds = [], { createdGroupId, onProgress } = {}) => writeGroup(group.id, async saved => {
     const payload = groupPayload(group, mapId);
     if (saved) payload.active = saved.active;
-    const result = await (group.id ? api.updateEndpointGroup(group.id, payload) : api.createEndpointGroup(payload));
+    if (createdGroupId) {
+      return completeGroupCreation(createdGroupId, endpointIds, { activate: payload.active, onProgress });
+    }
+    if (!saved && endpointIds.length) {
+      const usableIds = new Set(endpoints.filter(point => point.active && point.accessible).map(point => point.endpointId));
+      if (new Set(endpointIds).size !== endpointIds.length || endpointIds.some(id => !usableIds.has(id))) {
+        throw Error('Kiểm tra lại các điểm đang bật và có thể tiếp cận trên bản đồ này.');
+      }
+    }
+    let result;
+    if (saved) result = await api.updateEndpointGroup(saved.id, payload);
+    else if (!endpointIds.length) result = await api.createEndpointGroup(payload);
+    else {
+      try {
+        result = await api.createEndpointGroupWithMembers({ ...payload, endpointIds });
+      } catch (error) {
+        if (!groupCreationRouteMissing(error)) throw error;
+        result = await api.createEndpointGroup({ ...payload, active: false });
+        verifyGroup(result, mapId);
+        verifyGroupRoom(result, payload.roomId);
+        if (result.active !== false) {
+          throw Object.assign(Error('Máy chủ chưa xác nhận đúng trạng thái nhóm vừa tạo. Tải lại danh sách để kiểm tra.'), { uncertain: true });
+        }
+        upsert('groups', 'endpointGroupId', result);
+        return completeGroupCreation(result.endpointGroupId, endpointIds, { initialGroup: result, activate: payload.active, onProgress });
+      }
+    }
     verifyGroup(result, mapId, group.id);
+    verifyGroupRoom(result, payload.roomId);
     upsert('groups', 'endpointGroupId', result);
-    return groupFromApi(result, catalog.members);
-  });
+    if (saved || !endpointIds.length) return groupFromApi(result, catalog.members);
+    let members;
+    try {
+      members = await refreshGroupMembers(result.endpointGroupId);
+    } catch (error) {
+      throw Object.assign(new Error('Nhóm đã được tạo. Tải lại danh sách để kiểm tra thành viên.', { cause: error }), { uncertain: true });
+    }
+    const created = groupFromApi(result, members);
+    if (created.members.length !== endpointIds.length || created.members.some((member, index) =>
+      !member.active || member.sequenceNo !== index + 1 || member.endpointId !== endpointIds[index])) {
+      throw Object.assign(Error('Nhóm đã được tạo. Tải lại danh sách để kiểm tra các điểm theo thứ tự đã chọn.'), { uncertain: true });
+    }
+    return created;
+  }, group.id ? 'Đã lưu thay đổi nhóm điểm đích.' : 'Đã tạo nhóm điểm đích.');
 
   const setGroupActive = (group, active, reason) => writeGroup(group.id, async () => {
     const trimmed = reason?.trim() || '';
@@ -121,14 +208,6 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
     return groupFromApi(result, catalog.members);
   }, active ? 'Đã bật nhóm điểm đích.' : 'Đã tắt nhóm điểm đích.');
 
-  const storeMember = (groupId, endpointId, member) => {
-    if (member?.endpointGroupId !== groupId || member.endpointId !== endpointId || member.mapId !== mapId) {
-      throw Error('Máy chủ chưa xác nhận thành viên của đúng nhóm trên bản đồ.');
-    }
-    setCatalog(current => ({
-      ...current, members: [...current.members.filter(row => row.endpointGroupId !== groupId || row.endpointId !== endpointId), member],
-    }));
-  };
   const saveMember = (group, member, existing) => writeGroup(group.id, async () => {
     const body = { endpointGroupId: group.id, endpointId: member.endpointId, sequenceNo: member.sequenceNo, active: member.active };
     const result = await (existing ? api.updateEndpointGroupMember(group.id, member.endpointId, body) : api.createEndpointGroupMember(body));
@@ -288,7 +367,7 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
       {stage==='endpoint'&&<><WorkspaceTabs label="Quản lý điểm đích" active={endpointTab} onSelect={onEndpointTabChange ?? setLocalTab} items={[{id:'point',label:'Điểm đích'},{id:'group',label:'Nhóm điểm đích'}]}/>
         {endpointTab==='group'?<EndpointGroupEditor key={mapId} busy={busy} readOnly={readOnlyGroups}
           groups={groups} endpoints={localEndpoints} rooms={rooms} mapId={mapId} mapName={map.mapName}
-          onLoadDetail={loadGroupDetail} onCreatePair={createRoomPair} onSave={saveGroup}
+          onLoadDetail={loadGroupDetail} onSave={saveGroup}
           onSetActive={setGroupActive} onMember={saveMember} onRemove={removeMember}/>
         :<EndpointMapEditor map={map} zones={zones} rooms={rooms} endpoints={endpoints} endpoint={endpoint} setEndpoint={setEndpoint} onNew={()=>setEndpoint({...endpointDefault})} drawing={drawing} setDrawing={setDrawing} busy={busy} hasUnsavedChanges={endpointStateDirty} onToggleActive={toggleEndpointActive} onSave={()=>write(async()=>{const result=await saveValidatedEndpoint(api,endpoint,map,zones,rooms);upsert('endpoints','endpointId',result);setEndpoint({...result});setDrawing(false);}).catch(()=>{})}/>}
         {endpointTab==='point'&&navigationCheck}

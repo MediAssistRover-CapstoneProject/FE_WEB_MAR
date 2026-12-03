@@ -1,12 +1,8 @@
 import { useEffect, useState } from 'react';
-import { API_SELECTION_POLICIES } from '../../features/facility/endpointGroups.js';
+import { API_SELECTION_POLICIES, isPriorityFallbackPair } from '../../features/facility/endpointGroups.js';
 import { Icon, Modal } from './patrol/PatrolUi.jsx';
-import RoomEndpointPairForm from './RoomEndpointPairForm.jsx';
-import { GroupForm, MemberForm, ReasonForm } from './EndpointGroupForms.jsx';
+import { GroupForm, MemberForm, ReasonForm, groupSearchText } from './EndpointGroupForms.jsx';
 import './endpointGroupEditor.css';
-
-const searchText = value => (value || '').toLocaleLowerCase('vi').normalize('NFD')
-  .replace(/\p{M}/gu, '').replaceAll('đ', 'd').trim();
 
 function Status({ active }) {
   return <span className={'eg-status' + (active ? ' is-active' : '')}>
@@ -31,7 +27,9 @@ function GroupDetails({ group, endpoints, rooms, busy, readOnly, onLoadDetail, o
   const points = new Map(endpoints.map(point => [point.id, point]));
   const members = group.members;
   const room = rooms.find(item => item.roomId === group.roomId);
+  const defaultRooms = rooms.filter(item => item.active && item.roomId !== group.roomId && item.defaultEndpointGroupId === group.id);
   const activeMembers = members.filter(member => member.active);
+  const showPointRoles = group.roomId || isPriorityFallbackPair(group, activeMembers);
   const incompletePair = group.roomId && (activeMembers.length !== 2 || activeMembers.some((member, index) => {
     const point = points.get(member.endpointId);
     return member.sequenceNo !== index + 1 || point?.roomId !== group.roomId || !point?.enabled || !point?.accessible;
@@ -52,9 +50,10 @@ function GroupDetails({ group, endpoints, rooms, busy, readOnly, onLoadDetail, o
       : <>
         <dl className="eg-facts">
           <div><dt>Chính sách chọn điểm</dt><dd>{API_SELECTION_POLICIES[group.selectionPolicy] || group.selectionPolicy}</dd></div>
-          <div><dt>Chuyển sang điểm dự phòng</dt><dd>{group.allowFallback ? 'Cho phép' : 'Đã tắt'}</dd></div>
-          {group.roomId && <><div><dt>Phòng</dt><dd>{room?.roomName || group.roomId}{room?.defaultEndpointGroupId === group.id && ' · Nhóm mặc định'}</dd></div>
-            <div><dt>Bán kính dự phòng</dt><dd>{Number(group.fallbackRadiusM).toLocaleString('vi')} m</dd></div></>}
+          <div><dt>Dùng điểm dự phòng</dt><dd>{group.allowFallback ? 'Khi không tìm được đường' : 'Đã tắt'}</dd></div>
+          <div><dt>Thời gian tìm đường mỗi điểm</dt><dd>{group.pathSearchBudgetSec} giây</dd></div>
+          {group.roomId && <div><dt>Phòng</dt><dd>{room?.roomName || group.roomId}{room?.defaultEndpointGroupId === group.id && ' · Nhóm mặc định'}</dd></div>}
+          {defaultRooms.length > 0 && <div><dt>Nhóm mặc định của phòng</dt><dd>{defaultRooms.map(item => item.roomName || item.roomCode).join(', ')}</dd></div>}
         </dl>
         {group.description && <p className="eg-description">{group.description}</p>}
         {!readOnly && <div className="eg-detail-actions">
@@ -78,7 +77,7 @@ function GroupDetails({ group, endpoints, rooms, busy, readOnly, onLoadDetail, o
               return <tr key={member.endpointId}>
                 <td><span className="eg-sequence">{member.sequenceNo}</span></td>
                 <th scope="row"><strong>{point?.name || member.endpointId}</strong>
-                  <small>{[point?.code, group.roomId && ({ 1: 'Điểm chính', 2: 'Điểm dự phòng' })[member.sequenceNo]].filter(Boolean).join(' · ')}</small>
+                  <small>{[point?.code, showPointRoles && ({ 1: 'Điểm chính', 2: 'Điểm dự phòng' })[member.sequenceNo]].filter(Boolean).join(' · ')}</small>
                   {point && (!point.enabled || !point.accessible) && <small>{!point.enabled ? 'Điểm đích đã tắt' : 'Điểm đích không thể tiếp cận'}</small>}
                 </th>
                 <td><Status active={member.active}/></td>
@@ -96,15 +95,15 @@ function GroupDetails({ group, endpoints, rooms, busy, readOnly, onLoadDetail, o
 
 export default function EndpointGroupEditor({
   groups, endpoints, rooms, mapId, mapName, busy, readOnly,
-  onLoadDetail, onSave, onSetActive, onCreatePair, onMember, onRemove,
+  onLoadDetail, onSave, onSetActive, onMember, onRemove,
 }) {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('all');
   const [selectedId, setSelectedId] = useState(null);
   const [action, setAction] = useState(null);
-  const term = searchText(query);
+  const term = groupSearchText(query);
   const visible = groups.filter(group => (status === 'all' || group.active === (status === 'active'))
-    && searchText(group.name + ' ' + group.code).includes(term))
+    && groupSearchText(group.name + ' ' + group.code).includes(term))
     .sort((a, b) => a.name.localeCompare(b.name, 'vi') || a.code.localeCompare(b.code, 'vi'));
   const selected = visible.find(group => group.id === selectedId) || visible[0];
   // Keep the user's selection if a rename or a new group changes the sort order.
@@ -120,15 +119,14 @@ export default function EndpointGroupEditor({
     setSelectedId(group.id);
     close();
   };
-  const titles = { create: 'Tạo nhóm điểm đích', pair: 'Tạo cặp điểm cho phòng', edit: 'Chỉnh sửa nhóm',
+  const titles = { create: 'Tạo nhóm điểm đích', edit: 'Chỉnh sửa nhóm',
     member: member ? 'Chỉnh sửa thành viên' : 'Thêm thành viên', toggle: target?.active ? 'Tắt nhóm' : 'Bật nhóm', remove: 'Tắt thành viên' };
   const locked = busy || readOnly;
 
   return <section className="eg-workspace" aria-label="Quản lý nhóm điểm đích">
     <header className="eg-header">
-      <div><h3>Nhóm điểm đích</h3><p className="eg-map"><Icon name="map"/>{mapName}</p></div>
+      <div className="eg-heading"><span className="eg-symbol"><Icon name="route"/></span><div><h3>Nhóm điểm đích</h3><p className="eg-map"><Icon name="map"/>{mapName}</p></div></div>
       {!readOnly && <div className="eg-toolbar">
-        <button type="button" className="eg-button" disabled={busy} onClick={() => setAction({ type: 'pair' })}><Icon name="route"/>Tạo cặp điểm cho phòng</button>
         <button type="button" className="eg-button eg-primary" disabled={busy} onClick={() => setAction({ type: 'create' })}><Icon name="plus"/>Tạo nhóm</button>
       </div>}
     </header>
@@ -143,7 +141,7 @@ export default function EndpointGroupEditor({
           className="eg-group-item" aria-current={group.id === selected?.id ? 'true' : undefined} onClick={() => setSelectedId(group.id)}>
           <span className="eg-item-top"><strong>{group.name}</strong><Icon name="chevron"/></span>
           <span className="eg-code">{group.code}</span>
-          <span className="eg-item-meta"><Status active={group.active}/><span>{group.members.length} điểm</span></span>
+          <span className="eg-item-meta"><Status active={group.active}/><span>{group.members.filter(member => member.active).length}/{group.members.length} điểm bật</span></span>
         </button>)}</div>
       </aside>
       {selected ? <GroupDetails key={selected.id} group={selected} endpoints={endpoints} rooms={rooms}
@@ -153,13 +151,11 @@ export default function EndpointGroupEditor({
           <button type="button" className="eg-button" onClick={() => { setQuery(''); setStatus('all'); }}>Xóa bộ lọc</button></div>}
     </div> : <div className="eg-empty"><span className="eg-symbol"><Icon name="route"/></span>
       <h4>Bản đồ này chưa có nhóm điểm đích</h4>
-      {!readOnly && <p>Tạo nhóm để chọn các điểm cùng chức năng, hoặc tạo cặp điểm chính và dự phòng cho một phòng.</p>}
+      {!readOnly && <p>Tạo nhóm để chuẩn bị điểm chính và dự phòng trước khi gắn vào phòng trên bản đồ.</p>}
     </div>}
-    {action && <Modal title={titles[action.type]} subtitle={target?.name || mapName} busy={busy} onClose={close}>
-      {action.type === 'pair' && <RoomEndpointPairForm rooms={rooms} endpoints={endpoints} mapId={mapId} groups={groups}
-        busy={locked} onCreatePair={onCreatePair} onCreated={showGroup} onCancel={close}/>}
-      {(action.type === 'create' || (action.type === 'edit' && target)) && <GroupForm group={target || null} groups={groups}
-        busy={locked} onCancel={close} onSubmit={async draft => showGroup(await onSave(draft))}/>}
+    {action && <Modal title={titles[action.type]} subtitle={target?.name || mapName} busy={busy} onClose={close} wide={action.type === 'create'}>
+      {(action.type === 'create' || (action.type === 'edit' && target)) && <GroupForm group={target || null} groups={groups} endpoints={endpoints} mapId={mapId}
+        busy={locked} onCancel={close} onSubmit={async (draft, selectedEndpointIds, creation) => showGroup(await onSave(draft, selectedEndpointIds, creation))}/>}
       {action.type === 'member' && target && <MemberForm group={target} member={member} endpoints={endpoints}
         busy={locked} onCancel={close} onSubmit={async draft => { await onMember(target, draft, Boolean(member)); close(); }}/>}
       {action.type === 'toggle' && target && <ReasonForm busy={locked} onCancel={close}

@@ -7,6 +7,12 @@ export const POLICY_HELP = {
   BALANCED:'Chọn điểm có ít lượt phục vụ hoàn tất nhất trong phiên này; hòa thì theo thứ tự thành viên. Kiểm tra tuyến không làm tăng lượt. Tải lại trang sẽ bắt đầu phiên mới.',
 };
 
+export function isPriorityFallbackPair(group, orderedActiveMembers) {
+  return group.selectionPolicy === 'PRIORITY' && group.allowFallback === true && orderedActiveMembers.length === 2
+    && orderedActiveMembers[0].sequenceNo === 1 && orderedActiveMembers[1].sequenceNo === 2
+    && orderedActiveMembers[0].endpointId !== orderedActiveMembers[1].endpointId;
+}
+
 // Keep old browser drafts usable; never discard a user's endpoint configuration.
 export function groupsFor(map) {
   if (Array.isArray(map.endpointGroups)) return map.endpointGroups;

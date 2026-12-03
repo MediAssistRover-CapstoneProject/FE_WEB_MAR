@@ -85,6 +85,15 @@
 .mp-room-catalog > p { margin: 0 0 13px; color: #60748e; font-size: 11px; line-height: 1.6; }
 .mp-room-public { display: flex; align-items: flex-start; gap: 8px; color: #50647f; font-size: 11px; line-height: 1.5; }
 .mp-room-public input { margin-top: 2px; accent-color: #2563eb; }
+.mp-room-destination { margin: 0 0 12px; padding: 12px; border: 1px solid #dbe7f8; border-radius: 9px; background: #f7faff; }
+.mp-room-destination .mp-field { margin-bottom: 8px; }
+.mp-room-destination .mp-field-label { margin-top: 0; overflow-wrap: anywhere; }
+.mp-room-pair { display: grid; gap: 6px; margin: 0 0 10px; font-size: 12px; }
+.mp-room-pair div { display: grid; gap: 2px; min-width: 0; }
+.mp-room-pair dt { color: #50647f; }
+.mp-room-pair dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.mp-bind-room-pair { margin-bottom: 8px; }
+.mp-room-destination > a { color: #1d58ae; font-size: 11px; font-weight: 600; }
 .mp-field input::placeholder { color: #b0bac9; }
 .mp-color-field { display: flex; align-items: center; justify-content: space-between; }
 .mp-color-field input[type=color] { width: 42px; height: 29px; border: 1px solid var(--mp-line); background: white; border-radius: 5px; padding: 3px; }

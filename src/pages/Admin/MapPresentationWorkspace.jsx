@@ -1,9 +1,11 @@
 import { Fragment, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { featureNames, presentationFeatureKind } from '../../features/facility/mapPresentation.js';
 import MapPresentationCanvas from './MapPresentationCanvas.jsx';
 import MapRotationControls from './MapRotationControls.jsx';
 import { isVisibleMapFeature } from '../../features/facility/mapPresentationView.js';
 import { roomColorsFor } from '../../features/facility/roomAppearance.js';
+import { groupMatchesRoom } from '../../features/facility/roomEditing.js';
 import RoomDepartmentSelect from './facility/RoomDepartmentSelect.jsx';
 import RoomTypeSelect from './facility/RoomTypeSelect.jsx';
 import RoomSosNotice from './facility/RoomSosNotice.jsx';
@@ -30,7 +32,7 @@ function ToolIcon({ name }) { return <svg viewBox="0 0 24 24" fill="none" stroke
 export default function MapPresentationWorkspace(props) {
   const { entry, document, selected, selectedId, setSelectedId, tool, setTool, points, setPoints,
     busy, saving, dirty, locked, preview, setPreview, opacity, setOpacity, endpoints, rooms, imageUrl, imageError,
-    traceWalls, tracingWalls, hasScanImage,
+    traceWalls, tracingWalls, hasScanImage, destinationGroups, groupsLoadFailed, retryGroups,
     zones, zoneLoadFailed, retryZones,
     error, notice, history, future, undo, redo, action, discardReload, update, change,
     finish, zoom, view, setView, svgRef, pointerDown, pointerMove, pointerUp, pointerLeave, featureDown, roomLabelKeyDown,
@@ -46,6 +48,8 @@ export default function MapPresentationWorkspace(props) {
   const linkableEndpoints = endpoints.filter(endpoint => endpoint.active && endpoint.accessible
     && (!chargerFeature || endpoint.endpointType === 'CHARGER')
     && (!roomFeature || !endpoint.roomId || endpoint.roomId === selected.roomId));
+  const linkableGroups = roomFeature ? destinationGroups.filter(group => groupMatchesRoom(group, selected.roomId)) : [];
+  const selectedGroup = linkableGroups.find(group => group.endpointGroupId === selected?.endpointGroupId);
   const roomColors = roomColorsFor(document.features);
   const selectedRoomColor = roomFeature && roomColors[selected.id];
   const layers = document.features.filter(isVisibleMapFeature).reverse();
@@ -57,11 +61,20 @@ export default function MapPresentationWorkspace(props) {
   const zoomPercent = Math.round(fitBounds.width / (view?.width || fitBounds.width) * 100);
   const chooseRoom = roomId => {
     const room = rooms.find(value => value.roomId === roomId);
-    if (!room) { update({ roomId: null }); return; }
+    if (!room) { update({ roomId: null, endpointId: null, endpointName: null, endpointGroupId: null, bindRoomFallback: undefined }); return; }
     const endpoint = endpoints.find(value => value.roomId === room.roomId && value.active && value.accessible);
+    const currentPoint = endpoints.find(value => value.endpointId === selected.endpointId && !value.roomId && value.active && value.accessible);
+    const group = destinationGroups.find(value => value.endpointGroupId === room.defaultEndpointGroupId && groupMatchesRoom(value, room.roomId));
     update({ roomId: room.roomId, roomCode: room.roomCode, roomName: room.roomName, label: room.roomName,
       roomType: room.roomType, departmentCode: room.departmentCode || '', roomDescription: room.description || '',
-      roomPublicVisible: room.publicVisible !== false, endpointId: endpoint?.endpointId || selected.endpointId || null });
+      roomPublicVisible: room.publicVisible !== false, endpointId: group ? null : endpoint?.endpointId || currentPoint?.endpointId || null,
+      endpointGroupId: group?.endpointGroupId || null, endpointName: null, bindRoomFallback: undefined });
+  };
+  const chooseDestination = value => {
+    const groupId = value.startsWith('group:') ? value.slice('group:'.length) : null;
+    const group = linkableGroups.find(group => group.endpointGroupId === groupId);
+    update({ endpointId: groupId ? null : value || null, endpointGroupId: groupId, endpointName: null,
+      bindRoomFallback: group?.fallbackPair || undefined });
   };
   return <div className={`mp-editor${expanded ? ' is-expanded' : ''}`}>
     <header className="mp-heading">
@@ -129,7 +142,31 @@ export default function MapPresentationWorkspace(props) {
           <label className="mp-field mp-color-field">{roomFeature ? 'Màu phòng' : 'Màu hiển thị'}<input type="color" value={roomFeature ? selectedRoomColor : selected.color} onChange={e => update({ color: e.target.value })} /></label>
           <div className="mp-field"><span>Cỡ nhãn</span><div className="mp-segmented">{[['Nhỏ', .7], ['Vừa', 1], ['Lớn', 1.5]].map(([name, factor]) => { const size = Math.min(5, Math.max(.05, Math.round(baseFont * factor * 100) / 100)); return <button key={name} aria-pressed={Math.abs(selected.fontSizeM - size) < .005} onClick={() => update({ fontSizeM: size })}>{name}</button>; })}</div></div>
           {roomFeature && selected.labelPosition && <button type="button" className="mp-button" onClick={() => update({ labelPosition: null })}>Đặt lại vị trí tên phòng</button>}
-          <label className="mp-field">{roomFeature ? 'Endpoint của phòng *' : chargerFeature ? 'Điểm sạc liên kết' : 'Gắn điểm đích thật'}<select value={selected.endpointId || ''} onChange={e => update({ endpointId: e.target.value || null })}><option value="">{roomFeature ? 'Chọn endpoint của phòng' : 'Không gắn điểm'}</option>{linkableEndpoints.map(e => <option key={e.endpointId} value={e.endpointId}>{e.endpointName}</option>)}</select></label>
+          {roomFeature ? <div className="mp-room-destination">
+            <label className="mp-field">Điểm đến của phòng *
+              <select value={selected.endpointGroupId ? `group:${selected.endpointGroupId}` : selected.endpointId || ''} onChange={e => chooseDestination(e.target.value)}>
+                <option value="">Chọn điểm hoặc nhóm điểm</option>
+                {selected.endpointGroupId && !selectedGroup && <option disabled value={`group:${selected.endpointGroupId}`}>Nhóm đã chọn hiện không khả dụng</option>}
+                {linkableGroups.length > 0 && <optgroup label="Nhóm điểm đích">{linkableGroups.map(group =>
+                  <option key={group.endpointGroupId} value={`group:${group.endpointGroupId}`}>{group.groupName} · {group.points.length} điểm</option>)}</optgroup>}
+                {linkableEndpoints.length > 0 && <optgroup label="Điểm đích riêng lẻ">{linkableEndpoints.map(point =>
+                  <option key={point.endpointId} value={point.endpointId}>{point.endpointName}</option>)}</optgroup>}
+              </select>
+            </label>
+            {selectedGroup?.fallbackPair ? <>
+              <dl className="mp-room-pair">
+                <div><dt>Điểm chính</dt><dd>{selectedGroup.points[0].endpointName || selectedGroup.points[0].endpointCode}</dd></div>
+                <div><dt>Điểm dự phòng</dt><dd>{selectedGroup.points[1].endpointName || selectedGroup.points[1].endpointCode}</dd></div>
+              </dl>
+              {selectedGroup.roomId ? <p className="mp-field-label">Nhóm đã gắn trực tiếp với phòng này.</p>
+                : <label className="mp-room-public mp-bind-room-pair">
+                  <input type="checkbox" checked={!!selected.bindRoomFallback} onChange={event => update({ bindRoomFallback: event.target.checked || undefined })}/>
+                  Gắn nhóm và hai điểm vào phòng khi áp dụng
+                </label>}
+            </> : selectedGroup && <p className="mp-field-label">Điểm trong nhóm: {selectedGroup.points.map(point => point.endpointName || point.endpointCode).join(', ')}</p>}
+            {groupsLoadFailed ? <button type="button" className="mp-button" onClick={retryGroups}>Tải lại nhóm điểm</button>
+              : <Link to={`/admin/map?mapId=${encodeURIComponent(entry.source.mapId)}&stage=endpoint&endpointTab=group`} target="_blank" rel="noopener">Quản lý nhóm điểm của bản đồ ↗</Link>}
+          </div> : <label className="mp-field">{chargerFeature ? 'Điểm sạc liên kết' : 'Gắn điểm đích thật'}<select value={selected.endpointId || ''} onChange={e => update({ endpointId: e.target.value || null })}><option value="">Không gắn điểm</option>{linkableEndpoints.map(e => <option key={e.endpointId} value={e.endpointId}>{e.endpointName}</option>)}</select></label>}
           <details className="mp-advanced"><summary>Tùy chỉnh nâng cao</summary><label className="mp-field">Cỡ chữ (m)<input type="number" min=".05" max="5" step=".01" value={selected.fontSizeM} onChange={e => update({ fontSizeM: Number(e.target.value) })} /></label>{!roomFeature && !chargerFeature && <label className="mp-field">Độ dày nét (m)<input type="number" min=".01" max="2" step=".01" value={selected.lineWidthM} onChange={e => update({ lineWidthM: Number(e.target.value) })} /></label>}<p className="mp-field-label">Tọa độ đỉnh (m)</p>{selected.points.map((point, index) => <div className="mp-coordinate" key={index}><small>{index + 1}</small>{['x', 'y'].map(axis => <label key={axis}><span>{axis.toUpperCase()}</span><input aria-label={`Đỉnh ${index + 1} ${axis}`} type="number" step=".01" min="0" max={axis === 'x' ? entry.source.widthM : entry.source.heightM} value={point[axis]} onChange={e => update({ points: selected.points.map((v, i) => i === index ? { ...v, [axis]: Number(e.target.value) } : v) })} /></label>)}</div>)}<div className="mp-layer-order"><button onClick={() => change({ ...document, features: [selected, ...document.features.filter(f => f.id !== selectedId)] })}>Đưa xuống dưới</button><button onClick={() => change({ ...document, features: [...document.features.filter(f => f.id !== selectedId), selected] })}>Đưa lên trên</button></div></details>
           <div className="mp-object-actions"><button onClick={duplicateSelected}>⧉ Nhân bản</button><button className="mp-delete" onClick={removeSelected}>Xóa <kbd>Del</kbd></button></div>
         </fieldset> : <div className="mp-empty-selection"><ToolIcon name="select" /><strong>Chọn đối tượng để chỉnh</strong><p>Bấm lên phòng, tường hoặc tên trong danh sách bên dưới.</p><button className="mp-button" disabled={locked || preview} onClick={() => chooseTool('ROOM')}>+ Vẽ phòng <kbd>R</kbd></button></div>}</div>

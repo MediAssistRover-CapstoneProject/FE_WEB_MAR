@@ -221,7 +221,7 @@ try {
   await page.getByRole('button', { name: '⧉ Nhân bản', exact: true }).click();
   await expect(page.getByRole('combobox', { name: /^Loại phòng/ })).toHaveValue('GENERAL');
   await expect(page.getByRole('combobox', { name: /^Phòng trong database/ })).toHaveValue('');
-  await expect(page.getByRole('combobox', { name: /^Endpoint của phòng/ })).toHaveValue('');
+  await expect(page.getByRole('combobox', { name: /^Điểm đến của phòng/ })).toHaveValue('');
   await page.getByRole('button', { name: /Xóa Del/ }).click();
   await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Đã áp dụng bản đồ');

@@ -36,17 +36,26 @@ test('legacy endpoint names migrate to stable group IDs without mutating old sto
  const m=map();delete m.endpointGroups;m.endpoints[1].group='Cũ';const g=groupsFor(m)[0];assert.equal(g.id,'Cũ');assert.equal(g.members[0].endpointId,'far');assert.equal(m.endpointGroups,undefined);
 });
 test('BE group request is DTO exact and membership is separate',()=>{
- const payload=groupPayload(group,'map-a');assert.deepEqual(Object.keys(payload).sort(),['mapId','groupCode','groupName','selectionPolicy','allowFallback','description','active'].sort());
+ const payload = groupPayload({ ...group, id: undefined }, 'map-a');
+ assert.deepEqual(payload, {
+   mapId: 'map-a', groupCode: 'NHAN', groupName: 'Quầy nhận', selectionPolicy: 'PRIORITY', allowFallback: false,
+   active: true, roomId: null, fallbackTrigger: 'ON_PATH_UNAVAILABLE', pathSearchBudgetSec: 10,
+ });
  const normalized=groupFromApi({endpointGroupId:'g1',...payload},[{endpointGroupId:'g1',endpointId:'e',sequenceNo:1,active:false},{endpointGroupId:'g2',endpointId:'wrong',sequenceNo:1,active:true}]);assert.equal(normalized.members.length,1);assert.equal(normalized.members[0].active,false);
 });
 test('editing a group preserves its fallback settings and room selection policy', () => {
-  const record = { ...groupPayload(group, 'map-a'), endpointGroupId: 'g1', fallbackRadiusM: 1.2 };
+  const record = { ...groupPayload(group, 'map-a'), endpointGroupId: 'g1', fallbackRadiusM: 1.2, pathSearchBudgetSec: 17 };
   for (const roomId of [null, 'room-a']) {
     const saved = groupFromApi({ ...record, roomId }, []);
     const update = groupPayload({ ...saved, name: 'Tên mới' }, 'map-a');
     assert.equal(update.fallbackRadiusM, 1.2);
     assert.equal(update.allowFallback, false);
-    assert.equal(update.roomId ?? null, roomId);
+    assert.equal(update.roomId, roomId);
+    assert.equal(update.pathSearchBudgetSec, 17);
+    assert.equal(update.fallbackTrigger, 'ON_PATH_UNAVAILABLE');
+    for (const invalid of ['', 4, 31, 10.5]) {
+      assert.throws(() => groupPayload({ ...saved, pathSearchBudgetSec: invalid }, 'map-a'), /từ 5 đến 30 giây/);
+    }
     if (roomId) assert.throws(() => groupPayload({ ...saved, selectionPolicy: 'NEAREST_REACHABLE' }, 'map-a'), /ưu tiên/);
   }
 });

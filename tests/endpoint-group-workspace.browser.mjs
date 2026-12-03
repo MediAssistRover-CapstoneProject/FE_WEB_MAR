@@ -22,6 +22,7 @@ const maps = ['a', 'b'].map(mapId => ({
 }));
 const rooms = ['reception', 'hall'].map(id => ({
   roomId: id, roomCode: id.toUpperCase(), roomName: id === 'reception' ? 'Lễ tân' : 'Hành lang', floorId: 'floor', active: true,
+  defaultEndpointGroupId: id === 'reception' ? 'pair' : null,
 }));
 const point = (id, name, roomId, mapId = 'a') => ({
   endpointId: id, endpointCode: id.toUpperCase(), endpointName: name, roomId, mapId, active: true,
@@ -30,6 +31,7 @@ const point = (id, name, roomId, mapId = 'a') => ({
 const endpoints = [
   point('inside', 'Điểm trong phòng', 'reception'), point('outside', 'Điểm ngoài cửa', 'reception'),
   point('hallway', 'Điểm hành lang', 'hall'), point('foreign', 'Điểm trên bản đồ B', 'reception', 'b'),
+  point('unassigned', 'Điểm chưa gắn phòng', null),
   { ...point('blocked', 'Điểm không tiếp cận', 'reception'), accessible: false },
 ];
 const group = (id, name, mapId) => ({
@@ -38,11 +40,13 @@ const group = (id, name, mapId) => ({
 });
 const groups = Array.from({ length: 100 }, (_, index) => group('foreign-' + index, 'Nhóm bản đồ B ' + index, 'b'));
 groups.push(group('seed', 'Nhóm ban đầu', 'a'), group('second', 'Nhóm thứ hai', 'a'));
+groups.push({ ...group('pair', 'Cặp điểm lễ tân', 'a'), roomId: 'reception', allowFallback: true, pathSearchBudgetSec: 20 });
 const members = groups.map(row => ({
   endpointGroupId: row.endpointGroupId, endpointId: row.mapId === 'a' ? 'inside' : 'foreign',
   mapId: row.mapId, sequenceNo: 1, active: true,
 }));
-let rejectMemberEdit = false, delaySecondDetail;
+members.push({ endpointGroupId: 'pair', endpointId: 'outside', mapId: 'a', sequenceNo: 2, active: true });
+let rejectMemberEdit = false, withMembersUnavailable = false, loseMemberResponse = false, delaySecondDetail;
 await context.route('**/api/v1/**', async route => {
   const req = route.request(), method = req.method(), url = new URL(req.url());
   const [, , , resource, id, action] = url.pathname.split('/');
@@ -71,18 +75,18 @@ await context.route('**/api/v1/**', async route => {
   const body = req.postDataJSON();
   writes.push({ method, path: url.pathname, body });
   if (resource === 'endpoint-groups') {
-    if (method === 'POST' && id === 'room-pair') {
-      const row = { ...group('pair', body.groupName, body.mapId), groupCode: body.groupCode, roomId: body.roomId,
-        allowFallback: true, fallbackRadiusM: body.fallbackRadiusM };
-      groups.push(row);
-      for (const [index, endpointId] of [body.primaryEndpointId, body.fallbackEndpointId].entries()) {
-        members.push({ endpointGroupId: 'pair', endpointId, mapId: body.mapId, sequenceNo: index + 1, active: true });
+    if (method === 'POST' && (!id || id === 'with-members')) {
+      if (id === 'with-members' && withMembersUnavailable) return reply({ message: 'HTTP method is not supported for this endpoint' }, 405);
+      const { endpointIds = [], ...metadata } = body;
+      if (groups.some(group => group.mapId === body.mapId && group.groupCode === body.groupCode)) {
+        return reply({ message: 'Endpoint group code already exists in this map' }, 409);
       }
-      return reply(row, 201);
-    }
-    if (method === 'POST' && !id) {
-      const row = { ...group('created', body.groupName, body.mapId), ...body };
+      const groupId = body.groupCode === 'HALL' ? 'created' : body.groupCode.toLowerCase();
+      const row = { ...group(groupId, body.groupName, body.mapId), ...metadata };
       groups.push(row);
+      for (const [index, endpointId] of endpointIds.entries()) {
+        members.push({ endpointGroupId: row.endpointGroupId, endpointId, mapId: body.mapId, sequenceNo: index + 1, active: true });
+      }
       return reply(row, 201);
     }
     const row = groups.find(item => item.endpointGroupId === id);
@@ -93,8 +97,15 @@ await context.route('**/api/v1/**', async route => {
   }
   if (resource === 'endpoint-group-members') {
     if (method === 'POST' && !id) {
+      if (members.some(member => member.endpointGroupId === body.endpointGroupId && (member.endpointId === body.endpointId || member.sequenceNo === body.sequenceNo))) {
+        return reply({ message: 'Endpoint or sequence already exists in this group' }, 409);
+      }
       const row = { ...body, mapId: 'a' };
       members.push(row);
+      if (loseMemberResponse) {
+        loseMemberResponse = false;
+        return reply({ message: 'Member response unavailable' }, 503);
+      }
       return reply(row, 201);
     }
     const row = members.find(item => item.endpointGroupId === id && item.endpointId === action);
@@ -117,6 +128,7 @@ await context.route('**/api/v1/**', async route => {
 const region = page.getByRole('region', { name: 'Quản lý nhóm điểm đích' });
 const button = (scope, name) => scope.getByRole('button', { name, exact: typeof name === 'string' });
 const form = name => page.getByRole('dialog').getByRole('form', { name, exact: true });
+const budget = scope => scope.getByLabel('Thời gian tìm đường mỗi điểm (giây)', { exact: true });
 const lastWrite = (method, path) => {
   assert.equal(writes.at(-1)?.method, method);
   assert.equal(writes.at(-1)?.path, '/api/v1/' + path);
@@ -142,6 +154,9 @@ try {
   await expect(region.getByText('Điểm trong phòng', { exact: true })).toBeVisible();
   await expect(region.getByText(/Nhóm bản đồ B|Điểm trên bản đồ B/)).toHaveCount(0);
   assert.ok(reads.some(url => url.pathname.endsWith('/endpoint-groups/seed')));
+  for (const resource of ['rooms', 'endpoints']) {
+    assert.ok(reads.some(url => url.pathname === '/api/v1/' + resource));
+  }
   for (const resource of ['endpoint-groups', 'endpoint-group-members']) {
     assert.ok(reads.some(url => url.pathname.endsWith('/' + resource) && url.searchParams.get('page') === '1' && url.searchParams.get('size') === '100'));
   }
@@ -158,16 +173,43 @@ try {
 
   await button(region, 'Tạo nhóm').click();
   const groupForm = form('Thông tin nhóm');
+  await groupForm.getByLabel('Kiểu nhóm', { exact: true }).selectOption('multiple');
   await groupForm.getByLabel('Mã nhóm').fill('HALL');
   await groupForm.getByLabel('Tên nhóm').fill('Nhóm hành lang');
+  const choicesInGroup = groupForm.getByRole('group', { name: 'Điểm đích trên bản đồ' });
+  await expect(choicesInGroup.getByRole('checkbox', { name: /Điểm trên bản đồ B|Điểm không tiếp cận/ })).toHaveCount(0);
+  await choicesInGroup.getByRole('checkbox', { name: /Điểm chưa gắn phòng/ }).check();
+  await groupForm.getByRole('searchbox', { name: 'Tìm điểm đích trong bản đồ' }).fill('diem ngoai cua');
+  await expect(choicesInGroup.getByRole('checkbox')).toHaveCount(1);
+  await choicesInGroup.getByRole('checkbox', { name: /Điểm ngoài cửa/ }).check();
+  await groupForm.getByText('Đổi thứ tự điểm đã chọn', { exact: true }).click();
+  await button(groupForm, 'Đưa lên: Điểm ngoài cửa').click();
+  await expect(budget(groupForm)).toHaveValue('10');
+  await budget(groupForm).fill('31');
+  await expect(button(groupForm, 'Lưu nhóm')).toBeDisabled();
+  await budget(groupForm).fill('10');
+  const priorGroupWrites = writes.length;
   await button(groupForm, 'Lưu nhóm').click();
   await expect(button(region, /Nhóm hành lang/)).toBeVisible();
-  assert.equal(lastWrite('POST', 'endpoint-groups').mapId, 'a');
+  assert.equal(writes.length, priorGroupWrites + 1, 'Group and members are created together');
+  assert.deepEqual(lastWrite('POST', 'endpoint-groups/with-members'), {
+    mapId: 'a', groupCode: 'HALL', groupName: 'Nhóm hành lang', selectionPolicy: 'PRIORITY',
+    allowFallback: true, active: true, roomId: null, endpointIds: ['outside', 'unassigned'],
+    fallbackTrigger: 'ON_PATH_UNAVAILABLE', pathSearchBudgetSec: 10,
+  });
+  await expect(region.getByRole('row', { name: /Điểm ngoài cửa/ }).getByRole('cell', { name: '1', exact: true })).toBeVisible();
+  await expect(region.getByRole('row', { name: /Điểm chưa gắn phòng/ }).getByRole('cell', { name: '2', exact: true })).toBeVisible();
   await button(region, 'Chỉnh sửa nhóm').click();
+  await expect(budget(groupForm)).toHaveValue('10');
+  await budget(groupForm).fill('15');
   await groupForm.getByLabel('Tên nhóm').fill('Nhóm hành lang phía đông');
   await button(groupForm, 'Lưu nhóm').click();
   await expect(button(region, /Nhóm hành lang phía đông/)).toBeVisible();
-  assert.equal(lastWrite('PUT', 'endpoint-groups/created').groupName, 'Nhóm hành lang phía đông');
+  const updatedGroup = lastWrite('PUT', 'endpoint-groups/created');
+  assert.equal(updatedGroup.groupName, 'Nhóm hành lang phía đông');
+  assert.equal(updatedGroup.pathSearchBudgetSec, 15);
+  assert.equal(updatedGroup.fallbackTrigger, 'ON_PATH_UNAVAILABLE');
+  await expect(region.getByText('15 giây', { exact: true })).toBeVisible();
 
   await button(region, 'Thêm thành viên').click();
   const memberForm = form('Thành viên nhóm');
@@ -178,23 +220,23 @@ try {
   const memberRow = region.getByRole('row', { name: /Điểm hành lang/ });
   await expect(memberRow).toBeVisible();
   assert.deepEqual(lastWrite('POST', 'endpoint-group-members'), {
-    endpointGroupId: 'created', endpointId: 'hallway', sequenceNo: 1, active: true,
+    endpointGroupId: 'created', endpointId: 'hallway', sequenceNo: 3, active: true,
   });
-  await button(region, 'Chỉnh sửa').click();
-  await memberForm.getByLabel('Thứ tự ưu tiên').fill('2');
+  await button(memberRow, 'Chỉnh sửa').click();
+  await memberForm.getByLabel('Thứ tự ưu tiên').fill('4');
   rejectMemberEdit = true;
   await button(memberForm, 'Lưu thành viên').click();
   await expect(memberForm.getByRole('alert')).toBeVisible();
-  assert.equal(members.find(item => item.endpointGroupId === 'created').sequenceNo, 1);
+  assert.equal(members.find(item => item.endpointGroupId === 'created' && item.endpointId === 'hallway').sequenceNo, 3);
   await button(memberForm, 'Lưu thành viên').click();
   await expect(memberForm).toHaveCount(0);
-  await expect(memberRow.getByRole('cell', { name: '2', exact: true })).toBeVisible();
-  assert.equal(lastWrite('PUT', 'endpoint-group-members/created/hallway').sequenceNo, 2);
-  await button(region, 'Tắt thành viên').click();
+  await expect(memberRow.getByRole('cell', { name: '4', exact: true })).toBeVisible();
+  assert.equal(lastWrite('PUT', 'endpoint-group-members/created/hallway').sequenceNo, 4);
+  await button(memberRow, 'Tắt thành viên').click();
   await confirmChange('Tạm đóng lối đi.');
   assert.equal(lastWrite('DELETE', 'endpoint-group-members/created/hallway').reason, 'Tạm đóng lối đi.');
   await expect(memberRow).toContainText('Đã tắt');
-  await button(region, 'Chỉnh sửa').click();
+  await button(memberRow, 'Chỉnh sửa').click();
   await memberForm.getByLabel('Thành viên hoạt động').check();
   await button(memberForm, 'Lưu thành viên').click();
   await expect(memberForm).toHaveCount(0);
@@ -215,32 +257,66 @@ try {
   await region.getByLabel('Lọc trạng thái nhóm').selectOption('all');
   await expect(button(region, 'Tắt nhóm')).toBeVisible();
 
-  await button(region, 'Tạo cặp điểm cho phòng').click();
-  const pair = form('Cặp điểm cho phòng');
-  const roomField = pair.getByLabel('Phòng', { exact: true });
-  await roomField.selectOption('hall');
-  await expect(button(pair, 'Tạo cặp điểm')).toBeDisabled();
-  await roomField.selectOption('reception');
-  const primary = pair.getByLabel('Điểm chính', { exact: true }), fallback = pair.getByLabel('Điểm dự phòng', { exact: true });
-  for (const id of ['foreign', 'hallway', 'blocked']) await expect(primary.locator('option[value="' + id + '"]')).toHaveCount(0);
-  await primary.selectOption('inside');
-  await expect(fallback.locator('option[value="inside"]')).toHaveJSProperty('disabled', true);
-  await fallback.selectOption('outside');
-  await pair.getByLabel('Mã nhóm').fill('HALL');
-  await expect(button(pair, 'Tạo cặp điểm')).toBeDisabled();
-  await pair.getByLabel('Mã nhóm').fill('CAP_LE_TAN');
-  await pair.getByLabel('Tên nhóm').fill('Cặp điểm lễ tân');
-  await pair.getByLabel('Bán kính dự phòng (m)').fill('1.25');
-  await pair.getByLabel('Dùng làm nhóm mặc định của phòng').check();
-  const priorWrites = writes.length;
-  await button(pair, 'Tạo cặp điểm').click();
-  await expect(region.getByText('Điểm trong phòng', { exact: true })).toBeVisible();
-  await expect(region.getByText('Điểm ngoài cửa', { exact: true })).toBeVisible();
-  assert.equal(writes.length, priorWrites + 1, 'A room pair and both members are created in one request');
-  assert.deepEqual(lastWrite('POST', 'endpoint-groups/room-pair'), {
-    mapId: 'a', roomId: 'reception', primaryEndpointId: 'inside', fallbackEndpointId: 'outside',
-    groupCode: 'CAP_LE_TAN', groupName: 'Cặp điểm lễ tân', fallbackRadiusM: 1.25, setAsRoomDefault: true,
-  });
+  withMembersUnavailable = true;
+  async function chooseGroupPoints(code, name) {
+    await button(region, 'Tạo nhóm').click();
+    await expect(groupForm.getByLabel('Kiểu nhóm', { exact: true })).toHaveValue('pair');
+    const primary = groupForm.getByLabel('Điểm chính', { exact: true });
+    const fallback = groupForm.getByLabel('Điểm dự phòng', { exact: true });
+    await expect(primary.locator('option[value="foreign"], option[value="blocked"]')).toHaveCount(0);
+    await primary.selectOption('inside');
+    await expect(fallback.locator('option[value="inside"]')).toHaveJSProperty('disabled', true);
+    await groupForm.getByLabel('Mã nhóm').fill(code);
+    await groupForm.getByLabel('Tên nhóm').fill(name);
+    await expect(button(groupForm, 'Lưu nhóm')).toBeDisabled();
+    await fallback.selectOption('outside');
+  }
+
+  await chooseGroupPoints('INLINE', 'Nhóm lưu tại chỗ');
+  const beforeFallback = writes.length;
+  await button(groupForm, 'Lưu nhóm').click();
+  await expect(groupForm).toHaveCount(0);
+  await expect(region.getByRole('heading', { name: 'Nhóm lưu tại chỗ', exact: true })).toBeVisible();
+  const fallbackWrites = writes.slice(beforeFallback);
+  assert.deepEqual(fallbackWrites.map(({ method, path }) => `${method} ${path}`), [
+    'POST /api/v1/endpoint-groups/with-members', 'POST /api/v1/endpoint-groups',
+    'POST /api/v1/endpoint-group-members', 'POST /api/v1/endpoint-group-members', 'POST /api/v1/endpoint-groups/inline/activate',
+  ]);
+  assert.equal(fallbackWrites[1].body.active, false);
+  assert.equal(fallbackWrites[1].body.roomId, null);
+  assert.equal(fallbackWrites[1].body.selectionPolicy, 'PRIORITY');
+  assert.equal(fallbackWrites[1].body.allowFallback, true);
+  assert.ok(!Object.hasOwn(fallbackWrites[1].body, 'endpointIds'));
+  assert.deepEqual(fallbackWrites.slice(2, 4).map(write => write.body), [
+    { endpointGroupId: 'inline', endpointId: 'inside', sequenceNo: 1, active: true },
+    { endpointGroupId: 'inline', endpointId: 'outside', sequenceNo: 2, active: true },
+  ]);
+  assert.equal(groups.find(group => group.endpointGroupId === 'inline').active, true);
+  await expect(region.getByRole('row', { name: /Điểm trong phòng/ })).toContainText('Điểm chính');
+  await expect(region.getByRole('row', { name: /Điểm ngoài cửa/ })).toContainText('Điểm dự phòng');
+
+  await chooseGroupPoints('RESUMED', 'Nhóm cần lưu tiếp');
+  loseMemberResponse = true;
+  await button(groupForm, 'Lưu nhóm').click();
+  await expect(groupForm.getByRole('alert')).toContainText('Chưa hoàn tất lưu nhóm và các điểm đích');
+  await expect(groupForm.getByRole('status')).toContainText('0/2 điểm đích');
+  await expect(groupForm.getByLabel('Mã nhóm')).toBeDisabled();
+  assert.equal(groups.find(group => group.endpointGroupId === 'resumed').active, false);
+  assert.equal(members.filter(member => member.endpointGroupId === 'resumed').length, 1);
+  const beforeResume = writes.length;
+  await button(groupForm, 'Lưu tiếp điểm đích').click();
+  await expect(groupForm).toHaveCount(0);
+  await expect(region.getByRole('heading', { name: 'Nhóm cần lưu tiếp', exact: true })).toBeVisible();
+  assert.deepEqual(writes.slice(beforeResume).map(write => write.path), [
+    '/api/v1/endpoint-group-members', '/api/v1/endpoint-groups/resumed/activate',
+  ]);
+  assert.deepEqual(writes[beforeResume].body, { endpointGroupId: 'resumed', endpointId: 'outside', sequenceNo: 2, active: true });
+  assert.equal(groups.find(group => group.endpointGroupId === 'resumed').active, true);
+
+  await expect(button(region, 'Tạo cặp điểm cho phòng')).toHaveCount(0);
+  await button(region, /Cặp điểm lễ tân/).click();
+  await expect(region.getByText('Lễ tân · Nhóm mặc định', { exact: true })).toBeVisible();
+  await expect(region.getByText('20 giây', { exact: true })).toBeVisible();
   await mkdir('.workstation-build/group-qa', { recursive: true });
   for (const width of [1440, 1024, 390]) {
     await page.setViewportSize({ width, height: 844 });
@@ -254,7 +330,7 @@ try {
   await expect(fallbackRow).toContainText('Đã tắt');
   await expect(region.getByText(/Để sử dụng cặp điểm/)).toBeVisible();
   assert.deepEqual(errors, []);
-  console.log('PASS: map-scoped group list, details, create, edit, lifecycle, members, conflict retry and room pair on /admin/map. APIs mocked.');
+  console.log('PASS: multi-point groups, primary/fallback groups before room creation, resume after a lost response, and existing room groups. APIs mocked.');
 } finally {
   await browser.close();
 }

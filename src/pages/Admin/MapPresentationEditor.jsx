@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest } from '../../features/api/client.js';
 import { getSession } from '../../features/auth/session.js';
 import { allFacilityPages, facilityApi } from '../../features/facility/facilityApi.js';
+import { groupFromApi, groupPayload } from '../../features/facility/facilityContract.js';
 import { clampRoomLabel, insideMap, mapPresentationApi, newFeature, newFeatureId, pointInRoom, presentationFeatureKind, presentationIssues, roomLabelPosition, worldToLocal } from '../../features/facility/mapPresentation.js';
 import { clipMapPolygon, mapZoneShapes } from '../../features/facility/mapZones.js';
 import { fromView, normalizeRotation, rotationBounds, straightenRotation, toView, viewRectangle, contentBounds, isVisibleMapFeature } from '../../features/facility/mapPresentationView.js';
@@ -13,12 +14,94 @@ import { readScanWalls } from '../../features/facility/readScanWalls.js';
 import { buildScanWallFeatures } from '../../features/facility/scanWallFeatures.js';
 import { nextRoomColor, nextRoomName, persistRoomColors, preserveRoomColors } from '../../features/facility/roomAppearance.js';
 import { isSosRoom, nextRoomCode, roomTypePatch } from '../../features/facility/roomDefaults.js';
-import { hydrateRoomFeatures, removedPublishedRooms } from '../../features/facility/roomEditing.js';
+import {
+  applyRoomFallbackSelections, applyRoomGroupSelections, endpointRoomPayload, groupMatchesRoom, hydrateRoomFeatures,
+  hydrateRoomGroupSelections, presentationWithRoomGroupEndpoints, removedPublishedRooms, roomFallbackBindings,
+  roomFallbackSelections, roomForm, roomGroupSelections, roomGroupTargets, roomPayload,
+} from '../../features/facility/roomEditing.js';
 import MapPresentationWorkspace, { toolShortcuts } from './MapPresentationWorkspace.jsx';
 import './mapPresentation.css';
 
 const arrowSteps = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const samePosition = (a, b) => !!a && !!b && Math.hypot(a.x - b.x, a.y - b.y) < 1e-8;
+
+function roomGroupDraftKey(mapId) {
+  return `mediassist-map-room-groups:${getSession()?.account?.accountId || ''}:${mapId}`;
+}
+
+function readRoomGroupDraft(entry) {
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(roomGroupDraftKey(entry.source.mapId)));
+    if (draft?.revision === entry.revision && draft.assetHash === entry.source.assetHash) return draft;
+  } catch { /* The browser can disable session storage. */ }
+  return null;
+}
+
+function rememberRoomGroupDraft(entry, draft) {
+  try {
+    const key = roomGroupDraftKey(entry.source.mapId);
+    if (draft) {
+      sessionStorage.setItem(key, JSON.stringify({ ...draft, revision: entry.revision, assetHash: entry.source.assetHash }));
+    } else sessionStorage.removeItem(key);
+  } catch { /* Keep the open editor usable when session storage is unavailable. */ }
+}
+
+async function loadRoomGroupCatalog(signal) {
+  try {
+    const [groups, members] = await Promise.all([facilityApi.listEndpointGroups, facilityApi.listEndpointGroupMembers]
+      .map(list => allFacilityPages(params => list(params, { signal }))));
+    return { groups, members, failed: false };
+  } catch {
+    return { groups: [], members: [], failed: true };
+  }
+}
+
+async function bindPublishedRoomFallbacks(draft, selections, rooms, endpoints, catalog, map) {
+  const groups = roomGroupTargets(catalog.groups, catalog.members, endpoints, map.mapId);
+  const bindings = roomFallbackBindings(draft, selections, { groups, rooms, endpoints }, true);
+  const endpointsById = new Map(endpoints.map(point => [point.endpointId, point]));
+  const groupsById = new Map(catalog.groups.map(group => [group.endpointGroupId, group]));
+  for (const { room, group } of bindings) {
+    if (room.floorId !== map.floorId) throw Error(`Phòng “${room.roomName}” và nhóm điểm cần cùng tầng.`);
+    for (const point of group.points) {
+      if (point.roomId === room.roomId) continue;
+      const updated = await facilityApi.updateEndpoint(point.endpointId, endpointRoomPayload(point, room.roomId));
+      if (updated?.endpointId !== point.endpointId || updated.mapId !== map.mapId || updated.roomId !== room.roomId
+        || !updated.active || !updated.accessible) {
+        throw Error(`Máy chủ chưa xác nhận gắn điểm “${point.endpointName}” vào phòng.`);
+      }
+      endpointsById.set(point.endpointId, updated);
+    }
+    if (group.roomId === room.roomId) continue;
+    const body = groupPayload({ ...groupFromApi(group, group.members), roomId: room.roomId }, map.mapId);
+    const updated = await facilityApi.updateEndpointGroup(group.endpointGroupId, body);
+    if (updated?.endpointGroupId !== group.endpointGroupId || updated.mapId !== map.mapId || updated.roomId !== room.roomId
+      || !updated.active || updated.selectionPolicy !== 'PRIORITY' || !updated.allowFallback) {
+      throw Error(`Máy chủ chưa xác nhận gắn nhóm “${group.groupName}” vào phòng.`);
+    }
+    groupsById.set(group.endpointGroupId, updated);
+  }
+  return { endpoints: [...endpointsById.values()], catalog: { ...catalog, groups: [...groupsById.values()] } };
+}
+
+async function savePublishedRoomGroups(draft, selections, rooms, groups, map) {
+  const roomsById = new Map(rooms.map(room => [room.roomId, room]));
+  for (const feature of draft.features) {
+    if (feature.type !== 'ROOM' || !Object.hasOwn(selections, feature.id)) continue;
+    const groupId = selections[feature.id];
+    const room = roomsById.get(feature.roomId);
+    if (!room) throw Error(`Không tìm thấy phòng "${feature.roomName || feature.label}" sau khi áp dụng.`);
+    if (groupId === (room.defaultEndpointGroupId ?? null)) continue;
+    if (!groupId && !groups.some(group => group.endpointGroupId === room.defaultEndpointGroupId && groupMatchesRoom(group, room.roomId))) continue;
+    const body = roomPayload({ ...roomForm(room), defaultEndpointGroupId: groupId }, room.roomId, rooms, groups, [map]);
+    const updated = await facilityApi.updateRoom(room.roomId, body);
+    if (updated?.roomId !== room.roomId || (updated.defaultEndpointGroupId ?? null) !== groupId) {
+      throw Error(`Máy chủ chưa xác nhận nhóm điểm của phòng "${room.roomName}".`);
+    }
+    roomsById.set(room.roomId, updated);
+  }
+  return [...roomsById.values()];
+}
 
 function reshapeFeature(feature, points, offset) {
   const next = { ...feature, points };
@@ -56,6 +139,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
   const [entry, setEntry] = useState(null), [document, setDocument] = useState(null), [saved, setSaved] = useState('');
   const [zoneCatalog, setZoneCatalog] = useState({ rows: [], failed: false });
   const [zoneRetry, setZoneRetry] = useState(0);
+  const [targetCatalog, setTargetCatalog] = useState({ groups: [], members: [], failed: false });
   const [endpoints, setEndpoints] = useState([]), [rooms, setRooms] = useState([]), [imageUrl, setImageUrl] = useState(''), [imageError, setImageError] = useState('');
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [saving, setSaving] = useState(false), [loading, setLoading] = useState(true);
   const [tracingWalls, setTracingWalls] = useState(false);
@@ -70,9 +154,11 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
   const [drawingPreview, setDrawingPreview] = useState([]);
   const svgRef = useRef(null), contentRef = useRef(null), drag = useRef(null), current = useRef(document), rotationGesture = useRef(null);
   const lastPointer = useRef(null), roomCatalog = useRef([]), roomFloorId = useRef(null), actionLock = useRef(false);
+  const legacyRoomGroups = useRef(false), refreshRoomGroups = useRef(null);
   const [catalogStale, setCatalogStale] = useState(false);
   current.current = document;
   const dirty = document && JSON.stringify(document) !== saved;
+  const destinationGroups = useMemo(() => roomGroupTargets(targetCatalog.groups, targetCatalog.members, endpoints, mapId), [targetCatalog, endpoints, mapId]);
   const selected = document?.features.find(f => f.id === selectedId && isVisibleMapFeature(f));
   const removedRooms = removedPublishedRooms(entry?.published, document, endpoints);
   const rotation = document?.rotationDegrees ?? 0;
@@ -115,15 +201,24 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     if (!mapId) { setLoading(false); return; }
     const controller = new AbortController(); let url;
     setLoading(true); setError(''); setImageError(''); setEntry(null); setDocument(null); setImageUrl(''); setPoints([]); setSelectedId(''); setHistory([]); setFuture([]);
-    Promise.all([mapPresentationApi.get(mapId, controller.signal), allFacilityPages(facilityApi.listEndpoints), allFacilityPages(params => facilityApi.listRooms({ ...params, ...(getSession()?.account?.role === 'ADMIN' ? { includeDeleted: true } : {}) })), allFacilityPages(facilityApi.listMaps)]).then(([value, rows, roomRows, maps]) => {
+    Promise.all([mapPresentationApi.get(mapId, controller.signal), allFacilityPages(facilityApi.listEndpoints), allFacilityPages(params => facilityApi.listRooms({ ...params, ...(getSession()?.account?.role === 'ADMIN' ? { includeDeleted: true } : {}) })), allFacilityPages(facilityApi.listMaps), loadRoomGroupCatalog(controller.signal)]).then(([value, rows, roomRows, maps, targets]) => {
       if (controller.signal.aborted) return;
       const mapEndpoints = rows.filter(e => e.mapId === mapId);
       const floorId = maps.find(map => map.mapId === mapId)?.floorId;
       roomFloorId.current = floorId; setCatalogStale(false);
       const mapRooms = roomRows.filter(room => !floorId || room.floorId === floorId);
       roomCatalog.current = roomRows;
-      const hydratedDraft = hydrateRoomFeatures(value.draft, mapEndpoints, mapRooms, value.published);
-      setEntry(value); setDocument(hydratedDraft); setSaved(JSON.stringify(value.draft)); setEndpoints(mapEndpoints); setRooms(mapRooms);
+      const localRoomGroupDraft = readRoomGroupDraft(value);
+      const savedSelections = localRoomGroupDraft?.selections;
+      const groups = roomGroupTargets(targets.groups, targets.members, mapEndpoints, mapId);
+      const draftWithGroups = savedSelections ? applyRoomGroupSelections(value.draft, savedSelections)
+        : hydrateRoomGroupSelections(value.draft, mapRooms, groups);
+      legacyRoomGroups.current = !!savedSelections || draftWithGroups.features.some((feature, index) =>
+        feature.endpointGroupId && !value.draft.features[index].endpointGroupId);
+      const restoredDraft = applyRoomFallbackSelections(draftWithGroups, localRoomGroupDraft?.fallbacks ?? {});
+      const hydratedDraft = hydrateRoomFeatures(restoredDraft, mapEndpoints, mapRooms, value.published);
+      setTargetCatalog(targets);
+      setEntry(value); setDocument(hydratedDraft); setSaved(JSON.stringify(localRoomGroupDraft?.pending ? value.draft : restoredDraft)); setEndpoints(mapEndpoints); setRooms(mapRooms);
       setView(null);
     }).catch(e => { if (!controller.signal.aborted) setError(e.message); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     apiRequest(`/api/v1/maps/${encodeURIComponent(mapId)}/image.png`, { signal: controller.signal, responseType: 'blob' }).then(blob => {
@@ -146,6 +241,20 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     });
     return () => controller.abort();
   }, [mapId, reload, zoneRetry]);
+  useEffect(() => {
+    if (!mapId || loading) return;
+    let controller;
+    const load = async () => {
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
+      const result = await loadRoomGroupCatalog(signal);
+      if (!signal.aborted) setTargetCatalog(previous => result.failed ? { ...previous, failed: true } : result);
+    };
+    refreshRoomGroups.current = load;
+    window.addEventListener('focus', load);
+    return () => { controller?.abort(); refreshRoomGroups.current = null; window.removeEventListener('focus', load); };
+  }, [mapId, loading]);
   useEffect(() => {
     setView(null);
   }, [rotation, opacity > 0]);
@@ -411,55 +520,130 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
       const snapshot = name === 'unpublish' ? current.current : persistRoomColors(current.current), changed = JSON.stringify(snapshot) !== saved;
       const issues = presentationIssues({ ...snapshot, features: snapshot.features.filter(isVisibleMapFeature) }, entry.source);
       if (issues.length) throw Error(issues[0]);
+      const fallbacks = roomFallbackSelections(snapshot);
+      const hasFallbacks = Object.keys(fallbacks).length > 0;
       if (name === 'publish') {
-        const incomplete = snapshot.features.find(feature => feature.type === 'ROOM' && (!feature.endpointId || !feature.roomCode?.trim() || !(feature.roomName || feature.label)?.trim() || !feature.roomType?.trim()));
-        if (incomplete) throw Error(`Phòng "${incomplete.roomName || incomplete.label || 'chưa đặt tên'}" cần đủ mã phòng, tên, loại phòng và điểm đích trước khi áp dụng.`);
+        const incomplete = snapshot.features.find(feature => feature.type === 'ROOM' && ((!feature.endpointId && !feature.endpointGroupId)
+          || !feature.roomCode?.trim() || !(feature.roomName || feature.label)?.trim() || !feature.roomType?.trim()));
+        if (incomplete) throw Error(`Phòng "${incomplete.roomName || incomplete.label || 'chưa đặt tên'}" cần đủ mã phòng, tên, loại phòng và một điểm hoặc nhóm điểm trước khi áp dụng.`);
+        const invalidGroup = snapshot.features.find(feature => feature.endpointGroupId && !destinationGroups.some(group =>
+          group.endpointGroupId === feature.endpointGroupId && groupMatchesRoom(group, feature.roomId)));
+        if (invalidGroup) throw Error(`Kiểm tra lại nhóm điểm của phòng "${invalidGroup.roomName || invalidGroup.label}" trước khi áp dụng.`);
+        if (hasFallbacks) roomFallbackBindings(snapshot, fallbacks, { groups: destinationGroups, rooms: roomCatalog.current, endpoints });
       }
       let value = entry;
-      if (name !== 'unpublish' && (changed || !entry.revision)) value = await mapPresentationApi.save(mapId, { expectedRevision: entry.revision, sourceAssetHash: entry.source.assetHash, document: snapshot });
-      // Commit save acknowledgement before publishing so a failed publish can be retried.
-      setEntry(value);
-      if (name !== 'unpublish' && Math.abs((value.draft.rotationDegrees ?? 0) - (snapshot.rotationDegrees ?? 0)) > .000001) throw Error('Máy chủ chưa lưu được góc xoay. Cập nhật backend hỗ trợ căn hướng bản đồ rồi lưu lại.');
-      if (name !== 'unpublish') {
+      const selections = roomGroupSelections(snapshot);
+      const groupFeatures = snapshot.features.filter(feature => feature.type === 'ROOM' && feature.endpointGroupId);
+      const localDraft = readRoomGroupDraft(entry);
+      const publishedWithSelections = localDraft?.selections ? applyRoomGroupSelections(entry.draft, localDraft.selections) : entry.draft;
+      const pendingDraft = name === 'publish' && localDraft?.pending && applyRoomFallbackSelections(publishedWithSelections, localDraft.fallbacks ?? {});
+      const resume = pendingDraft && [pendingDraft, hydrateRoomFeatures(pendingDraft, endpoints, rooms, entry.published)]
+        .some(draft => JSON.stringify(snapshot) === JSON.stringify(persistRoomColors(draft)));
+      const roomDraft = () => ({ selections: legacyRoomGroups.current ? selections : undefined, fallbacks });
+      const saveDraft = async draft => {
+        value = await mapPresentationApi.save(mapId, { expectedRevision: value.revision, sourceAssetHash: entry.source.assetHash, document: draft });
+        setEntry(value);
+      };
+      if (name !== 'unpublish' && !resume) {
+        const serverSnapshot = { ...snapshot, features: snapshot.features.map(({ bindRoomFallback, ...feature }) => feature) };
+        let draft = legacyRoomGroups.current ? presentationWithRoomGroupEndpoints(serverSnapshot, destinationGroups) : serverSnapshot;
+        const savedEndpoints = new Map(value.draft.features.map(feature => [feature.id, feature.endpointId]));
+        const changedGroupEndpoint = legacyRoomGroups.current && draft.features.some(feature =>
+          Object.hasOwn(selections, feature.id) && selections[feature.id] && savedEndpoints.get(feature.id) !== feature.endpointId);
+        if (changed || !entry.revision || changedGroupEndpoint) await saveDraft(draft);
+        if (!legacyRoomGroups.current && groupFeatures.length && groupFeatures.every(feature =>
+          value.draft.features.some(saved => saved.id === feature.id && saved.type === 'ROOM' && saved.endpointGroupId == null))) {
+          // This presentation API only stores an endpoint. The room API stores the group after publication assigns a room ID.
+          legacyRoomGroups.current = true;
+          draft = presentationWithRoomGroupEndpoints(serverSnapshot, destinationGroups);
+          await saveDraft(draft);
+        }
+        if (Math.abs((value.draft.rotationDegrees ?? 0) - (draft.rotationDegrees ?? 0)) > .000001) throw Error('Máy chủ chưa lưu được góc xoay. Cập nhật backend hỗ trợ căn hướng bản đồ rồi lưu lại.');
         const savedRooms = new Map(value.draft.features.filter(f => f.type === 'ROOM').map(f => [f.id, f]));
-        const missingLabel = snapshot.features.some(f => {
+        const missingLabel = draft.features.some(f => {
           if (f.type !== 'ROOM') return false;
           const position = savedRooms.get(f.id)?.labelPosition;
           return (f.labelPosition || position) && !samePosition(f.labelPosition, position);
         });
         if (missingLabel) throw Error('Máy chủ chưa lưu được vị trí tên phòng. Bản chỉnh sửa vẫn còn ở đây để bạn lưu lại.');
+        if (draft.features.some(f => f.type === 'ROOM' && ((f.endpointGroupId ?? null) !== (savedRooms.get(f.id)?.endpointGroupId ?? null)
+          || (legacyRoomGroups.current && Object.hasOwn(selections, f.id) && selections[f.id] && f.endpointId !== savedRooms.get(f.id)?.endpointId)))) {
+          throw Error('Máy chủ chưa lưu được nhóm điểm của phòng. Bản chỉnh sửa vẫn ở đây để bạn lưu lại.');
+        }
         current.current = snapshot; setDocument(snapshot); setSaved(JSON.stringify(snapshot));
+        if (legacyRoomGroups.current || hasFallbacks) rememberRoomGroupDraft(value, roomDraft());
       }
-      if (name === 'publish') value = await mapPresentationApi.publish(mapId, value.revision);
-      if (name === 'unpublish') value = await mapPresentationApi.unpublish(mapId, value.revision);
+      if (name === 'publish' && !resume) value = await mapPresentationApi.publish(mapId, value.revision);
+      if (name === 'unpublish') {
+        value = await mapPresentationApi.unpublish(mapId, value.revision);
+        if (localDraft) rememberRoomGroupDraft(value, localDraft);
+      }
       setEntry(value);
       if (name === 'publish') {
-        current.current = value.draft; setDocument(value.draft); setSaved(JSON.stringify(value.draft));
+        const syncLegacyGroups = legacyRoomGroups.current && Object.keys(selections).length > 0;
+        const syncGroups = syncLegacyGroups || hasFallbacks;
+        const publishedDraft = syncLegacyGroups ? applyRoomGroupSelections(value.draft, selections) : value.draft;
+        const draftDuringSync = applyRoomFallbackSelections(publishedDraft, fallbacks);
+        if (syncGroups) rememberRoomGroupDraft(value, { ...roomDraft(), pending: true });
+        current.current = draftDuringSync; setDocument(draftDuringSync); setSaved(JSON.stringify(value.draft));
         const synchronized = value.draft.features.filter(feature => feature.type === 'ROOM' && feature.roomId).map(feature => ({
           roomId: feature.roomId, roomCode: feature.roomCode, roomName: feature.roomName || feature.label,
           roomType: feature.roomType, departmentCode: feature.departmentCode, description: feature.roomDescription,
           publicVisible: feature.roomPublicVisible !== false, active: true,
+          defaultEndpointGroupId: feature.endpointGroupId || rooms.find(room => room.roomId === feature.roomId)?.defaultEndpointGroupId,
         }));
         roomCatalog.current = [...roomCatalog.current.filter(room => !synchronized.some(value => value.roomId === room.roomId)), ...synchronized];
         setRooms(previous => [...previous.filter(room => !synchronized.some(value => value.roomId === room.roomId)), ...synchronized]);
+        const roomsByPoint = new Map();
+        for (const feature of value.draft.features.filter(item => item.type === 'ROOM')) {
+          if (feature.endpointId) roomsByPoint.set(feature.endpointId, feature);
+          const group = destinationGroups.find(item => item.endpointGroupId === feature.endpointGroupId);
+          for (const point of group?.points ?? []) roomsByPoint.set(point.endpointId, feature);
+        }
         setEndpoints(previous => previous.map(endpoint => {
-          const feature = value.draft.features.find(item => item.type === 'ROOM' && item.endpointId === endpoint.endpointId);
+          const feature = roomsByPoint.get(endpoint.endpointId);
           return feature ? { ...endpoint, roomId: feature.roomId, publicVisible: feature.roomPublicVisible !== false || endpoint.publicVisible } : endpoint;
         }));
         setHistory([]); setFuture([]);
-        window.dispatchEvent(new Event('mediassist-facility-updated'));
+        if (!syncGroups) window.dispatchEvent(new Event('mediassist-facility-updated'));
         try {
-          const [roomRows, endpointRows] = await Promise.all([allFacilityPages(params => facilityApi.listRooms({ ...params, ...(getSession()?.account?.role === 'ADMIN' ? { includeDeleted: true } : {}) })), allFacilityPages(facilityApi.listEndpoints)]);
+          let [roomRows, endpointRows, latestTargets] = await Promise.all([
+            allFacilityPages(params => facilityApi.listRooms({ ...params, ...(getSession()?.account?.role === 'ADMIN' ? { includeDeleted: true } : {}) })),
+            allFacilityPages(params => facilityApi.listEndpoints({ ...params, ...(hasFallbacks ? { includeDeleted: true } : {}) })),
+            hasFallbacks ? loadRoomGroupCatalog() : targetCatalog,
+          ]);
+          const map = { mapId, floorId: roomFloorId.current };
+          if (hasFallbacks) {
+            if (latestTargets.failed) throw Error('Không tải được danh sách nhóm điểm để gắn vào phòng.');
+            const bound = await bindPublishedRoomFallbacks(publishedDraft, fallbacks, roomRows, endpointRows, latestTargets, map);
+            endpointRows = bound.endpoints;
+            latestTargets = bound.catalog;
+            setTargetCatalog(latestTargets);
+            setEndpoints(endpointRows.filter(endpoint => endpoint.mapId === mapId && endpoint.active));
+          }
+          if (syncGroups) {
+            const groups = hasFallbacks ? roomGroupTargets(latestTargets.groups, latestTargets.members, endpointRows, mapId) : destinationGroups;
+            roomRows = await savePublishedRoomGroups(value.draft, syncLegacyGroups ? selections : fallbacks, roomRows, groups, map);
+            rememberRoomGroupDraft(value, null);
+            current.current = publishedDraft; setDocument(publishedDraft); setSaved(JSON.stringify(publishedDraft));
+            window.dispatchEvent(new Event('mediassist-facility-updated'));
+          }
           roomCatalog.current = roomRows;
           setRooms(roomRows.filter(room => !roomFloorId.current || room.floorId === roomFloorId.current));
-          setEndpoints(endpointRows.filter(endpoint => endpoint.mapId === mapId));
+          setEndpoints(endpointRows.filter(endpoint => endpoint.mapId === mapId && (!hasFallbacks || endpoint.active)));
         } catch (error) {
+          if (syncGroups) {
+            window.dispatchEvent(new Event('mediassist-facility-updated'));
+            setError(`Đã áp dụng bản đồ. Chưa lưu được nhóm điểm của phòng. Bấm Áp dụng bản đồ để thử lại. ${error.message}`);
+            return;
+          }
           setCatalogStale(true);
           setError(`Đã áp dụng, chưa tải lại được dữ liệu: ${error.message}. Tải lại bản vẽ trước khi áp dụng tiếp.`);
           return;
         }
       }
-      setNotice(name === 'publish' ? 'Đã áp dụng bản đồ và đồng bộ phòng, điểm đích vào database.' : name === 'unpublish' ? 'Đã bỏ áp dụng bản vẽ, giữ lại bản nháp.' : 'Đã lưu bản nháp trên máy chủ.');
+      setNotice(name === 'publish' ? 'Đã áp dụng bản đồ và đồng bộ phòng, điểm đích vào database.' : name === 'unpublish' ? 'Đã bỏ áp dụng bản vẽ, giữ lại bản nháp.' : hasFallbacks || legacyRoomGroups.current && groupFeatures.length
+        ? 'Đã lưu bản nháp trên máy chủ. Lựa chọn nhóm được giữ trong tab này cho tới khi áp dụng.' : 'Đã lưu bản nháp trên máy chủ.');
     } catch (e) { setError(e.message); } finally { actionLock.current = false; setSaving(false); }
   };
   const discardReload = async () => { if (!dirty || await confirmAction('Bỏ các chỉnh sửa chưa lưu và tải lại?')) setReload(v => v + 1); };
@@ -481,7 +665,8 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     const clone = { ...translated, id: newFeatureId(kind), label: selected.label ? (selected.label + ' (bản sao)').slice(0, 120) : '' };
     if (kind === 'CHARGER') clone.endpointId = null;
     if (clone.type === 'ROOM') {
-      clone.color = nextRoomColor(clone.points, document.features); clone.roomId = null; clone.endpointId = null;
+      clone.color = nextRoomColor(clone.points, document.features); clone.roomId = null; clone.endpointId = null; clone.endpointGroupId = null;
+      delete clone.bindRoomFallback;
       if (isSosRoom(clone.roomType)) clone.roomType = 'GENERAL';
       clone.roomCode = nextRoomCode([...roomCatalog.current, ...document.features]); clone.roomName = clone.label; clone.roomPublicVisible = true;
     }
@@ -545,6 +730,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
   return <MapPresentationWorkspace {...{
     entry, document, selected, selectedId, setSelectedId, tool, setTool, points, setPoints,
     busy, saving, dirty, locked, preview, setPreview, opacity, setOpacity, endpoints, rooms, imageUrl: displayImage.url, imageError,
+    destinationGroups, groupsLoadFailed: targetCatalog.failed, retryGroups: () => refreshRoomGroups.current?.(),
     traceWalls, tracingWalls, hasScanImage: !!imageUrl,
     zones, zoneLoadFailed: zoneCatalog.failed, retryZones: () => setZoneRetry(n => n + 1),
     error, notice, removedRooms, history, future, undo, redo, action, discardReload, update, change,
