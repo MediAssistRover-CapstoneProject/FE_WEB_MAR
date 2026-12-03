@@ -1,22 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import MapChargingStation from '../../components/MapChargingStation.jsx';
 import MapZonePolygons from '../../components/MapZonePolygons.jsx';
 import { featureCenter, roomLabelPosition, svgPoint, worldToLocal, insideMap, presentationFeatureKind } from '../../features/facility/mapPresentation.js';
 import { isVisibleMapFeature, rotationBounds } from '../../features/facility/mapPresentationView.js';
 import { endpointRadius } from '../../features/facility/mapMarkerSize.js';
 import { nextRoomColor, roomColorsFor } from '../../features/facility/roomAppearance.js';
-
-function ChargingStation({ point, rotation, radius, label, color = '#047857', fontSize = radius, selected }) {
-  return <g data-charging-station="true" role="img" aria-label={label || 'Trạm sạc'} transform={`translate(${point.x} ${point.y}) rotate(${-rotation})`}>
-    <title>{label || 'Trạm sạc'}</title>
-    <g transform={`scale(${radius / 10})`}>
-      {selected && <rect x="-16" y="-17" width="32" height="34" rx="6" fill="none" stroke="#2563eb" strokeWidth="1.5" strokeDasharray="3 2" vectorEffect="non-scaling-stroke" />}
-      <path d="M-10 7V-9a3 3 0 0 1 3-3H7a3 3 0 0 1 3 3V7l3 2v3h-26V9z" fill={color} stroke="white" strokeWidth="1.5" strokeLinejoin="round" />
-      <path d="M1.8-9-4.4.8h4L-1 6.5 5.1-3h-4z" fill="white" />
-      <path d="M-7 8.6H7" stroke="white" strokeOpacity=".7" strokeWidth="1.3" strokeLinecap="round" />
-    </g>
-    {label && <text y={radius * 1.55 + fontSize * .85} textAnchor="middle" fontSize={fontSize} fontWeight="700" fill="#0f172a" stroke="white" strokeWidth={fontSize * .28} paintOrder="stroke" strokeLinejoin="round" pointerEvents="none">{label}</text>}
-  </g>;
-}
 
 export default function MapPresentationCanvas({ source, document, imageUrl, opacity, endpoints = [], endpointSpan, zones = [], selectedId, preview, points = [], drawingTool, drawingAssist = null, drawingPreview = [], onFeatureDown, onVertexDown, onRoomLabelDown, onRoomLabelKeyDown, onRoomLabelFocus, svgRef, contentRef, showGrid = false, labelsAboveOverlays = false, children, afterLabels, ...events }) {
   const gridId = useId(), rotation = document.rotationDegrees ?? 0, bounds = rotationBounds(source, rotation);
@@ -54,7 +42,7 @@ export default function MapPresentationCanvas({ source, document, imageUrl, opac
       if (presentationFeatureKind(feature) === 'CHARGER') {
         if (feature.endpointId) linkedChargers.add(feature.endpointId);
         stations.push(<g key={feature.id} data-feature-id={feature.id} pointerEvents={onFeatureDown && !preview ? undefined : 'none'} onPointerDown={event => onFeatureDown?.(event, feature)} style={{ cursor: onFeatureDown && !preview ? 'move' : undefined }}>
-          <ChargingStation point={center} rotation={rotation} radius={stationRadius} label={feature.label} color={feature.color} fontSize={Math.max(feature.fontSizeM, minStationFont)} selected={selected} />
+          <MapChargingStation point={center} rotation={rotation} radius={stationRadius} label={feature.label} color={feature.color} fontSize={Math.max(feature.fontSizeM, minStationFont)} selected={selected} />
         </g>);
         return null;
       }
@@ -83,12 +71,12 @@ export default function MapPresentationCanvas({ source, document, imageUrl, opac
   }, [features, source, rotation, selectedId, preview, drawingTool, onFeatureDown, onVertexDown, onRoomLabelDown, onRoomLabelKeyDown, onRoomLabelFocus, labelsAboveOverlays, markerSize, stationRadius, minStationFont]);
   const endpointDots = [], chargerEndpoints = [];
   for (const endpoint of endpoints) {
-    if (!endpoint.active || !endpoint.accessible) continue;
+    if (!endpoint.active || !endpoint.accessible || linkedChargers.has(endpoint.endpointId)) continue;
     const local = worldToLocal(endpoint, source);
     if (!insideMap(local, source)) continue;
     const p = screen(local);
-    if (endpoint.endpointType === 'CHARGER' && !linkedChargers.has(endpoint.endpointId)) {
-      chargerEndpoints.push(<g key={endpoint.endpointId} data-endpoint-id={endpoint.endpointId} pointerEvents="none"><ChargingStation point={p} rotation={rotation} radius={stationRadius} fontSize={Math.max(stationRadius, minStationFont)} label={endpoint.endpointName || 'Trạm sạc'} /></g>);
+    if (endpoint.endpointType === 'CHARGER') {
+      chargerEndpoints.push(<g key={endpoint.endpointId} data-endpoint-id={endpoint.endpointId} pointerEvents="none"><MapChargingStation point={p} rotation={rotation} radius={stationRadius} fontSize={Math.max(stationRadius, minStationFont)} label={endpoint.endpointName || 'Trạm sạc'} /></g>);
     } else {
       endpointDots.push(<g key={endpoint.endpointId} data-endpoint-id={endpoint.endpointId} pointerEvents="none"><circle cx={p.x} cy={p.y} r={pinRadius} fill="#2563eb" stroke="white" strokeWidth={1.8} vectorEffect="non-scaling-stroke" /><title>{endpoint.endpointName}</title></g>);
     }

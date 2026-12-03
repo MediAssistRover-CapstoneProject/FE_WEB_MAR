@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { Line2 } from 'three/addons/lines/Line2.js';
+import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { maskExteriorUnknown } from '../../../features/facility/mapDisplayImage.js';
 import { imageAlignment } from '../../../features/facility/mapDisplayAlignment.js';
 import { featureCenter, insideMap, presentationFeatureKind, roomLabelPosition } from '../../../features/facility/mapPresentation.js';
 import { isVisibleMapFeature } from '../../../features/facility/mapPresentationView.js';
 import { roomColorsFor } from '../../../features/facility/roomAppearance.js';
+import { zoneFillOpacity } from '../../../features/facility/mapZones.js';
 import { localPoint3D, mapRotation3D, visibleFloorBounds } from '../../../features/operations/liveMap3dView.js';
 import LiveMapLabels from './LiveMapLabels.jsx';
 
@@ -85,16 +89,6 @@ function drawPresentation(layer, presentation, wallHeight) {
         hasGeometry = true;
       }
     }
-    if (kind === 'CHARGER') {
-      const center = localPoint3D(featureCenter(feature), source);
-      const size = Math.max(.08, feature.fontSizeM || .16);
-      const station = new THREE.Mesh(
-        new THREE.BoxGeometry(size, size, size * .7),
-        new THREE.MeshBasicMaterial({ color: feature.color }),
-      );
-      station.position.set(center.x, size / 2, center.z);
-      layer.add(station);
-    }
   }
   return hasGeometry;
 }
@@ -162,22 +156,31 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
   const pinRadius = pointRadiusM * .8;
   const labels = useMemo(() => {
     const anchors = [];
+    const linkedStations = new Set();
     for (const feature of visibleDrawingFeatures(presentation)) {
       const kind = presentationFeatureKind(feature);
-      if (!feature.label?.trim() || (kind === 'WALL' && feature.label.trim() === 'Tường')) continue;
+      const text = feature.label?.trim();
+      if (kind !== 'CHARGER' && (!text || (kind === 'WALL' && text === 'Tường'))) continue;
       const { x, z } = localPoint3D(kind === 'ROOM' ? roomLabelPosition(feature) : featureCenter(feature), presentation.source);
-      const radius = kind === 'CHARGER' ? Math.max(.08, feature.fontSizeM || .16) / 2 : 0;
-      anchors.push({ id: 'feature-' + feature.id, endpointId: feature.endpointId, kind: kind === 'ROOM' ? 'room' : kind === 'CHARGER' ? 'charger' : 'label',
-        text: feature.label, x, y: radius || .005, z, radius });
+      if (kind === 'CHARGER') {
+        if (feature.endpointId) linkedStations.add(feature.endpointId);
+        anchors.push({ id: 'feature-' + feature.id, kind: 'charger', text: text || 'Trạm sạc', color: feature.color, x, y: .005, z });
+      } else {
+        anchors.push({ id: 'feature-' + feature.id, endpointId: feature.endpointId, kind: kind === 'ROOM' ? 'room' : 'label',
+          text: feature.label, x, y: .005, z, radius: 0 });
+      }
     }
     const { width_px, height_px, resolution_m_per_pixel } = asset.metadata;
-    for (const { id, name, point } of endpoints) {
-      anchors.push({ id: 'endpoint-' + id, endpointId: id, kind: 'endpoint', text: name || '',
-        x: (point.x - width_px / 2) * resolution_m_per_pixel, y: pinRadius,
-        z: (point.y - height_px / 2) * resolution_m_per_pixel, radius: pinRadius });
+    const endpointMarkers = charger && !endpoints.some(item => item.id === charger.id) ? [...endpoints, charger] : endpoints;
+    for (const { id, name, point, endpointType } of endpointMarkers) {
+      if (linkedStations.has(id)) continue;
+      const station = endpointType === 'CHARGER' || id === charger?.id;
+      anchors.push({ id: 'endpoint-' + id, endpointId: id, kind: station ? 'charger' : 'endpoint', text: name || (station ? 'Trạm sạc' : ''),
+        x: (point.x - width_px / 2) * resolution_m_per_pixel, y: station ? .005 : pinRadius,
+        z: (point.y - height_px / 2) * resolution_m_per_pixel, radius: station ? 0 : pinRadius });
     }
     return anchors;
-  }, [presentation, asset, endpoints, pinRadius]);
+  }, [presentation, asset, endpoints, charger, pinRadius]);
 
   useEffect(() => {
     let disposed = false;
@@ -221,7 +224,10 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
       controls.maxPolarAngle = Math.PI / 2 - .02;
       controls.maxDistance = span * 8 + 5;
       controls.minZoom = .2; controls.maxZoom = 10;
+      const zoneBorders = new THREE.Group();
       const draw = () => {
+        const pixelsPerMetre = element.clientWidth * camera.zoom / (camera.right - camera.left);
+        for (const line of zoneBorders.children) line.material.dashScale = pixelsPerMetre;
         renderer.render(scene, camera);
         sceneRef.current?.layoutLabels?.();
       };
@@ -267,7 +273,7 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
       const route = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#2563eb' }));
       marker.visible = goal.visible = route.visible = false;
       const annotations = new THREE.Group();
-      mapRoot.add(marker, goal, route, annotations);
+      mapRoot.add(marker, goal, route, annotations, zoneBorders);
       const frameCorners = [];
       const resize = () => {
         const w = element.clientWidth;
@@ -284,12 +290,17 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
         renderer.setSize(w, h);
         draw();
       };
-      const align = value => {
-        const angle = mapRotation3D(value, detectedRotation);
+      const align = published => {
+        const angle = mapRotation3D(published?.document.rotationDegrees ?? null, detectedRotation);
         mapRoot.rotation.y = -angle * Math.PI / 180;
         const bounds = angle ? visibleFloorBounds(cleaned, scale, angle) : floorBounds;
         mapRoot.updateMatrixWorld(true);
         const drawingBounds = new THREE.Box3().setFromObject(edited);
+        for (const feature of visibleDrawingFeatures(published)) {
+          if (presentationFeatureKind(feature) !== 'CHARGER') continue;
+          const { x, z } = localPoint3D(featureCenter(feature), published.source);
+          drawingBounds.expandByPoint(mapRoot.localToWorld(new THREE.Vector3(x, 0, z)));
+        }
         const minX = Math.min(bounds.minX, drawingBounds.min.x), maxX = Math.max(bounds.maxX, drawingBounds.max.x);
         const minZ = Math.min(bounds.minZ, drawingBounds.min.z), maxZ = Math.max(bounds.maxZ, drawingBounds.max.z);
         const maxY = Math.max(wallHeight, drawingBounds.max.y);
@@ -308,8 +319,8 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
         camera.updateProjectionMatrix();
         draw();
       };
-      sceneRef.current = { marker, goal, route, draw, markerSize, annotations, align, applyPresentation, camera, mapRoot, zoomBy };
-      align(presentation?.document.rotationDegrees ?? null);
+      sceneRef.current = { marker, goal, route, draw, markerSize, annotations, zoneBorders, align, applyPresentation, camera, mapRoot, zoomBy };
+      align(presentation);
       observer = new ResizeObserver(resize);
       observer.observe(element);
       controls.update();
@@ -339,7 +350,7 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
   useEffect(() => {
     const scene = sceneRef.current;
     if (status !== 'ready' || !scene) return;
-    const fit = () => scene.align(presentation?.document.rotationDegrees ?? null);
+    const fit = () => scene.align(presentation);
     fit();
     onViewControls?.({ fit, zoomBy: scene.zoomBy });
     return () => onViewControls?.(null);
@@ -348,7 +359,7 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
   useEffect(() => {
     const layer = sceneRef.current;
     if (status !== 'ready' || !layer) return;
-    const { annotations, draw } = layer;
+    const { annotations, zoneBorders, draw } = layer;
     const { width_px: width, height_px: height, resolution_m_per_pixel: scale } = asset.metadata;
     const x = point => (point.x - width / 2) * scale;
     const z = point => (point.y - height / 2) * scale;
@@ -356,18 +367,22 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
       const shape = new THREE.Shape(zone.points.map(point => new THREE.Vector2(x(point), -z(point))));
       const color = zone.color;
       const area = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({
-        color, opacity: .2, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        color, opacity: zoneFillOpacity, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       }));
       area.rotation.x = -Math.PI / 2;
       area.position.y = .008;
-      const border = new THREE.LineLoop(
-        new THREE.BufferGeometry().setFromPoints(zone.points.map(point => new THREE.Vector3(x(point), .013, z(point)))),
-        new THREE.LineBasicMaterial({ color }),
+      const outline = [...zone.points, zone.points[0]].flatMap(point => [x(point), .013, z(point)]);
+      const border = new Line2(
+        new LineGeometry().setPositions(outline),
+        new LineMaterial({ color, linewidth: 1.5, dashed: true, dashSize: 6, gapSize: 3, alphaToCoverage: true }),
       );
-      annotations.add(area, border);
+      border.computeLineDistances();
+      zoneBorders.add(border);
+      annotations.add(area);
     }
-    for (const { point } of endpoints) {
-      const pin = new THREE.Mesh(new THREE.SphereGeometry(pinRadius, 16, 12), new THREE.MeshBasicMaterial({ color: '#078b83' }));
+    for (const { id, point, endpointType } of endpoints) {
+      if (endpointType === 'CHARGER' || id === charger?.id) continue;
+      const pin = new THREE.Mesh(new THREE.SphereGeometry(pinRadius, 16, 12), new THREE.MeshBasicMaterial({ color: '#2563eb' }));
       pin.position.set(x(point), pinRadius, z(point));
       annotations.add(pin);
     }
@@ -380,7 +395,7 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
       layer.chargerRing = ring;
     }
     draw();
-    return () => { layer.chargerRing = null; disposeLayer(annotations); };
+    return () => { layer.chargerRing = null; disposeLayer(annotations); disposeLayer(zoneBorders); };
   }, [asset, status, endpoints, zones, charger, pointRadiusM, pinRadius]);
 
   useEffect(() => {
@@ -409,7 +424,7 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
 
   return <div className="rm-map-3d" data-map-source={mapSource} data-map-rotation={appliedRotation} data-map-projection="orthographic" data-map-background="exterior-unknown-hidden">
     <div className="rm-map-3d-scene" ref={host} aria-label="Mặt bằng 3D và vị trí robot" />
-    {status === 'ready' && showLabels && <LiveMapLabels sceneRef={sceneRef} labels={labels}/>}
+    {status === 'ready' && <LiveMapLabels sceneRef={sceneRef} labels={labels} showLabels={showLabels} />}
     {status === 'loading' && <p role="status">Đang dựng bản đồ 3D…</p>}
     {status === 'error' && <p role="alert">Không mở được bản đồ 3D. Hãy dùng chế độ 2D.</p>}
   </div>;

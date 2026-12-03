@@ -1,4 +1,5 @@
 export const zoneColors = { KEEP_OUT: '#e11d48', SPEED: '#2563eb', NO_STOP: '#d97706' };
+export const zoneFillOpacity = .2;
 
 export function polygonPoints(value) {
   try {

@@ -39,7 +39,9 @@ function placements(label, pins) {
     right = Math.max(right, pin.x - x + reach);
   }
   const centerX = x - width / 2, centerY = y - height / 2;
-  const options = [[centerX, y - above - height], [centerX, y + below], [x + right, centerY], [x - left - width, centerY]];
+  const abovePin = [centerX, y - above - height], belowPin = [centerX, y + below];
+  const options = label.kind === 'charger' ? [belowPin, abovePin] : [abovePin, belowPin];
+  options.push([x + right, centerY], [x - left - width, centerY]);
   if (!isPin(label)) options.unshift([centerX, centerY]);
   return { options, maxDistance };
 }

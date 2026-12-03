@@ -1,6 +1,6 @@
 import PatrolCheckpointProgress from '../../../components/PatrolCheckpointProgress.jsx';
 import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { readCatalog } from '../../../features/api/backendApi.js';
 import { request } from '../../../features/robotOperations/api.js';
 import { loadSavedMap } from '../../../features/robotOperations/savedMap.js';
@@ -8,11 +8,13 @@ import { imagePoint, imagePolygon, matchingPlan, monitorPoseScope, monitorPoseVi
 import { ZONE_CATEGORIES } from '../../../features/facility/facilityContract.js';
 import { mapViewport, matchingPresentation, pixelToLocal } from '../../../features/operations/monitorPresentation.js';
 import { contentBounds } from '../../../features/facility/mapPresentationView.js';
+import { presentationFeatureKind } from '../../../features/facility/mapPresentation.js';
 import { endpointRadius } from '../../../features/facility/mapMarkerSize.js';
 import useMapImageAlignment from '../../../features/facility/useMapImageAlignment.js';
 import MapPresentationCanvas from '../MapPresentationCanvas.jsx';
 import { mapZoneShapes, zoneColors } from '../../../features/facility/mapZones.js';
 import MapZonePolygons from '../../../components/MapZonePolygons.jsx';
+import MapChargingStation, { ChargingStationGlyph } from '../../../components/MapChargingStation.jsx';
 import { allowedJobActions, dataFreshness, jobPresentation, newerJob, selectedStep, statusInfo } from '../../../features/operations/liveOperations.js';
 import { vi } from '../../../i18n/vi.js';
 import RobotCamera from '../robotOperations/RobotCamera.jsx';
@@ -34,26 +36,34 @@ function LiveMap3DUnavailable() {
   return <p className="rm-caption" role="alert">Không tải được trình xem 3D. Tải lại trang để thử lại hoặc chọn 2D.</p>;
 }
 
-const FacilityOverlay = memo(function FacilityOverlay({ zones, endpoints, radius }) {
+const DestinationMarkers = memo(function DestinationMarkers({ endpoints, drawnChargerIds, radius, rotation }) {
   return <g className="rm-facility-overlay">
-    <MapZonePolygons zones={zones} />
-    {endpoints.map(({ id, point, name }) => <circle key={id} data-endpoint-id={id}
-      cx={point.x} cy={point.y} r={radius} fill="#078b83" stroke="white" strokeWidth={1.8} vectorEffect="non-scaling-stroke">
+    {endpoints.filter(item => !drawnChargerIds.has(item.id)).map(({ id, point, name, endpointType }) => endpointType === 'CHARGER'
+      ? <g key={id} data-endpoint-id={id}><MapChargingStation point={point} rotation={rotation} radius={radius} label={name || 'Trạm sạc'} /></g>
+      : <circle key={id} data-endpoint-id={id} cx={point.x} cy={point.y} r={radius} fill="#2563eb" stroke="white" strokeWidth={1.8} vectorEffect="non-scaling-stroke">
       <title>{name || 'Điểm đích'}</title>
     </circle>)}
   </g>;
 });
 
 function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revision, auto, stepDetail, serverClockOffsetMs }) {
-  const [maps, setMaps] = useState([]);
+  const [mapCatalog, setMapCatalog] = useState(null);
   const [catalogError, setCatalogError] = useState('');
-  const [chosenMapId, setChosenMapId] = useState('');
+  const [params, setParams] = useSearchParams();
+  const chosenMapId = params.get('mapId');
+  const maps = mapCatalog ?? noMapItems;
   const [viewMode, setViewMode] = useState('2d');
   const [viewControls, setViewControls] = useState(null);
   const robotMapId = snapshot?.robot?.currentMapId;
-  const activeMap = maps.find(map => map.mapId === chosenMapId)
-    || maps.find(map => map.mapId === robotMapId)
-    || (maps.length === 1 ? maps[0] : null);
+  const activeMap = chosenMapId ? maps.find(map => map.mapId === chosenMapId)
+    : maps.find(map => map.mapId === robotMapId) || (maps.length === 1 ? maps[0] : null);
+  const unavailableMap = chosenMapId && mapCatalog && !activeMap;
+  const selectMap = id => {
+    const next = new URLSearchParams(params);
+    if (id) next.set('mapId', id);
+    else next.delete('mapId');
+    setParams(next, { replace: true, preventScrollReset: true });
+  };
   const mapId = activeMap?.mapId;
   const assetHash = activeMap?.assetHash;
   const mapVersion = activeMap?.versionNo;
@@ -89,7 +99,7 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
       try {
         const rows = await readCatalog('GET /api/v1/maps', { signal: controller.signal, query: { status: 'ACTIVE' } });
         if (!controller.signal.aborted) {
-          setMaps(rows.filter(map => map.status === 'ACTIVE'));
+          setMapCatalog(rows.filter(map => map.status === 'ACTIVE'));
           setCatalogError('');
         }
       } catch (cause) {
@@ -145,14 +155,18 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
       if (!controller.signal.aborted && current === sequence && auto) timer = setTimeout(load, 60000);
     };
     load();
-    const onFocus = () => { if (!controller.signal.aborted) load(); };
-    window.addEventListener('focus', onFocus);
-    return () => { controller.abort(); clearTimeout(timer); window.removeEventListener('focus', onFocus); };
-  }, [mapId, retry, revision, auto]);
+    window.addEventListener('focus', load);
+    window.addEventListener('mediassist-facility-updated', load);
+    return () => {
+      controller.abort(); clearTimeout(timer);
+      window.removeEventListener('focus', load);
+      window.removeEventListener('mediassist-facility-updated', load);
+    };
+  }, [mapId, assetHash, mapVersion, retry, revision, auto]);
   const meta = saved && saved.mapId === mapId ? saved.metadata : null;
   const savedPoints = useMemo(() => meta ? endpoints
     .filter(item => item.mapId === mapId && item.active !== false)
-    .map(item => ({ id: item.endpointId, point: imagePoint(item, meta), name: item.endpointName || item.endpointCode }))
+    .map(item => ({ id: item.endpointId, point: imagePoint(item, meta), name: item.endpointName || item.endpointCode, endpointType: item.endpointType }))
     .filter(item => item.point) : [], [endpoints, mapId, meta]);
   const mapPoints = showPoints ? savedPoints : noMapItems;
   const charger = savedPoints.find(item => item.id === chargerId);
@@ -181,6 +195,12 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
   if (followCenter.current?.scope !== centerScope) followCenter.current = null;
   if (displayPosition) followCenter.current = { scope: centerScope, position: displayPosition };
   const published = matchingPresentation(presentation, meta);
+  const drawnChargers = useMemo(() => published?.document.features.filter(feature => presentationFeatureKind(feature) === 'CHARGER') ?? noMapItems, [published]);
+  const drawnChargerIds = useMemo(() => new Set(drawnChargers.map(feature => feature.endpointId).filter(Boolean)), [drawnChargers]);
+  const showStationKey = drawnChargers.length > 0 || mapPoints.some(item => item.endpointType === 'CHARGER') || !!charger;
+  const drawnZones = useMemo(() => published ? mapZones.map(zone => ({
+    ...zone, points: zone.points.map(point => pixelToLocal(point, published.source)),
+  })) : noMapItems, [published, mapZones]);
   const source = useMemo(() => published?.source ?? (meta && {
     widthM: width * meta.resolution_m_per_pixel, heightM: height * meta.resolution_m_per_pixel,
     widthPx: width, heightPx: height,
@@ -201,31 +221,28 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
   const viewBox = mapView && [mapView.x, mapView.y, mapView.width, mapView.height]
     .map(value => published ? value : value * pixelsPerMeter).join(' ');
   const overlay = <g className="rm-navigation-overlay">
-    <FacilityOverlay zones={mapZones} endpoints={mapPoints} radius={pointRadius} />
+    <DestinationMarkers endpoints={mapPoints} drawnChargerIds={drawnChargerIds} radius={pointRadius} rotation={rotation} />
     {validPlan && <polyline className="rm-plan" points={planPoints.map(point => point.x + ',' + point.y).join(' ')} fill="none" stroke="#2563eb" strokeWidth={radius * .35} strokeDasharray={radius + ' ' + radius * .6} />}
     {destination && <g className="rm-destination" transform={`translate(${destination.x} ${destination.y})`}><title>{`Đích nhiệm vụ · ${endpoint.endpointName || endpoint.endpointCode || 'Điểm đến'}`}</title><circle r={radius * 1.35} fill="#f59e0b" stroke="white" strokeWidth={radius * .2} /></g>}
     {displayPosition && <g className={view.live ? "rm-position" : "rm-position-stale"} transform={`translate(${displayPosition.x} ${displayPosition.y}) rotate(${-(displayPose.yawRad - meta.origin_yaw_rad) * 180 / Math.PI})`}>
       <title>{view.live ? "Vị trí robot hiện tại" : "Vị trí ghi nhận gần nhất · không còn trực tiếp"}</title>
       <MapRobotMarker length={radius * 2.8} live={view.live} />
     </g>}
-    {charger && <g className="rm-charger-target" transform={`translate(${charger.point.x} ${charger.point.y}) rotate(${-rotation}) scale(${radius})`}
+    {charger && <g className="rm-charger-target" transform={`translate(${charger.point.x} ${charger.point.y}) rotate(${-rotation})`}
       role="button" tabIndex={0} aria-label={`Điểm sạc · ${charger.name || 'Đã chọn'}`} aria-expanded={chargerOpen} aria-controls={chargerInfoId}
       onClick={() => setOpenChargerId(chargerOpen ? null : charger.id)} onKeyDown={event => {
         if (event.key === 'Escape') setOpenChargerId(null);
         if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setOpenChargerId(chargerOpen ? null : charger.id); }
       }}>
       <title>{`Điểm sạc · ${charger.name || 'Đã chọn'}`}</title>
-      <circle r="1.5" fill="transparent" stroke="transparent" strokeWidth="26" vectorEffect="non-scaling-stroke" />
-      <circle r="1.5" fill="none" stroke="white" strokeWidth=".65" />
-      <circle r="1.5" fill="none" stroke="#6d28d9" strokeWidth=".32" />
-      <g transform="translate(1.25 -1.25)">
-        <circle r="1.15" fill="#6d28d9" stroke="white" strokeWidth=".2" />
-        <path d="M .34 -.85 L -.62 .12 H -.1 L -.31 .85 L .68 -.22 H .1 Z" fill="white" />
-      </g>
+      <circle r={pointRadius * 1.85} fill="transparent" stroke="transparent" strokeWidth={20} vectorEffect="non-scaling-stroke" />
+      <circle r={pointRadius * 1.85} fill="none" stroke="white" strokeWidth={3.5} vectorEffect="non-scaling-stroke" />
+      <circle r={pointRadius * 1.85} fill="none" stroke="#6d28d9" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+      {!showPoints && !drawnChargerIds.has(charger.id) && <MapChargingStation point={{ x: 0, y: 0 }} radius={pointRadius} label={charger.name || 'Trạm sạc'} />}
     </g>}
   </g>;
-  return <section className="rm-card rm-map">
-    <header><div className="rm-card-title"><span className="rm-card-icon"><OperationsIcon name="map" /></span><div><h3>Bản đồ trực tiếp</h3><small>{activeMap ? activeMap.mapName + ' · Đang hoạt động · v' + activeMap.versionNo : 'Chưa chọn bản đồ đang hoạt động'}</small></div></div><div className="rm-tools">{maps.length > 1 && <select aria-label="Bản đồ đang hoạt động" value={mapId || ''} onChange={event => setChosenMapId(event.target.value)}><option value="">Chọn bản đồ</option>{maps.map(map => <option key={map.mapId} value={map.mapId}>{map.mapName}</option>)}</select>}
+  return <section className="rm-card rm-map" id="live-map">
+    <header><div className="rm-card-title"><span className="rm-card-icon"><OperationsIcon name="map" /></span><div><h3>Bản đồ trực tiếp</h3><small>{activeMap ? activeMap.mapName + ' · Đang hoạt động · v' + activeMap.versionNo : 'Chưa chọn bản đồ đang hoạt động'}</small></div></div><div className="rm-tools">{(maps.length > 1 || unavailableMap && maps.length > 0) && <select aria-label="Bản đồ đang hoạt động" value={mapId || ''} onChange={event => selectMap(event.target.value)}><option value="">Chọn bản đồ</option>{maps.map(map => <option key={map.mapId} value={map.mapId}>{map.mapName}</option>)}</select>}
       <div className="rm-view-switch" role="group" aria-label="Chế độ bản đồ">
         <button type="button" aria-pressed={viewMode === '2d'} onClick={() => setViewMode('2d')}>2D</button>
         <button type="button" aria-pressed={viewMode === '3d'} onClick={() => setViewMode('3d')}>3D</button>
@@ -253,14 +270,25 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
           charger={charger} pointRadiusM={pointRadius / pixelsPerMeter} showLabels={showLabels} onViewControls={setViewControls} />
       </Suspense> : saved && published ? <MapPresentationCanvas source={published.source} document={published.document} preview labelsAboveOverlays
         imageUrl={scan.url || saved.url}
+        zones={drawnZones}
         endpointSpan={fittedSpan / pixelsPerMeter}
         viewBox={viewBox}
         role={charger ? 'group' : 'img'} aria-label="Bản đồ đã chỉnh sửa với vùng, điểm đích, vị trí robot và lộ trình">
         <g transform={`scale(${published.source.widthM / width} ${published.source.heightM / height})`}>{overlay}</g>
       </MapPresentationCanvas> : saved ? <svg viewBox={viewBox} role={charger ? 'group' : 'img'} aria-label="Bản đồ với vùng, điểm đích, vị trí robot và lộ trình">
         <image href={scan.url || saved.url} width={width} height={height} style={{ imageRendering: 'pixelated' }} />
+        <MapZonePolygons zones={mapZones} />
         {overlay}
-      </svg> : <div className="rm-placeholder"><span>⌖</span><p>{error || catalogError || (mapId ? 'Đang tải ảnh bản đồ…' : maps.length > 1 ? 'Chọn bản đồ đang hoạt động để theo dõi.' : 'Chưa có bản đồ đang hoạt động trên máy chủ.')}</p>{error && <button onClick={() => setRetry(n => n + 1)}>Tải lại bản đồ</button>}</div>}
+      </svg> : <div className="rm-placeholder">
+        <span>⌖</span>
+        <p>{error || catalogError || (mapId ? 'Đang tải ảnh bản đồ…'
+          : unavailableMap ? 'Bản đồ trong liên kết chưa có trong danh sách đang hoạt động.'
+          : !mapCatalog ? 'Đang tải danh sách bản đồ…'
+          : maps.length > 1 ? 'Chọn bản đồ đang hoạt động để theo dõi.'
+          : 'Chưa có bản đồ đang hoạt động trên máy chủ.')}</p>
+        {error && <button onClick={() => setRetry(n => n + 1)}>Tải lại bản đồ</button>}
+        {unavailableMap && <Link to="/admin/map">Mở thư viện bản đồ →</Link>}
+      </div>}
     </div>
     <div id={chargerInfoId} hidden={!chargerOpen} className="rm-charger-info" role="status">
       {chargerOpen && <>Điểm sạc robot đang hướng tới · <strong>{charger.name || 'Điểm sạc đã chọn'}</strong></>}
@@ -273,8 +301,9 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
     </p>}
     <div className="rm-legend">
       {visibleZoneTypes.map(type => <span key={type}><i className="rm-zone-key" style={{ color: zoneColors[type] || '#7c3aed' }} />{ZONE_CATEGORIES[type] || 'Vùng'}</span>)}
-      {mapPoints.length > 0 && <span><i className="rm-endpoint-key" />Điểm đích</span>}
-      {charger && <span><i className="rm-charger-key" />Điểm sạc{viewMode === '3d' && charger.name && ` · ${charger.name}`}</span>}
+      {mapPoints.some(item => item.endpointType !== 'CHARGER') && <span><i className="rm-endpoint-key" />Điểm đích</span>}
+      {showStationKey && <span><svg width="14" height="14" viewBox="-14 -14 28 28" aria-hidden="true"><ChargingStationGlyph /></svg>Điểm sạc</span>}
+      {charger && <span><i className="rm-charger-key" />Điểm sạc robot đang hướng tới{viewMode === '3d' && charger.name && ` · ${charger.name}`}</span>}
       <span><i className="rm-goal-key" />Đích nhiệm vụ</span><span><i className="rm-blue" />Đường dự kiến</span>
     </div>
     <p className="rm-caption rm-pose-caption">

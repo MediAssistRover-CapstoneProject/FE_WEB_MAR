@@ -18,7 +18,13 @@ const robot={robotId:id(2),currentMapId:id(1),mapAssetHash:source.assetHash,robo
 const job={jobId:id(3),robotId:id(2),status:'RUNNING',jobCode:'3D-TEST',schemaVersion:3,beOrchestrated:true,inputJson:{endpointId:id(5)}};
 const endpoint={endpointId:id(5),mapId:id(1),endpointName:'Phòng khám',active:true,...localToWorld({x:6,y:2},source)};
 const charger={...endpoint,endpointId:id(10),endpointName:'Trạm sạc',endpointType:'CHARGER',...localToWorld({x:5,y:3},source)};
-let endpoints = [endpoint, charger];
+const spareCharger = { ...charger, endpointId: id(11), endpointName: 'Trạm sạc dự phòng', ...localToWorld({ x: 6, y: 3.5 }, source) };
+const drawnCharger = { ...drawnRoom, id: 'charger-' + id(12), type: 'LANDMARK', label: 'Điểm sạc đã vẽ', color: '#047857',
+  endpointId: spareCharger.endpointId, points: [{ x: 6, y: 3.5 }] };
+let endpoints = [endpoint, charger, spareCharger];
+const editedMapId = id(20), editedMapHash = 'c'.repeat(64);
+const editedRoom = { ...drawnRoom, label: 'Phòng X quang' };
+let editedMapStatus = 'ACTIVE';
 
 function clinicFixture() {
   const angle = -37.6 * Math.PI / 180;
@@ -40,7 +46,7 @@ function clinicFixture() {
     const endpointName = i === 0 ? 'Phòng cấp cứu' : name;
     points.push({ ...endpoint, endpointId: pointId, endpointName, ...localToWorld(local({ x: x + .44, y: y + .37 }), source) });
   });
-  return { features, endpoints: [endpoint, charger, ...points] };
+  return { features, endpoints: [endpoint, charger, spareCharger, ...points] };
 }
 const writes=[],errors=[];
 const browser=await chromium.launch({headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'],executablePath:process.env.CHROME_EXECUTABLE||'C:/Program Files/Google/Chrome/Application/chrome.exe'});
@@ -66,6 +72,7 @@ const mapPixels = screenshot => page.evaluate(async encoded => {
   context.drawImage(image, 0, 0);
   const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
   let grayPixels = 0, chargerPixels = 0, editedWallPixels = 0, editedRoomPixels = 0, inkAtFrameEdge = 0;
+  let zoneBorderPixels = 0, zoneFillPixels = 0;
   for (let index = 0; index < data.length; index += 4) {
     const red = data[index], green = data[index + 1], blue = data[index + 2];
     const pixel = index / 4, x = pixel % canvas.width, y = Math.floor(pixel / canvas.width);
@@ -79,8 +86,11 @@ const mapPixels = screenshot => page.evaluate(async encoded => {
     if (Math.abs(red - 109) < 8 && Math.abs(green - 40) < 8 && Math.abs(blue - 217) < 8) chargerPixels++;
     if (red > 135 && red > green * 1.5 && blue > green * 1.3) editedWallPixels++;
     if (red > 195 && green > red + 5 && blue > red + 5 && green >= blue && green - blue < 5) editedRoomPixels++;
+    if (red > 170 && green < 85 && blue < 115) zoneBorderPixels++;
+    if (red > 225 && green > 180 && green < 235 && blue > green && red - blue > 10) zoneFillPixels++;
   }
-  return { grayPixels, chargerPixels, editedWallPixels, editedRoomPixels, inkAtFrameEdge, total: canvas.width * canvas.height };
+  return { grayPixels, chargerPixels, editedWallPixels, editedRoomPixels, inkAtFrameEdge, zoneBorderPixels, zoneFillPixels,
+    total: canvas.width * canvas.height };
 }, screenshot.toString('base64'));
 await page.route('**/api/v1/**',async route=>{
   const request=route.request(),path=new URL(request.url()).pathname;
@@ -88,10 +98,18 @@ await page.route('**/api/v1/**',async route=>{
   const list=rows=>reply({content:rows,last:true,totalPages:1,totalElements:rows.length});
   if(request.method()!=='GET'){writes.push(path);return reply({});}
   if(path.endsWith('/stream'))return route.fulfill({contentType:'text/event-stream',body:': fixture\n\n'});
+  if(path===`/api/v1/maps/${editedMapId}/image-metadata`)return reply({ ...metadata, map_id: editedMapId, asset_hash: editedMapHash });
+  if(path===`/api/v1/maps/${editedMapId}/presentation/published`)return reply({
+    source: { ...source, mapId: editedMapId, assetHash: editedMapHash }, revision: 1,
+    document: { schemaVersion: 1, backgroundColor: '#fff', rotationDegrees: 52.4, features: [editedRoom, drawnWall] },
+  });
   if(path.endsWith('/image-metadata'))return reply(metadata);
   if(path.endsWith('/image.png'))return route.fulfill({contentType:'image/png',body:png});
   if(path.endsWith('/presentation/published'))return reply(presentationStatus===200?published:{message:'No published presentation'},presentationStatus);
-  if(path==='/api/v1/maps')return list([{mapId:id(1),assetHash:metadata.asset_hash,mapName:'Map quét nghiêng',versionNo:metadata.asset_hash[0]==='a'?1:2,status:'ACTIVE'}]);
+  if(path==='/api/v1/maps')return list([
+    {mapId:id(1),assetHash:metadata.asset_hash,mapName:'Map quét nghiêng',versionNo:metadata.asset_hash[0]==='a'?1:2,status:'ACTIVE'},
+    {mapId:editedMapId,assetHash:editedMapHash,mapName:'Map trong Map Studio',versionNo:1,status:editedMapStatus},
+  ]);
   if(path==='/api/v1/robots')return list([robot]);
   if(path.endsWith('/battery-policy'))return reply({robotId:robot.robotId,state:'RETURNING',chargerEndpointId:charger.endpointId,eligibleChargers:[charger]});
   if(path.endsWith('/snapshot'))return reply({observedAt:new Date().toISOString(),robot,mqttConnected:true,heartbeatFresh:true,activeJobId:job.jobId,selectedJobStepId:id(4),navigationSession:{sessionId:id(6)},latestPose:{...localToWorld({x:4,y:2},source),mapId:id(1),jobId:job.jobId,yawRad:.4,frameId:'map',fresh:true,capturedAt:new Date().toISOString(),locationId:id(7)},navigationPlan:{mapId:id(1),mapAssetHash:metadata.asset_hash,frameId:'map',jobId:job.jobId,jobStepId:id(4),sessionId:id(6),endpointId:id(5),points:[localToWorld({x:4,y:2},source),endpoint]}});
@@ -104,31 +122,45 @@ await page.route('**/api/v1/**',async route=>{
 });
 await mkdir('.workstation-build/live-map-3d',{recursive:true});
 try{
+  const notifyFacilityUpdate = () => page.evaluate(() => window.dispatchEvent(new Event('mediassist-facility-updated')));
   await page.goto(base+'/admin/live-operations');
   const map=page.locator('.rm-map-canvas'),view=map.locator('.rm-map-3d'),canvas=map.locator('canvas');
   await expect(map).toHaveAttribute('data-map-view','published');
   await page.getByRole('button',{name:'3D',exact:true}).click();
   await expect(canvas).toBeVisible({timeout:20000});await expect(map.getByRole('status')).toHaveCount(0);
   await expect(view).toHaveAttribute('data-map-rotation','-37.6');await expect(view).toHaveAttribute('data-map-projection','orthographic');
+  await expect(view.getByRole('img', { name: spareCharger.endpointName, exact: true })).toBeVisible();
   const screenshot=await canvas.screenshot({path:'.workstation-build/live-map-3d/aligned-desktop.png'});
   const scanned = await mapPixels(screenshot);
   // Lit wall edges can contain isolated grey pixels; a padding plane covers a
   // substantial connected area rather than this small antialiasing allowance.
   assert.ok(scanned.grayPixels < scanned.total * .01, 'Exterior scan padding is hidden');
   assert.ok(scanned.chargerPixels > 0, 'The target charger is highlighted inside the rendered 3D scene');
-  await expect(page.locator('.rm-legend')).toContainText('Điểm sạc · Trạm sạc');
-  for(const name of ['Điểm đích','Vùng']){const button=page.getByRole('button',{name,exact:true});await button.click();await expect(button).toHaveAttribute('aria-pressed','false');await button.click();}
+  await expect(page.locator('.rm-legend')).toContainText('Điểm sạc robot đang hướng tới · Trạm sạc');
+  const pointsToggle = page.getByRole('button', { name: 'Điểm đích', exact: true });
+  const zonesToggle = page.getByRole('button', { name: 'Vùng', exact: true });
+  await pointsToggle.click();
+  await expect(view.getByRole('img', { name: spareCharger.endpointName, exact: true })).toHaveCount(0);
+  await expect(view.getByRole('img', { name: charger.endpointName, exact: true })).toBeVisible();
+  await pointsToggle.click();
+  await zonesToggle.click();
+  const withoutZone = await mapPixels(await canvas.screenshot());
+  assert.ok(scanned.zoneBorderPixels > withoutZone.zoneBorderPixels + 20, 'Zone has a visible red boundary');
+  assert.ok(scanned.zoneFillPixels > withoutZone.zoneFillPixels + 100, 'Zone has a tinted interior');
+  await zonesToggle.click();
   const original=await canvas.elementHandle();
   published.document.rotationDegrees = 52.4;
-  published.document.features = [drawnRoom, drawnWall];
+  published.document.features = [drawnRoom, drawnWall, drawnCharger];
   published.revision++;
-  await page.getByRole('button',{name:'Làm mới',exact:true}).click();
+  await notifyFacilityUpdate();
   await expect(view).toHaveAttribute('data-map-rotation','52.4');
   const edited = await mapPixels(await canvas.screenshot({ path: '.workstation-build/live-map-3d/published-desktop.png' }));
   assert.ok(edited.editedWallPixels > scanned.editedWallPixels + 100, 'The published wall is visible in 3D');
   assert.ok(edited.editedRoomPixels > scanned.editedRoomPixels + 100,
     `The published room is visible in 3D (${edited.editedRoomPixels} colored pixels after editing, ${scanned.editedRoomPixels} before)`);
   assert.ok(edited.chargerPixels > 0, 'The target charger stays on the edited map');
+  await expect(view.getByRole('img', { name: drawnCharger.label, exact: true })).toBeVisible();
+  await expect(view.getByRole('img', { name: spareCharger.endpointName, exact: true })).toHaveCount(0);
   await expect(view).toHaveAttribute('data-map-source', 'published');
   assert.ok(await original.evaluate(el=>el.isConnected),'Published drawing updates the same scene');
   await page.getByRole('button',{name:'Căn thẳng',exact:true}).click();await expect(view).toHaveAttribute('data-map-rotation','52.4');
@@ -197,6 +229,7 @@ try{
   await labelsToggle.click();
   await expect(labelsToggle).toHaveAttribute('aria-pressed', 'false');
   await expect(labels).toHaveCount(0);
+  await expect(view.getByRole('img', { name: spareCharger.endpointName, exact: true })).toBeVisible();
   await labelsToggle.click();
   await page.setViewportSize({ width: 390, height: 850 });
   // ResizeObserver fits the camera and repositions labels for the new canvas size.
@@ -222,11 +255,38 @@ try{
   published.source.assetHash = source.assetHash;
   await page.getByRole('button',{name:'Làm mới',exact:true}).click();
   await expect(view).toHaveAttribute('data-map-source', 'original');
-  presentationStatus=404;await page.getByRole('button',{name:'Làm mới',exact:true}).click();
+  published.source.assetHash = metadata.asset_hash;
+  await notifyFacilityUpdate();
+  await expect(view).toHaveAttribute('data-map-source', 'published');
+  presentationStatus = 404;
+  await notifyFacilityUpdate();
+  await expect(view).toHaveAttribute('data-map-source', 'original');
   await expect.poll(async()=>Math.abs(Number(await view.getAttribute('data-map-rotation'))+37.6)).toBeLessThan(1);
   await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   await canvas.screenshot({path:'.workstation-build/live-map-3d/aligned-mobile.png'});
   await page.getByRole('button',{name:'2D',exact:true}).click();await expect(map.locator('svg image')).toBeVisible();
+
+  await page.goto(`${base}/admin/live-operations?mapId=${editedMapId}#live-map`);
+  await expect(page.getByLabel('Bản đồ đang hoạt động')).toHaveValue(editedMapId);
+  await expect(map).toHaveAttribute('data-map-view', 'published');
+  await expect(map.getByText(editedRoom.label, { exact: true })).toBeVisible();
+  await expect(map.locator('svg image')).toHaveCount(0);
+  await expect(map.locator('.rm-position, .rm-position-stale, .rm-plan')).toHaveCount(0);
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  await expect(view).toHaveAttribute('data-map-rotation', '52.4');
+  await expect(view).toHaveAttribute('data-map-source', 'published');
+  await expect(view.getByText(editedRoom.label, { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Bản đồ đang hoạt động')).toHaveValue(editedMapId);
+  await page.getByLabel('Bản đồ đang hoạt động').selectOption(id(1));
+  await expect(view).toHaveAttribute('data-map-source', 'original');
+
+  editedMapStatus = 'INACTIVE';
+  await page.goto(`${base}/admin/live-operations?mapId=${editedMapId}#live-map`);
+  await expect(map).toContainText('Bản đồ trong liên kết chưa có trong danh sách đang hoạt động.');
+  await expect(map.getByRole('link', { name: 'Mở thư viện bản đồ →' })).toBeVisible();
+  await expect(map.locator('svg image')).toHaveCount(0);
+  await page.getByLabel('Bản đồ đang hoạt động').selectOption(id(1));
+  await expect(map.locator('svg image')).toBeVisible();
 
   await page.route(/\/LiveMap3D(?:\.jsx|-[^/]+\.js)(?:\?|$)/, route => route.fulfill({
     status: 504, contentType: 'text/plain', body: 'Outdated Optimize Dep',
@@ -239,5 +299,5 @@ try{
   await expect(map.locator('svg image')).toBeVisible();
 
   assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
-  console.log('PASS: Published 3D geometry, readable clinic labels on desktop and mobile, orbit, layer visibility, and scan/2D fallbacks. No server writes.');
+  console.log('PASS: 3D station symbols, zone styling, room labels, linked map selection, applied drawing refresh, orbit, and scan/2D fallbacks. No server writes.');
 }finally{await browser.close();}

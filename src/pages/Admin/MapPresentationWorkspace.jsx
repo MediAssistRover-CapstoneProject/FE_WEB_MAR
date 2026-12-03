@@ -76,14 +76,17 @@ export default function MapPresentationWorkspace(props) {
     update({ endpointId: groupId ? null : value || null, endpointGroupId: groupId, endpointName: null,
       bindRoomFallback: group?.fallbackPair || undefined });
   };
+  const hasPublished = !!entry.published && !entry.sourceChanged;
+  const applied = hasPublished && !dirty && entry.revision === entry.publishedRevision;
   return <div className={`mp-editor${expanded ? ' is-expanded' : ''}`}>
     <header className="mp-heading">
-      <div><span className="mp-eyebrow">CHỈNH GIAO DIỆN BẢN ĐỒ</span><h3>Biến map đã quét thành sơ đồ dễ đọc</h3><p>Vẽ theo map gốc, chọn đối tượng để chỉnh sửa.</p></div>
+      <div><span className="mp-eyebrow">CHỈNH GIAO DIỆN BẢN ĐỒ</span><h3>Biến map đã quét thành sơ đồ dễ đọc</h3><p>{applied ? 'Vận hành dùng bản đã áp dụng khi bản đồ đang hoạt động.' : 'Bấm Áp dụng bản đồ để đưa bản vẽ này sang Vận hành.'}</p></div>
       <div className="mp-actions">
-        <span className={'mp-badge ' + (entry.published ? 'is-published' : '')}><i />{dirty ? 'Có thay đổi chưa lưu' : entry.published ? 'Đã áp dụng' : 'Bản nháp'}</span>
+        <span className={'mp-badge ' + (applied ? 'is-published' : '')}><i />{dirty ? 'Có thay đổi chưa lưu' : applied ? 'Đã áp dụng' : 'Bản nháp chưa áp dụng'}</span>
         <button className="mp-button" disabled={busy} onClick={discardReload} title="Tải lại từ máy chủ">Tải lại</button>
         <button className="mp-button" disabled={locked || !dirty && !!entry.revision} onClick={() => action('save')} title="Ctrl + S">Lưu nháp</button>
         <button className="mp-button is-primary" disabled={locked || !layers.length && rotation === 0 && !entry.published} onClick={() => action('publish')}>{saving ? 'Đang lưu…' : 'Áp dụng bản đồ'}</button>
+        {hasPublished && <Link className="mp-button" to={`/admin/live-operations?mapId=${encodeURIComponent(entry.source.mapId)}#live-map`} target="_blank" rel="noopener">{applied ? 'Xem ở Vận hành ↗' : 'Xem bản đã áp dụng ↗'}</Link>}
       </div>
     </header>
     {error && <p className="mp-error" role="alert">{error}</p>}{notice && <p className="mp-notice" role="status">{notice}</p>}

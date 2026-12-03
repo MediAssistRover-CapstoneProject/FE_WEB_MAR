@@ -355,10 +355,14 @@ try {
   // Published orientation remains a snapshot when later draft angle changes.
   await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
+  const operationMapUrl = `/admin/live-operations?mapId=${mapId}#live-map`;
+  await expect(page.getByRole('link', { name: 'Xem ở Vận hành ↗' })).toHaveAttribute('href', operationMapUrl);
   assert.deepEqual(entry.published.features.find(f => f.id === roomId).labelPosition, savedRoom.labelPosition);
   await setAngle(-10);
   await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Đã lưu bản nháp' })).toBeVisible();
+  await expect(page.getByText('Bản nháp chưa áp dụng', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Xem bản đã áp dụng ↗' })).toHaveAttribute('href', operationMapUrl);
   assert.equal(entry.published.rotationDegrees, -23.5);
   assert.equal(entry.draft.rotationDegrees, -10);
   // Ctrl+S must commit a pending numeric angle before saving the document.

@@ -29,7 +29,7 @@
 .rm-legend{display:flex;flex-wrap:wrap;gap:15px;padding:12px 18px;font-size:11px;border-top:1px solid #e7edf8}
 .rm-legend span{display:flex;align-items:center;gap:6px}.rm-legend i{width:22px;border-top:3px solid #16a34a}.rm-legend .rm-blue{border-top:3px dashed #2563eb}
 .rm-legend .rm-zone-key{width:14px;height:10px;border:1.5px solid currentColor;border-radius:2px;background:color-mix(in srgb,currentColor 20%,transparent)}
-.rm-legend .rm-endpoint-key,.rm-legend .rm-goal-key{width:9px;height:9px;border:0;border-radius:50%;background:#078b83}
+.rm-legend .rm-endpoint-key,.rm-legend .rm-goal-key{width:9px;height:9px;border:0;border-radius:50%;background:#2563eb}
 .rm-legend .rm-goal-key{background:#f59e0b}
 .rm-legend .rm-charger-key{width:11px;height:11px;border:2px solid #6d28d9;border-radius:50%;background:transparent}
 .rm-charger-target { cursor: pointer; }
@@ -67,6 +67,8 @@
 .rm-map-3d-scene canvas{display:block}
 .rm-map-3d>p{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:16px;color:#334b63;pointer-events:none}
 .rm-3d-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.rm-3d-charger-icon { position: absolute; top: 0; left: 0; }
+.rm-3d-charger-icon svg { display: block; }
 .rm-3d-label {
   position: absolute;
   top: 0;

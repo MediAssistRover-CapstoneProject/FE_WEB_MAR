@@ -10,6 +10,7 @@
 .mp-heading p { color: #8491a4; font-size: 12px; margin: 0; }
 .mp-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .mp-editor .mp-button { min-height: 36px; display: inline-flex; justify-content: center; align-items: center; gap: 7px; padding: 8px 13px; border: 1px solid #d9e2ef; background: white; border-radius: 8px; font-weight: 600; white-space: nowrap; }
+.mp-editor a.mp-button { color: #52627a; font-size: 12px; text-decoration: none; }
 .mp-editor .mp-button:hover:not(:disabled) { background: #f8fafc; border-color: #b7c9e2; }
 .mp-editor .mp-button.is-primary { color: white; background: #2876f7; border-color: #2876f7; box-shadow: 0 2px 4px #2563eb18; }
 .mp-editor .mp-button.is-primary:hover:not(:disabled) { background: #1d64db; }
@@ -64,7 +65,6 @@
 .mp-map-controls input[type=range] { width: 105px; accent-color: #3b82f6; height: 15px; }
 .mp-map-controls label > span { min-width: 28px; font-size: 10px; color: #8b98aa; }
 .mp-toggle input { accent-color: #3b82f6; }
-.mp-zone-layer polygon { stroke-dasharray: 6 3; }
 .mp-snap-toggle { color: #0f766e; }
 .mp-snap-toggle input { accent-color: #0d9488; }
 .mp-snap-toggle:has(input:disabled) { opacity: .5; }

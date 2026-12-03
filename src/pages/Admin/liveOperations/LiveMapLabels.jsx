@@ -1,15 +1,21 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { Matrix4, Vector3 } from 'three';
+import { ChargingStationGlyph } from '../../../components/MapChargingStation.jsx';
 import { layoutMapLabels } from '../../../features/operations/mapLabelLayout.js';
 
-export default function LiveMapLabels({ sceneRef, labels }) {
+const stationRadius = 13;
+
+export default function LiveMapLabels({ sceneRef, labels, showLabels }) {
   const overlay = useRef(null);
+  const stations = useMemo(() => labels.filter(label => label.kind === 'charger'), [labels]);
   useLayoutEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
     const { mapRoot, camera, marker, goal } = scene;
     const element = overlay.current;
-    const rows = labels.map((label, i) => ({ label, node: element.children[i], width: 0, height: 0 }));
+    const [stationLayer, labelLayer] = element.children;
+    const stationRows = stations.map((label, i) => ({ label, node: stationLayer.children[i] }));
+    const rows = showLabels ? labels.map((label, i) => ({ label, node: labelLayer.children[i], width: 0, height: 0 })) : [];
     const transform = new Matrix4(), point = new Vector3();
     let measuredWidth = 0;
 
@@ -35,9 +41,18 @@ export default function LiveMapLabels({ sceneRef, labels }) {
       if (marker.visible) reserved.push(project(marker.position, scene.markerSize));
       if (goal.visible) reserved.push(project(goal.position, goal.scale.x));
       if (scene.chargerRing) reserved.push(project(scene.chargerRing.position, scene.chargerRing.geometry.parameters.outerRadius));
+      const stationPins = new Map();
+      for (const { label, node } of stationRows) {
+        const anchor = project(label, 0);
+        node.hidden = !anchor || anchor.x < stationRadius || anchor.x > w - stationRadius
+          || anchor.y < stationRadius || anchor.y > h - stationRadius;
+        if (node.hidden) continue;
+        node.style.transform = `translate(${Math.round(anchor.x - stationRadius)}px, ${Math.round(anchor.y - stationRadius)}px)`;
+        stationPins.set(label.id, { ...anchor, radius: stationRadius });
+      }
       const candidates = [];
       for (const { label, width, height } of rows) {
-        const anchor = project(label, label.radius);
+        const anchor = label.kind === 'charger' ? stationPins.get(label.id) : project(label, label.radius);
         if (!anchor) continue;
         if (!label.text) reserved.push(anchor);
         else candidates.push({ ...label, ...anchor, width, height });
@@ -57,9 +72,15 @@ export default function LiveMapLabels({ sceneRef, labels }) {
       delete scene.layoutLabels;
       document.fonts?.removeEventListener('loadingdone', measureText);
     };
-  }, [labels, sceneRef]);
+  }, [labels, sceneRef, showLabels, stations]);
 
   return <div className="rm-3d-labels" ref={overlay} role="group" aria-label="Nhãn trên bản đồ 3D">
-    {labels.map(label => <span className="rm-3d-label" key={label.id} data-kind={label.kind}>{label.text}</span>)}
+    <div>
+      {stations.map(({ id, text, color }) => <span key={id} className="rm-3d-charger-icon" data-charging-station="true"
+        style={{ width: stationRadius * 2, height: stationRadius * 2 }} role="img" aria-label={text}>
+        <svg aria-hidden="true" viewBox="-14 -14 28 28"><ChargingStationGlyph color={color} /></svg>
+      </span>)}
+    </div>
+    <div>{showLabels && labels.map(label => <span className="rm-3d-label" key={label.id} data-kind={label.kind}>{label.text}</span>)}</div>
   </div>;
 }
