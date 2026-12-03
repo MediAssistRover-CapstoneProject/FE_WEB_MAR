@@ -208,6 +208,15 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
     return groupFromApi(result, catalog.members);
   }, active ? 'Đã bật nhóm điểm đích.' : 'Đã tắt nhóm điểm đích.');
 
+  const deleteGroup = (group, reason) => writeGroup(group.id, async () => {
+    await api.deleteEndpointGroup(group.id, reason);
+    setCatalog(current => ({
+      ...current,
+      groups: current.groups.filter(item => item.endpointGroupId !== group.id),
+      members: current.members.filter(item => item.endpointGroupId !== group.id),
+    }));
+  }, 'Đã xóa vĩnh viễn nhóm điểm đích.');
+
   const saveMember = (group, member, existing) => writeGroup(group.id, async () => {
     const body = { endpointGroupId: group.id, endpointId: member.endpointId, sequenceNo: member.sequenceNo, active: member.active };
     const result = await (existing ? api.updateEndpointGroupMember(group.id, member.endpointId, body) : api.createEndpointGroupMember(body));
@@ -367,7 +376,7 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
       {stage==='endpoint'&&<><WorkspaceTabs label="Quản lý điểm đích" active={endpointTab} onSelect={onEndpointTabChange ?? setLocalTab} items={[{id:'point',label:'Điểm đích'},{id:'group',label:'Nhóm điểm đích'}]}/>
         {endpointTab==='group'?<EndpointGroupEditor key={mapId} busy={busy} readOnly={readOnlyGroups}
           groups={groups} endpoints={localEndpoints} rooms={rooms} mapId={mapId} mapName={map.mapName}
-          onLoadDetail={loadGroupDetail} onSave={saveGroup}
+          onLoadDetail={loadGroupDetail} onSave={saveGroup} onLoadDeletionImpact={api.getEndpointGroupDeletionImpact} onDelete={deleteGroup}
           onSetActive={setGroupActive} onMember={saveMember} onRemove={removeMember}/>
         :<EndpointMapEditor map={map} zones={zones} rooms={rooms} endpoints={endpoints} endpoint={endpoint} setEndpoint={setEndpoint} onNew={()=>setEndpoint({...endpointDefault})} drawing={drawing} setDrawing={setDrawing} busy={busy} hasUnsavedChanges={endpointStateDirty} onToggleActive={toggleEndpointActive} onSave={()=>write(async()=>{const result=await saveValidatedEndpoint(api,endpoint,map,zones,rooms);upsert('endpoints','endpointId',result);setEndpoint({...result});setDrawing(false);}).catch(()=>{})}/>}
         {endpointTab==='point'&&navigationCheck}

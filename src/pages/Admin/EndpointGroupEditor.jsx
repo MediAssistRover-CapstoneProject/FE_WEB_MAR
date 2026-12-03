@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { API_SELECTION_POLICIES, isPriorityFallbackPair } from '../../features/facility/endpointGroups.js';
 import { Icon, Modal } from './patrol/PatrolUi.jsx';
-import { GroupForm, MemberForm, ReasonForm, groupSearchText } from './EndpointGroupForms.jsx';
+import { DeleteGroupForm, GroupForm, MemberForm, ReasonForm, groupSearchText } from './EndpointGroupForms.jsx';
 import './endpointGroupEditor.css';
 
 function Status({ active }) {
@@ -59,6 +59,7 @@ function GroupDetails({ group, endpoints, rooms, busy, readOnly, onLoadDetail, o
         {!readOnly && <div className="eg-detail-actions">
           <button type="button" className="eg-button" disabled={busy} onClick={() => onAction('edit')}>Chỉnh sửa nhóm</button>
           <button type="button" className="eg-button" disabled={busy} onClick={() => onAction('toggle')}>{group.active ? 'Tắt nhóm' : 'Bật nhóm'}</button>
+          <button type="button" className="eg-button eg-danger" disabled={busy} onClick={() => onAction('delete')}>Xóa vĩnh viễn</button>
         </div>}
         <section className="eg-members" aria-label="Thành viên nhóm">
           <div className="eg-members-heading"><h5>Thành viên <span className="eg-count">{members.length}</span></h5>
@@ -95,7 +96,7 @@ function GroupDetails({ group, endpoints, rooms, busy, readOnly, onLoadDetail, o
 
 export default function EndpointGroupEditor({
   groups, endpoints, rooms, mapId, mapName, busy, readOnly,
-  onLoadDetail, onSave, onSetActive, onMember, onRemove,
+  onLoadDetail, onSave, onSetActive, onMember, onRemove, onLoadDeletionImpact, onDelete,
 }) {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('all');
@@ -120,7 +121,9 @@ export default function EndpointGroupEditor({
     close();
   };
   const titles = { create: 'Tạo nhóm điểm đích', edit: 'Chỉnh sửa nhóm',
-    member: member ? 'Chỉnh sửa thành viên' : 'Thêm thành viên', toggle: target?.active ? 'Tắt nhóm' : 'Bật nhóm', remove: 'Tắt thành viên' };
+    member: member ? 'Chỉnh sửa thành viên' : 'Thêm thành viên', toggle: target?.active ? 'Tắt nhóm' : 'Bật nhóm',
+    remove: 'Tắt thành viên', delete: 'Xóa vĩnh viễn nhóm điểm đích' };
+  const subtitle = action?.type === 'delete' && target ? `${target.name} · ${target.code}` : target?.name || mapName;
   const locked = busy || readOnly;
 
   return <section className="eg-workspace" aria-label="Quản lý nhóm điểm đích">
@@ -153,7 +156,7 @@ export default function EndpointGroupEditor({
       <h4>Bản đồ này chưa có nhóm điểm đích</h4>
       {!readOnly && <p>Tạo nhóm để chuẩn bị điểm chính và dự phòng trước khi gắn vào phòng trên bản đồ.</p>}
     </div>}
-    {action && <Modal title={titles[action.type]} subtitle={target?.name || mapName} busy={busy} onClose={close} wide={action.type === 'create'}>
+    {action && <Modal title={titles[action.type]} subtitle={subtitle} busy={busy} onClose={close} wide={action.type === 'create'}>
       {(action.type === 'create' || (action.type === 'edit' && target)) && <GroupForm group={target || null} groups={groups} endpoints={endpoints} mapId={mapId}
         busy={locked} onCancel={close} onSubmit={async (draft, selectedEndpointIds, creation) => showGroup(await onSave(draft, selectedEndpointIds, creation))}/>}
       {action.type === 'member' && target && <MemberForm group={target} member={member} endpoints={endpoints}
@@ -161,6 +164,8 @@ export default function EndpointGroupEditor({
       {action.type === 'toggle' && target && <ReasonForm busy={locked} onCancel={close}
         prompt={target.active ? 'Tắt nhóm này trong điều phối.' : 'Cho phép điều phối sử dụng lại nhóm này.'}
         onSubmit={async reason => { await onSetActive(target, !target.active, reason); close(); }}/>}
+      {action.type === 'delete' && target && <DeleteGroupForm groupId={target.id} loadImpact={onLoadDeletionImpact}
+        busy={locked} onCancel={close} onSubmit={async reason => { await onDelete(target, reason); close(); }}/>}
       {action.type === 'remove' && member && <ReasonForm busy={locked} onCancel={close}
         prompt={'Tắt điểm “' + pointName + '” trong nhóm này. Bạn có thể bật lại trong phần chỉnh sửa thành viên.'}
         onSubmit={async reason => { await onRemove(target, member, reason); close(); }}/>}

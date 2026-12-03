@@ -39,13 +39,21 @@ const group = (id, name, mapId) => ({
   selectionPolicy: 'PRIORITY', allowFallback: false, description: '', roomId: null, fallbackRadiusM: 0.75,
 });
 const groups = Array.from({ length: 100 }, (_, index) => group('foreign-' + index, 'Nhóm bản đồ B ' + index, 'b'));
-groups.push(group('seed', 'Nhóm ban đầu', 'a'), group('second', 'Nhóm thứ hai', 'a'));
+groups.push(group('seed', 'Nhóm ban đầu', 'a'), { ...group('second', 'Nhóm thứ hai', 'a'), active: false });
 groups.push({ ...group('pair', 'Cặp điểm lễ tân', 'a'), roomId: 'reception', allowFallback: true, pathSearchBudgetSec: 20 });
-const members = groups.map(row => ({
+let members = groups.map(row => ({
   endpointGroupId: row.endpointGroupId, endpointId: row.mapId === 'a' ? 'inside' : 'foreign',
   mapId: row.mapId, sequenceNo: 1, active: true,
 }));
 members.push({ endpointGroupId: 'pair', endpointId: 'outside', mapId: 'a', sequenceNo: 2, active: true });
+function deletionImpact(id) {
+  const roomReferences = rooms.filter(room => room.defaultEndpointGroupId === id).length;
+  return {
+    resourceId: id, resourceType: 'ENDPOINT_GROUP', canHardDelete: roomReferences === 0,
+    blockers: roomReferences ? [`Room.default_endpoint_group_id has ${roomReferences} reference(s)`] : [],
+    dependencies: { 'EndpointGroupMember.endpoint_group_id': members.filter(member => member.endpointGroupId === id).length },
+  };
+}
 let rejectMemberEdit = false, withMembersUnavailable = false, loseMemberResponse = false, delaySecondDetail;
 await context.route('**/api/v1/**', async route => {
   const req = route.request(), method = req.method(), url = new URL(req.url());
@@ -62,6 +70,8 @@ await context.route('**/api/v1/**', async route => {
     const withInactive = url.searchParams.get('includeDeleted') === 'true';
     const visibleGroups = groups.filter(row => row.active || withInactive);
     if (resource === 'endpoint-groups' && id) {
+      if (action === 'deletion-impact') return groups.some(row => row.endpointGroupId === id)
+        ? reply(deletionImpact(id)) : reply({ message: 'Group not found' }, 404);
       if (id === 'second' && delaySecondDetail) await delaySecondDetail;
       const row = visibleGroups.find(item => item.endpointGroupId === id);
       return row ? reply(row) : reply({ message: 'Group not found' }, 404);
@@ -93,6 +103,14 @@ await context.route('**/api/v1/**', async route => {
     if (row && method === 'PUT' && !action) return reply(Object.assign(row, body));
     if (row && method === 'POST' && ['activate', 'deactivate'].includes(action)) {
       return reply(Object.assign(row, { active: action === 'activate' }));
+    }
+    if (row && method === 'DELETE' && action === 'force') {
+      assert.equal(req.headers()['x-confirm-hard-delete'], 'true');
+      const impact = deletionImpact(id);
+      if (!impact.canHardDelete) return reply({ message: impact.blockers.join(', ') }, 409);
+      groups.splice(groups.indexOf(row), 1);
+      members = members.filter(member => member.endpointGroupId !== id);
+      return reply({ resourceId: id, resourceType: 'ENDPOINT_GROUP', deleted: { EndpointGroup: 1, memberships: impact.dependencies['EndpointGroupMember.endpoint_group_id'] } });
     }
   }
   if (resource === 'endpoint-group-members') {
@@ -329,8 +347,48 @@ try {
   await confirmChange('Tạm đóng cửa phụ.');
   await expect(fallbackRow).toContainText('Đã tắt');
   await expect(region.getByText(/Để sử dụng cặp điểm/)).toBeVisible();
+
+  const details = region.getByRole('region', { name: 'Chi tiết nhóm' });
+  const deleteDialog = page.getByRole('dialog', { name: 'Xóa vĩnh viễn nhóm điểm đích' });
+  const confirmDelete = button(deleteDialog, 'Xóa vĩnh viễn');
+  const deleteReason = deleteDialog.getByLabel('Lý do xóa', { exact: true });
+  const beforeDelete = writes.length;
+  await button(details, 'Xóa vĩnh viễn').click();
+  await expect(deleteDialog).toContainText('Cặp điểm lễ tân · PAIR');
+  await expect(deleteDialog).toContainText('Có phòng đang dùng nhóm này làm nhóm mặc định.');
+  await expect(confirmDelete).toBeDisabled();
+  await button(deleteDialog, 'Hủy').click();
+  assert.equal(writes.length, beforeDelete);
+
+  await button(region, /Nhóm thứ hai/).click();
+  await button(details, 'Xóa vĩnh viễn').click();
+  await expect(deleteReason).toBeEnabled();
+  await deleteReason.fill('    ');
+  await expect(confirmDelete).toBeDisabled();
+  await deleteReason.fill('  Nhóm thử không còn sử dụng.  ');
+  const hall = rooms.find(room => room.roomId === 'hall');
+  hall.defaultEndpointGroupId = 'second';
+  await confirmDelete.click();
+  await expect(deleteDialog).toContainText('Có phòng đang dùng nhóm này làm nhóm mặc định.');
+  await expect(confirmDelete).toBeDisabled();
+  await expect(button(region, /Nhóm thứ hai/)).toBeVisible();
+
+  hall.defaultEndpointGroupId = null;
+  await button(deleteDialog, 'Kiểm tra lại').click();
+  await expect(confirmDelete).toBeEnabled();
+  await confirmDelete.click();
+  await expect(deleteDialog).toHaveCount(0);
+  assert.deepEqual(lastWrite('DELETE', 'endpoint-groups/second/force'), { reason: 'Nhóm thử không còn sử dụng.' });
+  assert.equal(writes.length, beforeDelete + 2);
+  await expect(button(region, /Nhóm thứ hai/)).toHaveCount(0);
+  assert.equal(members.some(member => member.endpointGroupId === 'second'), false);
+  await button(region, /Nhóm ban đầu/).click();
+  await expect(details.getByText('Điểm trong phòng', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(region).toBeVisible();
+  await expect(button(region, /Nhóm thứ hai/)).toHaveCount(0);
   assert.deepEqual(errors, []);
-  console.log('PASS: multi-point groups, primary/fallback groups before room creation, resume after a lost response, and existing room groups. APIs mocked.');
+  console.log('PASS: group creation and membership, room fallback pairs, and permanent deletion with dependency checks. APIs mocked.');
 } finally {
   await browser.close();
 }

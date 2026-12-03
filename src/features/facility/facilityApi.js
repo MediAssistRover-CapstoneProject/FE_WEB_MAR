@@ -25,6 +25,7 @@ export const facilityApi = {
   listEndpoints: (params, options) => catalog('endpoints', params, options),
   listEndpointGroups: (params, options) => catalog('endpoint-groups', params, options),
   getEndpointGroup: (id, params, options) => catalog(`endpoint-groups/${encodeURIComponent(id)}`, params, options),
+  getEndpointGroupDeletionImpact: (id, options) => catalog(`endpoint-groups/${encodeURIComponent(id)}/deletion-impact`, {}, options),
   listEndpointGroupMembers: (params, options) => catalog('endpoint-group-members', params, options),
   getMapArtifact: (id) => apiRequest(`/api/v1/maps/${id}/artifact-metadata`),
   getMapImageMetadata: (id, options) => apiRequest(`/api/v1/maps/${id}/image-metadata`, options),
@@ -41,6 +42,15 @@ export const facilityApi = {
   updateEndpointGroup: (id, body) => apiRequest(`/api/v1/endpoint-groups/${encodeURIComponent(id)}`, { method: 'PUT', body }),
   activateEndpointGroup: (id, reason) => apiRequest(`/api/v1/endpoint-groups/${encodeURIComponent(id)}/activate`, { method: 'POST', body: { reason }, retry: false }),
   deactivateEndpointGroup: (id, reason) => apiRequest(`/api/v1/endpoint-groups/${encodeURIComponent(id)}/deactivate`, { method: 'POST', body: { reason }, retry: false }),
+  deleteEndpointGroup: async (id, reason) => {
+    const result = await apiRequest(`/api/v1/endpoint-groups/${encodeURIComponent(id)}/force`, {
+      method: 'DELETE', headers: { 'X-Confirm-Hard-Delete': 'true' }, body: { reason }, retry: false,
+    });
+    if (result?.resourceId !== id || result?.resourceType !== 'ENDPOINT_GROUP' || result?.deleted?.EndpointGroup !== 1) {
+      throw Object.assign(new Error('Không xác nhận được kết quả xóa nhóm. Tải lại dữ liệu để kiểm tra.'), { uncertain: true });
+    }
+    return result;
+  },
   createEndpointGroupMember: (body) => apiRequest('/api/v1/endpoint-group-members', { method: 'POST', body }),
   updateEndpointGroupMember: (groupId, endpointId, body) => apiRequest(`/api/v1/endpoint-group-members/${encodeURIComponent(groupId)}/${encodeURIComponent(endpointId)}`, { method: 'PUT', body }),
   removeEndpointGroupMember: (groupId, endpointId, reason = 'Ngừng sử dụng điểm thành viên trong nhóm.') => apiRequest(`/api/v1/endpoint-group-members/${encodeURIComponent(groupId)}/${encodeURIComponent(endpointId)}`, { method: 'DELETE', body: { reason }, retry: false }),

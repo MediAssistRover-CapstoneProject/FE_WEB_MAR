@@ -29,6 +29,10 @@
 .eg-workspace .eg-button:hover:not(:disabled), .eg-workspace .pt-icon-btn:hover:not(:disabled) { background: #f1f6fc; border-color: #a5bad5; }
 .eg-workspace .eg-primary { background: var(--eg-blue); border-color: var(--eg-blue); color: white; }
 .eg-workspace .eg-primary:hover:not(:disabled) { background: #194fae; border-color: #194fae; }
+.eg-workspace .eg-danger { border-color: #e9bcc1; color: #a42132; }
+.eg-workspace .eg-danger:hover:not(:disabled) { background: #fff1f2; border-color: #d6838e; }
+.eg-workspace .eg-delete-confirm { background: #b42332; border-color: #b42332; color: white; }
+.eg-workspace .eg-delete-confirm:hover:not(:disabled) { background: #96202c; border-color: #96202c; }
 .eg-columns { display: grid; grid-template-columns: minmax(224px, 28%) minmax(0, 1fr); align-items: start; gap: 12px; margin-top: 12px; }
 .eg-sidebar { min-width: 0; padding: 19px 16px; border: 1px solid var(--eg-line); border-radius: 12px; background: #f8fafd; }
 .eg-workspace .eg-sidebar-heading h4, .eg-members-heading h5 { margin: 0; font-size: 15px; }
@@ -110,6 +114,7 @@
 .eg-form input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--eg-blue); }
 .eg-actions { justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--eg-line); }
 .eg-form .eg-note, .eg-note, .eg-load { color: var(--eg-muted); }
+.eg-delete-blockers { margin: 6px 0 0; padding-left: 20px; }
 .eg-create-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); align-items: start; gap: 20px; }
 .eg-create-layout .eg-fields { grid-template-columns: 1fr; }
 .eg-picker-fields { min-width: 0; margin: 0; padding: 0; border: 0; }

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { API_SELECTION_POLICIES } from '../../features/facility/endpointGroups.js';
 import { PATH_SEARCH_BUDGET, validPathSearchBudget } from '../../features/facility/facilityContract.js';
 import { Icon } from './patrol/PatrolUi.jsx';
@@ -38,13 +38,15 @@ function useSubmission(onSubmit, busy) {
   return { disabled, pending, uncertain, error, submit };
 }
 
-function FormActions({ submission, valid, onCancel, label, cancelLabel = 'Hủy' }) {
+function FormActions({ submission, valid, onCancel, label, cancelLabel = 'Hủy', destructive = false }) {
   const { disabled, pending, uncertain, error } = submission;
+  const buttonClass = destructive ? 'eg-delete-confirm' : 'eg-primary';
+  const pendingLabel = destructive ? 'Đang xóa…' : 'Đang lưu…';
   return <>
     {error && <p className="eg-error" role="alert">{error}</p>}
     <div className="eg-actions">
       <button type="button" className="eg-button" disabled={disabled} onClick={onCancel}>{uncertain ? 'Quay lại danh sách' : cancelLabel}</button>
-      <button type="submit" className="eg-button eg-primary" disabled={disabled || uncertain || !valid}>{pending ? 'Đang lưu…' : label}</button>
+      <button type="submit" className={`eg-button ${buttonClass}`} disabled={disabled || uncertain || !valid}>{pending ? pendingLabel : label}</button>
     </div>
   </>;
 }
@@ -235,19 +237,62 @@ export function MemberForm({ group, member, endpoints, busy, onSubmit, onCancel 
   </form>;
 }
 
-export function ReasonForm({ prompt, busy, onSubmit, onCancel }) {
+export function ReasonForm({ prompt, children, busy, onSubmit, onCancel, canSubmit = true, destructive = false }) {
   const [reason, setReason] = useState('');
   const submission = useSubmission(onSubmit, busy);
   const trimmed = reason.trim();
-  const valid = trimmed.length >= 5 && trimmed.length <= 500;
-  return <form className="eg-form" aria-label="Xác nhận thay đổi trạng thái" onSubmit={event => submission.submit(event, trimmed, valid)}>
+  const valid = canSubmit && trimmed.length >= 5 && trimmed.length <= 500;
+  return <form className="eg-form" aria-label={destructive ? 'Xác nhận xóa nhóm' : 'Xác nhận thay đổi trạng thái'} onSubmit={event => submission.submit(event, trimmed, valid)}>
     {prompt && <p className="eg-note">{prompt}</p>}
-    <fieldset className="eg-fields" disabled={submission.disabled || submission.uncertain}>
-      <label className="eg-wide">Lý do
+    {children}
+    <fieldset className="eg-fields" disabled={submission.disabled || submission.uncertain || !canSubmit}>
+      <label className="eg-wide">{destructive ? 'Lý do xóa' : 'Lý do'}
         <textarea rows={3} required minLength={5} maxLength={500} placeholder="Nhập từ 5 đến 500 ký tự"
           value={reason} onChange={event => setReason(event.target.value)} />
       </label>
     </fieldset>
-    <FormActions submission={submission} valid={valid} onCancel={onCancel} label="Xác nhận" />
+    <FormActions submission={submission} valid={valid} onCancel={onCancel} label={destructive ? 'Xóa vĩnh viễn' : 'Xác nhận'} destructive={destructive} />
   </form>;
+}
+
+export function DeleteGroupForm({ groupId, loadImpact, busy, onSubmit, onCancel }) {
+  const [check, setCheck] = useState(null);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    loadImpact(groupId, { signal: controller.signal }).then(impact => {
+      if (impact?.resourceId !== groupId || impact.resourceType !== 'ENDPOINT_GROUP'
+        || typeof impact.canHardDelete !== 'boolean' || !Array.isArray(impact.blockers)
+        || impact.blockers.some(message => typeof message !== 'string')) {
+        throw new Error('Dữ liệu kiểm tra trả về không khớp với nhóm đã chọn.');
+      }
+      if (!controller.signal.aborted) setCheck({ impact });
+    }).catch(error => {
+      if (!controller.signal.aborted) setCheck({ error: error.message || 'Chưa nhận được kết quả từ máy chủ.' });
+    });
+    return () => controller.abort();
+  }, [groupId, loadImpact, revision]);
+
+  const checkAgain = () => { setCheck(null); setRevision(value => value + 1); };
+  const canDelete = check?.impact?.canHardDelete === true;
+  const remove = async reason => {
+    try {
+      await onSubmit(reason);
+    } catch (error) {
+      if (error.status === 409) checkAgain();
+      throw error;
+    }
+  };
+  return <ReasonForm destructive canSubmit={canDelete} busy={busy} onSubmit={remove} onCancel={onCancel}
+    prompt="Xóa vĩnh viễn nhóm này và các liên kết thành viên.">
+    {!check && <p className="eg-note" role="status">Đang kiểm tra liên kết của nhóm…</p>}
+    {check?.error && <p className="eg-error" role="alert">Không kiểm tra được liên kết của nhóm. {check.error}</p>}
+    {check?.impact && !canDelete && <div className="eg-error" role="alert">
+      <strong>Nhóm đang có liên kết chặn xóa.</strong>
+      <ul className="eg-delete-blockers">{check.impact.blockers.map(message => <li key={message}>
+        {message.startsWith('Room.default_endpoint_group_id ') ? 'Có phòng đang dùng nhóm này làm nhóm mặc định.' : message}
+      </li>)}</ul>
+    </div>}
+    {check && !canDelete && <div><button type="button" className="eg-button" disabled={busy} onClick={checkAgain}>Kiểm tra lại</button></div>}
+  </ReasonForm>;
 }
