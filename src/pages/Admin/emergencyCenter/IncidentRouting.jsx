@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getSession } from '../../../features/auth/session.js';
+import { getSession } from '../../../shared/session/session.js';
 import { getIncidentRouting, retryIncidentRouting, emergencyError } from '../../../features/operations/emergencyApi.js';
 import { canRetryIncidentRouting, SOS_ROUTING_REASONS } from '../../../features/operations/emergencyCenter.js';
 

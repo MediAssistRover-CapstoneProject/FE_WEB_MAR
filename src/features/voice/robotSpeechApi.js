@@ -1,4 +1,4 @@
-import { apiRequest } from '../api/client.js';
+import { apiRequest } from '../../shared/api/client.js';
 
 export const robotVoices = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse', 'marin', 'cedar'];
 

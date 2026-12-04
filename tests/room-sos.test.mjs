@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newRoomForm, roomForm, roomPayload, hydrateRoomFeatures } from '../src/features/facility/roomEditing.js';
 import { presentationIssues } from '../src/features/facility/mapPresentation.js';
-import { settingPayload, settingSpecs } from '../src/features/admin/systemSettings.js';
+import { settingPayload, settingSpecs } from '../src/features/admin/settings/systemSettings.js';
 import { roomTypePatch } from '../src/features/facility/roomDefaults.js';
 
 test('selecting SOS suggests a unique SOS code across inactive rooms, floors and unsaved map shapes', () => {

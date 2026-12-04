@@ -1,5 +1,4 @@
-import { Field } from './DesignerControls.jsx';
-import { JsonField } from './DesignerFields.jsx';
+import { Field, JsonField } from '../../../features/workflows/components/WorkflowFields.jsx';
 import ReferencePicker from './ReferencePicker.jsx';
 import { inputRef } from '../../../features/workflows/designer/designerModel.js';
 import { variableFitsField } from '../../../features/workflows/designer/stepCatalog.js';

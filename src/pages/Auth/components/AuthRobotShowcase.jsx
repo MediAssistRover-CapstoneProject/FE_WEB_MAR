@@ -1,4 +1,4 @@
-import RobotIllustration from '../../../components/RobotIllustration.jsx';
+import RobotIllustration from '../../../shared/ui/RobotIllustration.jsx';
 
 export default function AuthRobotShowcase() {
   return <div className="auth-stage">

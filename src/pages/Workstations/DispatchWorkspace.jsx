@@ -1,7 +1,7 @@
 import { Navigate, useSearchParams } from 'react-router-dom';
 import MapDispatch from './MapDispatch.jsx';
 import ServerDispatch from './ServerDispatch.jsx';
-import SpeechAnnouncement from '../Admin/robotOperations/SpeechAnnouncement.jsx';
+import SpeechAnnouncement from '../../features/voice/SpeechAnnouncement.jsx';
 
 const modes = [
   { id: 'server', label: 'Bản đồ máy chủ' },

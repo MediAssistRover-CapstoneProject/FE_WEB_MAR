@@ -1,9 +1,9 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { useStaffAlertEvents } from '../../../features/monitoring/useStaffAlertEvents.js';
 import { useRef, useState } from 'react';
-import { getSession } from '../../../features/auth/session.js';
-import { callBackend } from '../../../features/api/backendApi.js';
-import { vi } from '../../../i18n/vi.js';
+import { getSession } from '../../../shared/session/session.js';
+import { callBackend } from '../../../shared/api/contractRequest.js';
+import { vi } from '../../../shared/i18n/vi.js';
 import { alertSignature, alertStates, availableAlertActions, batteryAlertTypes, dateQuery, newerAlert, notificationLabels, severityLabels } from '../../../features/monitoring/monitoringModel.js';
 import { readAlertPage } from '../../../features/monitoring/monitoringApi.js';
 import { batteryDetailsUrl } from '../../../features/robotOperations/batteryPolicy.js';

@@ -1,12 +1,12 @@
 // Isolated manual UI fixture. No request may reach the real BE.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
-import WorkflowsPage from '../src/pages/Workflows/WorkflowDesignerPage.jsx';
-import AdminApp from '../src/pages/Admin/AdminApp.jsx';
+import { MemoryRouter } from 'react-router-dom';
+import App from '../src/app/App.jsx';
+import '../src/app/styles/base.css';
 import { workflowApi } from '../src/features/workflows/workflowApi.js';
 import { buildPatrolGraph } from '../src/features/workflows/patrolWorkflowModel.js';
-import { createDraft, saveMap, STORAGE_KEY } from '../src/pages/Admin/mapStudioModel.js';
+import { createDraft, saveMap, STORAGE_KEY } from '../src/features/maps/local/mapDraft.js';
 
 // Isolated origin 5175 only; never seed the user's application on 5173.
 if (location.port !== '5175') throw new Error('Open fixture on isolated port 5175');
@@ -42,4 +42,4 @@ Object.assign(workflowApi, {
   validate: async () => { detail.workflow.status = 'VALIDATED'; save(); return { warnings: [] }; },
   publish: async () => { detail.workflow.status = 'PUBLISHED'; detail.workflow.acceptsNewJobs = true; save(); return detail.workflow; },
 });
-createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/workflows']}><Routes><Route path="/workflows" element={<WorkflowsPage />} /><Route path="/admin" element={<AdminApp />} /></Routes></MemoryRouter>);
+createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/workflows']}><App /></MemoryRouter>);

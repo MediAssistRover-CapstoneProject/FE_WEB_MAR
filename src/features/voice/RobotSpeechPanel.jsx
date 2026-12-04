@@ -1,4 +1,4 @@
-import { confirmAction } from '../../components/appDialog.js';
+import { confirmAction } from '../../shared/ui/appDialog.js';
 import { useEffect, useRef, useState } from 'react';
 import { robotSpeechApi, robotVoices, speechFailure, speechProfileError } from './robotSpeechApi.js';
 import './robotSpeech.css';

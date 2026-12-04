@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { jobPresentation, jobProblem, statusInfo, durationLabel } from '../../../features/operations/liveOperations.js';
-import { vi } from '../../../i18n/vi.js';
+import { vi } from '../../../shared/i18n/vi.js';
 import './jobTechnicalPanel.css';
 
 const present = value => value !== undefined && value !== null && value !== '';

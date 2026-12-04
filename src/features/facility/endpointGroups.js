@@ -1,12 +1,5 @@
 export const API_SELECTION_POLICIES = { PRIORITY: 'Theo thứ tự ưu tiên', NEAREST_REACHABLE: 'Gần robot trước' };
 export const SELECTION_POLICIES = { ...API_SELECTION_POLICIES, FURTHEST: 'Xa robot trước', BALANCED: 'Cân bằng lượt phục vụ' };
-export const POLICY_HELP = {
-  PRIORITY:'Ưu tiên thành viên có số thứ tự nhỏ hơn; bỏ qua điểm tắt, không tiếp cận được hoặc đang bận.',
-  NEAREST_REACHABLE:'Xếp theo khoảng cách thẳng gần nhất, rồi kiểm tra đường đi. Không dùng chiều dài tuyến để thay thế khoảng cách thẳng.',
-  FURTHEST:'Xếp theo khoảng cách thẳng xa nhất, rồi kiểm tra đường đi. Áp dụng trong mô phỏng trình duyệt.',
-  BALANCED:'Chọn điểm có ít lượt phục vụ hoàn tất nhất trong phiên này; hòa thì theo thứ tự thành viên. Kiểm tra tuyến không làm tăng lượt. Tải lại trang sẽ bắt đầu phiên mới.',
-};
-
 export function isPriorityFallbackPair(group, orderedActiveMembers) {
   return group.selectionPolicy === 'PRIORITY' && group.allowFallback === true && orderedActiveMembers.length === 2
     && orderedActiveMembers[0].sequenceNo === 1 && orderedActiveMembers[1].sequenceNo === 2

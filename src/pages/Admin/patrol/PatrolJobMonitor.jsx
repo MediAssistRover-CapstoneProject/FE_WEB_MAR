@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 import { patrolApi } from '../../../features/patrol/patrolApi.js';
 import { HOLD_LABELS, OPEN_PATROL_STATUSES, jobStatus, jobStopPending, patrolHoldSummary, patrolJobCheckpoints } from '../../../features/patrol/patrolModel.js';
-import { Button, Empty, Icon, Modal } from './PatrolUi.jsx';
-import BrandMark from '../../../components/BrandMark.jsx';
+import { Button, Empty, Icon, Modal } from '../../../shared/ui/WorkspaceControls.jsx';
+import BrandMark from '../../../shared/ui/BrandMark.jsx';
 
 const phaseLabels = {
   MOVE: 'Di chuyển đến điểm',

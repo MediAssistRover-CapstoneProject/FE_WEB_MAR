@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { readCatalog } from '../api/backendApi.js';
+import { readCatalog } from '../../shared/api/contractRequest.js';
 import { nextRoomCode } from './roomDefaults.js';
 
 export function useRoomCodeSuggestion(enabled) {

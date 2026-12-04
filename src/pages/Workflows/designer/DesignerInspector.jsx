@@ -6,7 +6,8 @@ import { outputsForStep } from '../../../features/workflows/designer/stepOutputs
 import { branchesOnResult, isCloseRequest, stepBehaviour, stepSuccessLabel } from '../../../features/workflows/designer/designerPresentation.js';
 import ParameterField from './DesignerParameterField.jsx';
 import StepRuntimeSummary from './StepRuntimeSummary.jsx';
-import { ConditionFields, Field, JsonField } from './DesignerFields.jsx';
+import { ConditionFields } from './DesignerFields.jsx';
+import { Field, JsonField } from '../../../features/workflows/components/WorkflowFields.jsx';
 
 const variableKinds = { string: 'Chuỗi', number: 'Số', integer: 'Số nguyên', boolean: 'Đúng / sai', select: 'Lựa chọn', map: 'Bản đồ', endpoint: 'Điểm đến', object: 'Đối tượng JSON', array: 'Mảng JSON' };
 const fieldIsDiscriminator = (type, key) => !!stepCatalog[type]?.fields.find(field => field.key === key)?.fixed;

@@ -1,5 +1,5 @@
 import { operationSummary, selectedStep, statusInfo, stepSummary } from './liveOperations.js';
-import { vi } from '../../i18n/vi.js';
+import { vi } from '../../shared/i18n/vi.js';
 
 export function missionProgress(detail, catalogs = {}) {
   const job = detail?.job;

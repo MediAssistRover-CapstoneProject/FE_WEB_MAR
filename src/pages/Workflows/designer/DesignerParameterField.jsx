@@ -1,7 +1,8 @@
-import { promptValue } from '../../../components/appDialog.js';
+import { promptValue } from '../../../shared/ui/appDialog.js';
 import { copy, effectiveParams, inputRef } from '../../../features/workflows/designer/designerModel.js';
 import { variableFitsField } from '../../../features/workflows/designer/stepCatalog.js';
-import { Field, ConditionFields } from './DesignerFields.jsx';
+import { ConditionFields } from './DesignerFields.jsx';
+import { Field } from '../../../features/workflows/components/WorkflowFields.jsx';
 import ValueBinding from './ValueBinding.jsx';
 import StructuredEditor from './StructuredEditors.jsx';
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mqttChange, retentionSpec, settingPayload, settingSpecs } from '../src/features/admin/systemSettings.js';
-import { createSystemSettingsApi } from '../src/features/admin/systemSettingsApi.js';
+import { mqttChange, retentionSpec, settingPayload, settingSpecs } from '../src/features/admin/settings/systemSettings.js';
+import { createSystemSettingsApi } from '../src/features/admin/settings/systemSettingsApi.js';
 
 test('numeric overrides respect the bounds the backend actually reads', () => {
   const key = 'operations.robot_offline_threshold_seconds', spec = settingSpecs[key];

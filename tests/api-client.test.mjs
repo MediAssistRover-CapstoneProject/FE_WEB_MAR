@@ -1,7 +1,9 @@
 import test, { beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { apiRequest } from '../src/features/api/client.js';
-import { createSession, clearSession, getSession } from '../src/features/auth/session.js';
+import { apiRequest } from '../src/shared/api/client.js';
+import { createDemoSession, createSession, clearSession, getSession } from '../src/shared/session/session.js';
+import { logoutSession } from '../src/features/auth/logoutSession.js';
+import { callBackend, readCatalog } from '../src/features/facility/operationalCatalog.js';
 const storage = new Map();
 globalThis.sessionStorage = { getItem: key => storage.get(key), setItem: (k, v) => storage.set(k, v), removeItem: key => storage.delete(key) };
 globalThis.localStorage = globalThis.sessionStorage;
@@ -69,6 +71,40 @@ test('no recursive retry, no refresh on 403, cancellation stays cancellation', a
 test('refresh completion cannot revive a logged-out session', async () => {
   globalThis.fetch = async url => { if (url.endsWith('/auth/refresh')) { clearSession(); return json({ accessToken: 'new' }); } return json({}, 401); };
   await assert.rejects(apiRequest('/api/v1/jobs')); assert.equal(getSession(), null);
+});
+
+test('shared logout requests revocation of the current refresh token and clears the session even offline', async () => {
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ path: new URL(url).pathname, method: options.method, body: JSON.parse(options.body) });
+    throw new TypeError('offline');
+  };
+  await logoutSession();
+  assert.deepEqual(calls, [{ path: '/api/v1/auth/logout', method: 'POST', body: { refreshToken: 'refresh-old' } }]);
+  assert.equal(getSession(), null);
+});
+
+test('shared logout closes a demo session locally', async () => {
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return json({}); };
+  createDemoSession({ role: 'ADMIN' });
+  await logoutSession();
+  assert.equal(calls, 0);
+  assert.equal(getSession(), null);
+});
+
+test('room page and catalog use operational rooms by default and raw server rows in maintenance mode', async () => {
+  const available = { roomId: 'operational', active: true, operational: true };
+  const rows = [available, { roomId: 'unavailable', active: true, operational: false }];
+  globalThis.fetch = async url => {
+    assert.equal(new URL(url).pathname, '/api/v1/rooms');
+    return json({ content: rows, totalPages: 1, last: true });
+  };
+  const rooms = 'GET /api/v1/rooms';
+  assert.deepEqual((await callBackend(rooms)).content, [available]);
+  assert.deepEqual(await readCatalog(rooms), [available]);
+  assert.deepEqual((await callBackend(rooms, { query: { includeDeleted: 'true' } })).content, rows);
+  assert.deepEqual(await readCatalog(rooms, { query: { includeDeleted: true } }), rows);
 });
 
 test('lowercase console headers produce exactly one JSON Content-Type', async () => {

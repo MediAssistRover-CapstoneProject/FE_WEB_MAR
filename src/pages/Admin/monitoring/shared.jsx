@@ -1,8 +1,8 @@
 import { Children, cloneElement, isValidElement, useEffect, useId, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '../liveOperations/OperationsIcon.jsx';
-import RecordDetails, { displayValue } from '../backend/RecordDetails.jsx';
-import { vi } from '../../../i18n/vi.js';
+import RecordDetails, { displayValue } from '../resources/RecordDetails.jsx';
+import { vi } from '../../../shared/i18n/vi.js';
 import { alertStates, severityLabels } from '../../../features/monitoring/monitoringModel.js';
 
 export const stamp = value => value != null && Number.isFinite(new Date(value).getTime()) ? new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : 'Chưa ghi nhận';

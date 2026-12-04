@@ -66,7 +66,7 @@ try {
   assert.equal(calls.filter(call => call.method !== 'GET').length, 0, 'Loading and choosing do not send robot commands');
   await button('Tạo nhiệm vụ quét').click();
   await button('↑ Tiến').waitFor();
-  await page.waitForFunction(() => !Array.from(document.querySelectorAll('button')).find(node => node.textContent === '↑ Tiến').disabled);
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('button')).find(node => node.textContent === '↑ Tiến')?.disabled === false);
   assert.deepEqual(calls.find(call => call.path.endsWith('/mapping-jobs')).body, { workflowId: 'map-workflow', robotId: 'robot-1', floorId: 'floor-1', mapName: 'Map kiểm thử' });
 
   await button('↑ Tiến').focus();
@@ -102,10 +102,10 @@ try {
   await page.getByLabel('Nội dung thông báo').waitFor();
   assert.equal(await button('Quét & điều khiển').count(), 0);
   await page.goto(base + '/admin/map?stage=scan');
-  await page.waitForFunction(() => !Array.from(document.querySelectorAll('button')).find(node => node.textContent === '↑ Tiến').disabled);
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('button')).find(node => node.textContent === '↑ Tiến')?.disabled === false);
   assert.equal(calls.filter(call => call.path.endsWith('/mapping-jobs')).length, 1, 'Returning resumes tracking without creating another job');
   online = false;
-  await page.waitForFunction(() => Array.from(document.querySelectorAll('button')).find(node => node.textContent === '↑ Tiến').disabled);
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('button')).find(node => node.textContent === '↑ Tiến')?.disabled === true);
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await page.screenshot({ path: '.workstation-build/workstation-control/mobile.png', fullPage: true });

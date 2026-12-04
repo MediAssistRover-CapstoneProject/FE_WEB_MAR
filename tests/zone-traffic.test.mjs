@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createDraft,zoneError,endpointError,saveMap,loadDraft,pointAllowed} from '../src/pages/Admin/mapStudioModel.js';
-import {ZONE_TYPES} from '../src/pages/Admin/zoneCatalog.js';
-import {findRoute,createDispatchPlan,travelSpeed} from '../src/pages/Workstations/mapDispatchModel.js';
+import {createDraft,zoneError,endpointError,saveMap,loadDraft,pointAllowed} from '../src/features/maps/local/mapDraft.js';
+import {ZONE_TYPES} from '../src/features/maps/local/zoneCatalog.js';
+import {findRoute,createDispatchPlan,travelSpeed} from '../src/features/maps/local/dispatchPlan.js';
 
 const rect=(id,type,x,y,w,h)=>({id,name:id,type,points:[{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h}],speed:.3});
 const base=()=>({...createDraft(),scan:{status:'complete',progress:100},endpoints:[

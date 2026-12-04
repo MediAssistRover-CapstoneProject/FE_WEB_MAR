@@ -133,7 +133,7 @@ try {
   await page.evaluate(async () => {
     const { newDocument, fingerprint } = await import('/src/features/workflows/designer/designerModel.js');
     const { designerStorageKey, writeDraft } = await import('/src/features/workflows/designer/designerStorage.js');
-    const { API_BASE_URL } = await import('/src/features/api/client.js');
+    const { API_BASE_URL } = await import('/src/shared/api/client.js');
     const document = newDocument(); document.workflow.workflowId = 'draft';
     const key = designerStorageKey(API_BASE_URL, { accountId: 'speech-test' });
     writeDraft(localStorage, key, { document, syncFingerprint: fingerprint(document) });

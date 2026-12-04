@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import contract from '../src/features/api/backendContract.json' with { type: 'json' };
-import { vi } from '../src/i18n/vi.js';
-import { fieldLabels, fieldLabel, recordTitle, recordStatus, settingDisplayValue, statusTone, resources } from '../src/features/api/workspaceCatalog.js';
-import { buildRequest } from '../src/features/api/contract.js';
+import contract from '../src/shared/api/backendContract.json' with { type: 'json' };
+import { vi } from '../src/shared/i18n/vi.js';
+import { fieldLabels, fieldLabel, recordTitle, recordStatus, settingDisplayValue, statusTone, resources } from '../src/features/admin/workspace/workspaceCatalog.js';
+import { buildRequest } from '../src/shared/api/contract.js';
 
 test('retention policies and metadata lists have distinct domain titles and correct identities', () => {
   const datasets = ['alert_recipient', 'alert', 'emergency_incident', 'detection_event', 'job_event', 'robot_status_history', 'robot_location_history', 'crowd_density_record', 'heatmap_record', 'audit_log'];

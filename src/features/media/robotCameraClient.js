@@ -1,5 +1,5 @@
-import { apiRequest, API_BASE_URL } from '../api/client.js';
-import { getSession } from '../auth/session.js';
+import { apiRequest, API_BASE_URL } from '../../shared/api/client.js';
+import { getSession } from '../../shared/session/session.js';
 import { RobotCameraConnection } from './robotCamera.js';
 
 const connections = new Map(), closing = new Map();

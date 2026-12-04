@@ -1,4 +1,4 @@
-import { apiRequest } from '../api/client.js';
+import { apiRequest } from '../../shared/api/client.js';
 import { doorFitsMap, doorGeometry } from './doorGeometry.js';
 import { DEFAULT_ROOM_DEPARTMENT_CODE, isSosRoom } from './roomDefaults.js';
 

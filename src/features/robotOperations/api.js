@@ -1,5 +1,5 @@
-import { apiRequest, API_BASE_URL } from '../api/client.js';
-import { getSession } from '../auth/session.js';
+import { apiRequest, API_BASE_URL } from '../../shared/api/client.js';
+import { getSession } from '../../shared/session/session.js';
 import { eligibleWorkflows } from './model.js';
 
 export const request = (path, options = {}) => apiRequest(path, { ...options, signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000) });

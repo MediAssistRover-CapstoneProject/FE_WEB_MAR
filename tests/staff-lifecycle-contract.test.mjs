@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRequest, prepareBody, operations, canUse } from '../src/features/api/contract.js';
+import { buildRequest, prepareBody, operations, canUse } from '../src/shared/api/contract.js';
 test('staff reads explicitly include deactivated profiles', () => {
   for (const key of ['GET /api/v1/admin/staff', 'GET /api/v1/admin/staff/{id}']) {
     assert.match(buildRequest(key, { path: { id: 'staff-id' }, query: { includeDeleted: true } }).url, /includeDeleted=true/);

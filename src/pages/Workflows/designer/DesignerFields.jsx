@@ -1,20 +1,7 @@
-import { useEffect, useState } from 'react';
 import { operators } from '../../../features/workflows/designer/stepCatalog.js';
-import { Field } from './DesignerControls.jsx';
+import { Field, JsonField } from '../../../features/workflows/components/WorkflowFields.jsx';
 import ReferencePicker from './ReferencePicker.jsx';
 import { referenceValueKind } from '../../../features/workflows/designer/referenceOptions.js';
-export { Field } from './DesignerControls.jsx';
-
-export function JsonField({ label, value, raw, onChange, disabled, help }) {
-  const canonical = JSON.stringify(value, null, 2) ?? '';
-  const [text, setText] = useState(raw ?? canonical), [error, setError] = useState('');
-  useEffect(() => { if (raw !== undefined) { setText(raw); setError('JSON chưa hợp lệ'); return; } setText(current => { try { return JSON.stringify(JSON.parse(current)) === JSON.stringify(value) ? current : canonical; } catch { return canonical; } }); setError(''); }, [canonical, raw]);
-  return <Field label={label} help={help}><textarea aria-label={label} className="wfd-json" spellCheck={false} value={text} disabled={disabled} onChange={event => {
-    const next = event.target.value; setText(next);
-    try { const parsed = next.trim() ? JSON.parse(next) : undefined; setError(''); onChange(parsed, undefined); }
-    catch { setError('JSON chưa hợp lệ'); onChange(value, next); }
-  }} />{error && <small role="alert" className="wfd-error">{error}</small>}</Field>;
-}
 
 export function ConditionFields({ value = {}, onChange, disabled, document, currentNode, includeSelf = false }) {
   value = value && typeof value === 'object' && !Array.isArray(value) ? value : {};

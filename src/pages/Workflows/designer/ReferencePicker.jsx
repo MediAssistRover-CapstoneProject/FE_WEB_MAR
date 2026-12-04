@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Field } from './DesignerControls.jsx';
+import { Field } from '../../../features/workflows/components/WorkflowFields.jsx';
 import { parseReference, pointerEscape, referenceOptions } from '../../../features/workflows/designer/referenceOptions.js';
 import { variableFitsField } from '../../../features/workflows/designer/stepCatalog.js';
 

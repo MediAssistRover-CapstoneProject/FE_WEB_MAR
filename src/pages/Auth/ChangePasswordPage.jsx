@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { changePassword, logout } from '../../features/auth/authApi.js';
-import { clearSession, getRefreshToken } from '../../features/auth/session.js';
-import { AuthButton, AuthField, AuthShell } from './components/AuthUi.jsx';
-import './AuthFlows.jsx';
+import { changePassword } from '../../features/auth/authApi.js';
+import { logoutSession } from '../../features/auth/logoutSession.js';
+import { clearSession } from '../../shared/session/session.js';
+import { AuthButton, AuthField } from './components/AuthControls.jsx';
+import AuthShell from './components/AuthShell.jsx';
 
 export default function ChangePasswordPage() {
   const navigate = useNavigate(), lock = useRef(false);
@@ -25,8 +26,8 @@ export default function ChangePasswordPage() {
   };
   const signOut = async () => {
     if (lock.current) return; lock.current = true; setBusy(true);
-    try { await logout(getRefreshToken()); } catch { /* Local logout must still work. */ }
-    finally { clearSession(); navigate('/login', { replace: true }); }
+    await logoutSession();
+    navigate('/login', { replace: true });
   };
   return <AuthShell><form className="auth-form" onSubmit={submit}>
     <h2>Đổi mật khẩu</h2><p className="auth-description">Tài khoản cần đổi mật khẩu trước khi sử dụng hệ thống.</p>

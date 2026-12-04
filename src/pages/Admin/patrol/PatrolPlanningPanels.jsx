@@ -3,9 +3,9 @@ import { Link } from 'react-router-dom';
 import { patrolApi } from '../../../features/patrol/patrolApi.js';
 import { isPatrolWorkflow, patrolCheckpointLabel, patrolTemplateCount, scheduleTime, SENSING_OPTIONS } from '../../../features/patrol/patrolModel.js';
 import PatrolMapPreview from './PatrolMapPreview.jsx';
-import { Button, Empty, Icon } from './PatrolUi.jsx';
+import { Button, Empty, Icon } from '../../../shared/ui/WorkspaceControls.jsx';
 import PatrolScheduleDialog from './PatrolScheduleDialog.jsx';
-import BrandMark from '../../../components/BrandMark.jsx';
+import BrandMark from '../../../shared/ui/BrandMark.jsx';
 
 export const robotName = robot => robot?.robotName || robot?.robotCode || 'Chưa phân công';
 export const roundLabel = route => route?.continuous ? 'Liên tục đến khi dừng' : `${route?.repeatCount ?? 1} vòng`;

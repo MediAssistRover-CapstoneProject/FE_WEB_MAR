@@ -1,0 +1,38 @@
+.pt-icon{width:19px;height:19px;flex:0 0 auto;display:inline-block;vertical-align:middle}
+.pt-btn{min-height:40px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid #d4deec;border-radius:8px;padding:9px 14px;background:#fff;color:#304968;font:inherit;font-size:12px;line-height:1.5;font-weight:600;cursor:pointer;box-shadow:none;text-decoration:none;transition:background .15s,border-color .15s}
+.pt-btn:hover:not(:disabled){background:#f4f8ff;border-color:#9dbdf1}
+.pt-btn:disabled{opacity:.5;cursor:not-allowed}
+.pt-btn .pt-icon{width:16px;height:16px}
+.pt-btn-primary{color:#fff;background:var(--pt-blue);border-color:var(--pt-blue)}
+.pt-btn-primary:hover:not(:disabled){background:#216be0;border-color:#216be0}
+.pt-btn-danger{color:#d14452;border-color:#f1cbd0;background:#fff}
+.pt-btn-danger:hover:not(:disabled){background:#fff3f4;border-color:#e799a3}
+.pt-btn-danger-solid{background:#df4657;border-color:#df4657;color:white}
+.pt-btn-danger-solid:hover:not(:disabled){background:#c63647;border-color:#c63647}
+.pt-icon-btn{min-width:32px;min-height:32px;padding:5px;border-color:transparent;background:transparent;flex:0 0 auto}
+.pt-icon-btn>span:empty{display:none}
+.pt-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:37px 22px;min-height:180px}
+.pt-empty-icon{width:46px;height:46px;display:grid;place-items:center;border-radius:13px;background:#f0f5fc;color:#9ab2d4;margin-bottom:3px}
+.pt-empty strong{font-size:13px;color:#7087a5;font-weight:600}
+.pt-empty p{font-size:11px;max-width:440px;line-height:1.8;color:#9aabbe}
+.pt-dialog{font-family:Inter,Arial,sans-serif;color:var(--pt-ink,#183252);border:1px solid #dce5f1;border-radius:15px;padding:0;width:min(520px,calc(100vw - 28px));max-height:calc(100dvh - 36px);overflow:auto;box-shadow:0 24px 80px #0e2a4d25;background:#fff}
+.pt-dialog-wide{width:min(790px,calc(100vw - 28px))}
+.pt-dialog::backdrop{background:#122c4a66;backdrop-filter:blur(3px)}
+.pt-dialog-inner{min-width:0}
+.pt-dialog-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:15px;padding:22px 25px;border-bottom:1px solid #e9eef5;background:#fff;position:sticky;top:0;z-index:2}
+.pt-dialog-heading h3{font-size:18px;margin:0;letter-spacing:-.4px}
+.pt-dialog-heading p{font-size:11px;color:#8b9db4;line-height:1.8;margin:7px 0 0}
+.pt-dialog .pt-btn{font-family:Inter,Arial,sans-serif}
+.pt-dialog-footer{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap;padding:17px 25px;background:#fbfcfe;border-top:1px solid #e8eef6;position:sticky;bottom:0;z-index:2}
+.pt-dialog-footer p{flex:1;font-size:10px;color:#94a4b9;line-height:1.7;margin:0}
+.pt-dialog .pt-alert{margin:0}
+.pt-dialog .pt-muted{font-size:11px}
+.pt-dialog .pt-notice{margin:0}
+@media(max-width:600px){
+.pt-dialog-heading{padding:20px 17px}
+.pt-dialog-heading h3{font-size:17px}
+.pt-dialog-heading p{font-size:11px}
+.pt-dialog-footer{padding:14px 17px}
+.pt-dialog-footer p{flex:0 0 100%}
+.pt-dialog .pt-field{font-size:11px}
+.pt-dialog .pt-field :is(input,select,textarea){font-size:12px}}

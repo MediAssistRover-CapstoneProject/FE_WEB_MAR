@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { confirmAction } from '../../../components/appDialog.js';
-import { readCatalog } from '../../../features/api/backendApi.js';
-import { apiRequest } from '../../../features/api/client.js';
-import { getSession } from '../../../features/auth/session.js';
+import { confirmAction } from '../../../shared/ui/appDialog.js';
+import { readCatalog } from '../../../shared/api/contractRequest.js';
+import { apiRequest } from '../../../shared/api/client.js';
+import { getSession } from '../../../shared/session/session.js';
 import { readAlertPage } from '../../../features/monitoring/monitoringApi.js';
 import { notificationLabels } from '../../../features/monitoring/monitoringModel.js';
 import { useMonitoringData } from '../../../features/monitoring/useMonitoringData.js';

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { filterStaff, passwordError, sortStaff, staffActions, staffDisplayName, staffFingerprint, staffStatus } from '../src/features/admin/staffManagement.js';
+import { filterStaff, passwordError, sortStaff, staffActions, staffDisplayName, staffFingerprint, staffStatus } from '../src/features/admin/staff/staffManagement.js';
 const member = (overrides = {}) => ({ staffProfileId: 'profile', staffCode: 'NV01', departmentCode: 'NOI', jobTitle: 'Điều dưỡng', active: true, account: { accountId: 'staff-account', fullName: 'Đặng Thị Ánh', username: 'staff', email: 'staff@example.test', role: 'STAFF', status: 'ACTIVE' }, ...overrides });
 test('account actions follow status, staff profile and actor role boundaries', () => {
   const active = member();

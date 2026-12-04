@@ -1,4 +1,4 @@
-import { callBackend, readCatalog } from '../api/backendApi.js';
+import { callBackend, readCatalog } from '../../shared/api/contractRequest.js';
 import { ACTIVE_STATUSES, newerJob } from './liveOperations.js';
 
 // Poll open work frequently without walking the full historical catalog.

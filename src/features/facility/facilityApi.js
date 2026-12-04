@@ -1,4 +1,4 @@
-import { apiRequest } from '../api/client.js';
+import { apiRequest } from '../../shared/api/client.js';
 import { operationalRoomPage } from './operationalRooms.js';
 
 function query(path, params = {}) {

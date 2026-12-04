@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { callBackend } from '../../../features/api/backendApi.js';
-import { vi } from '../../../i18n/vi.js';
+import { callBackend } from '../../../shared/api/contractRequest.js';
+import { vi } from '../../../shared/i18n/vi.js';
 import { breakdownTarget, dateQuery, isUuid, presetRange, REPORT_TIMEZONE } from '../../../features/monitoring/monitoringModel.js';
 import { useMonitoringCatalogs, useMonitoringData } from '../../../features/monitoring/useMonitoringData.js';
 import { Badge, CatalogSelect, DateFields, Empty, Facts, FeedError, FeedStatus, Filters, Frame, Metrics, Notice, Pager, RefreshButton, SelectField, Tabs, number, stamp } from './shared.jsx';

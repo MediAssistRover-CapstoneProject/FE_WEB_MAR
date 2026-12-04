@@ -262,20 +262,6 @@ export function fromDetail(detail) {
   if (!document.tasks.length) document.tasks = [{ taskCode: 'MAIN', taskName: 'Tác vụ chính', sequenceNo: 1, configJson: {} }];
   return document;
 }
-export function dominators(document) {
-  const ids = document.nodes.map(n => n.id), all = new Set(ids), result = new Map(ids.map(id => [id, id === 'start' ? new Set(['start']) : new Set(all)]));
-  for (let round = 0; round <= ids.length; round++) {
-    let changed = false;
-    for (const id of ids.filter(id => id !== 'start')) {
-      const parents = document.edges.filter(e => e.target === id).map(e => e.source);
-      const set = parents.length ? new Set([...result.get(parents[0]) ?? []].filter(v => parents.every(p => result.get(p)?.has(v)))) : new Set();
-      set.add(id);
-      if ([...set].sort().join() !== [...result.get(id)].sort().join()) { result.set(id, set); changed = true; }
-    }
-    if (!changed) break;
-  }
-  return result;
-}
 // Outputs exist only after SUCCEEDED steps. A failure edge does not supply its source output.
 export function availableOutputs(document) {
   const sets = new Map(document.nodes.map(n => [n.id, new Set()]));

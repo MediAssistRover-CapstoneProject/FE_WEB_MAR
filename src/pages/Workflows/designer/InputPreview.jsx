@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { availableDestinations } from '../../../features/workflows/designer/designerModel.js';
 import { roomIsOperational } from '../../../features/facility/roomAvailability.js';
 import { variableValueError } from '../../../features/workflows/designer/stepCatalog.js';
-import { Field, JsonField } from './DesignerFields.jsx';
+import { Field, JsonField } from '../../../features/workflows/components/WorkflowFields.jsx';
 
 export default function InputPreview({ document, catalog, catalogError, loading, onRetry, onClose }) {
   const [values, setValues] = useState(() => Object.fromEntries(document.variables.filter(v => Object.hasOwn(v, 'defaultValue')).map(v => [v.key, v.defaultValue])));

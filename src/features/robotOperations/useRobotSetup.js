@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiRequest, API_BASE_URL } from '../api/client.js';
-import { getSession } from '../auth/session.js';
+import { apiRequest, API_BASE_URL } from '../../shared/api/client.js';
+import { getSession } from '../../shared/session/session.js';
 import { allRows, request } from './api.js';
 import { isOperator } from './model.js';
 import { loadSavedMap } from './savedMap.js';

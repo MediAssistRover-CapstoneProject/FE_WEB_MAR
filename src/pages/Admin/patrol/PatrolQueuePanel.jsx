@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { OPEN_PATROL_STATUSES, jobStatus, jobStopPending } from '../../../features/patrol/patrolModel.js';
 import PatrolJobMonitor from './PatrolJobMonitor.jsx';
-import { Button, Empty, Icon } from './PatrolUi.jsx';
+import { Button, Empty, Icon } from '../../../shared/ui/WorkspaceControls.jsx';
 import './patrolQueue.css';
 
 const TABS = [

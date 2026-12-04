@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { stepSummary } from '../../../features/operations/liveOperations.js';
-import { vi } from '../../../i18n/vi.js';
-import RecordDetails from '../backend/RecordDetails.jsx';
+import { vi } from '../../../shared/i18n/vi.js';
+import RecordDetails from '../resources/RecordDetails.jsx';
 
 const timestamp = value => value && Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(value)) : null;
 const present = value => value !== null && value !== undefined && value !== '';

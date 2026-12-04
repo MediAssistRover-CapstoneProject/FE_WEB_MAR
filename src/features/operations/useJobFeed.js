@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { API_BASE_URL } from '../api/client.js';
-import { callBackend, watchJob } from '../api/backendApi.js';
-import { getSession } from '../auth/session.js';
+import { API_BASE_URL } from '../../shared/api/client.js';
+import { callBackend } from '../../shared/api/contractRequest.js';
+import { watchJob } from './jobStream.js';
+import { getSession } from '../../shared/session/session.js';
 import { JobFeed } from './jobFeed.js';
 
 const entries = new Map();

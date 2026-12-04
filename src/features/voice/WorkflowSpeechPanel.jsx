@@ -1,8 +1,8 @@
-import { confirmAction } from '../../components/appDialog.js';
+import { confirmAction } from '../../shared/ui/appDialog.js';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { getSession } from '../auth/session.js';
-import { API_BASE_URL } from '../api/client.js';
+import { getSession } from '../../shared/session/session.js';
+import { API_BASE_URL } from '../../shared/api/client.js';
 import { workflowApi } from '../workflows/workflowApi.js';
 import { loadAllPages, workflowStatusLabel } from '../workflows/patrolWorkflowModel.js';
 import { speechFields } from '../workflows/designer/stepCatalog.js';

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import WorkflowFailurePanel from '../src/pages/Admin/liveOperations/WorkflowFailurePanel.jsx';
-import '../src/pages/Admin/liveOperations/liveOperations.css';
+import '../src/features/operations/operationsWorkspace.css';
 
 function Fixture() {
   const [revision, setRevision] = useState(0), [message, setMessage] = useState(''), [recovery, setRecovery] = useState(false);

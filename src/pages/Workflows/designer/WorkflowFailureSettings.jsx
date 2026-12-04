@@ -1,5 +1,5 @@
 import { failurePolicy } from '../../../features/workflows/workflowFailurePolicy.js';
-import { Field } from './DesignerControls.jsx';
+import { Field } from '../../../features/workflows/components/WorkflowFields.jsx';
 
 export default function WorkflowFailureSettings({ document, change }) {
   const policy = failurePolicy(document.workflow);

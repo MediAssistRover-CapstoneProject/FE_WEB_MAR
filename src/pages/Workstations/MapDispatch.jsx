@@ -1,28 +1,20 @@
-import { vi } from '../../i18n/vi.js';
+import { vi } from '../../shared/i18n/vi.js';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import LidarMap from '../Admin/LidarMap.jsx';
-import '../Admin/mapStudio.css';
-import { loadDraft } from '../Admin/mapStudioModel.js';
-import { createDispatchPlan, samplePlan } from './mapDispatchModel.js';
-import { injectStyles } from '../../styles/injectStyles.js';
+import LidarMap from '../../features/maps/components/LidarMap.jsx';
+import '../../features/maps/components/mapWorkspace.css';
+import { loadDraft } from '../../features/maps/local/mapDraft.js';
+import { createDispatchPlan, samplePlan } from '../../features/maps/local/dispatchPlan.js';
+import { injectStyles } from '../../shared/ui/injectStyles.js';
 import { groupsFor, SELECTION_POLICIES } from '../../features/facility/endpointGroups.js';
-import { applyTrafficScenario, trafficState } from './trafficSimulation.js';
+import { applyTrafficScenario, trafficState } from '../../features/maps/local/trafficSimulation.js';
 import TrafficScenarioControls from './TrafficScenarioControls.jsx';
-import '../Admin/patrol.css';
-const ThreePreview = lazy(() => import('../Admin/PatrolThreePreview.jsx'));
+import mapDispatchStyles from './mapDispatch.css?inline';
+import '../../features/maps/components/patrolPreview.css';
+const ThreePreview = lazy(() => import('../../features/maps/components/MapRoutePreview3D.jsx'));
 const TASK_NAMES={WAIT:'Chờ tại điểm',LOAD:'Nhận hàng',UNLOAD:'Giao hàng',NOTIFY:'Thông báo hoàn tất'};
 
-injectStyles('map-dispatch-linked',`
-.ls-map-frame{background:#121416}
-.map-dispatch .patrol-view-switch .ls-btn[aria-pressed=true]{background:#2671e8;color:white;border-color:#2671e8}.md-map>.patrol-view-heading{flex-shrink:0}.md-map>.patrol-three-scene{flex-shrink:0}
-@media(min-width:1201px) and (min-height:650px){.md-map .ls-map-frame{flex:1;min-height:0;container-type:size;display:flex;align-items:center;justify-content:center}.md-map .ls-map-frame .ls-map-viewport{width:min(100%,calc(100cqh * 5 / 3));flex:none}}
-.map-dispatch{margin-top:20px;min-height:0;min-width:0;overflow:auto;flex:1}.md-grid{display:grid;grid-template-columns:minmax(210px,260px) minmax(0,1fr);gap:16px;align-items:start}.md-map{min-width:0}.md-map .ls-map-foot{line-height:1.5}.md-controls{margin-top:12px;padding:16px;background:#fff;border:1px solid #dce5f0;border-radius:10px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}.md-controls>div:first-child{flex:1;min-width:160px}.md-controls small{display:block}.md-steps{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.md-stop{display:flex;align-items:center;gap:6px;padding:8px;border:1px solid #dce5f0;border-radius:6px;margin-top:7px}.md-stop span{flex:1;overflow-wrap:anywhere}.md-log{max-height:160px;overflow:auto}.md-log p{margin:6px 0;color:#64748b;font-size:12px}.md-library{max-height:140px;overflow:auto}.md-notice{margin:0 0 12px;padding:12px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px}.md-run{color:#15803d}.md-grid .ls-panel{padding:14px}.map-dispatch select{width:100%;min-width:0}.ws-main--simulation:has(.map-dispatch){max-width:none;padding:24px;gap:0}.ws-main--simulation:has(.map-dispatch) .workflows-header{padding:0;margin:0}.ws-main--simulation:has(.map-dispatch) .workflows-header h1{margin-top:0}.ws-main--simulation:has(.map-dispatch) .workflows-header p{margin-bottom:0}
-@media(min-width:1201px) and (min-height:650px){.map-dispatch{display:flex;flex-direction:column;overflow:hidden}.md-notice{flex-shrink:0}.md-grid{flex:1;min-height:0;align-items:stretch}.md-grid>aside{overflow-y:auto;min-height:0;padding-right:3px}.md-map{display:flex;flex-direction:column;min-height:0;gap:10px;overflow:auto}.md-map>.ls-map{flex:1;min-height:160px;display:flex;flex-direction:column}.md-map .ls-map-viewport{flex:none}.md-map .ls-map-head,.md-map .ls-map-layers,.md-map .ls-map-foot,.md-controls,.md-steps{flex-shrink:0}.md-controls,.md-steps{margin:0}.md-log{max-height:65px;flex-shrink:0}}
-@media(max-width:1200px){.ws-screen:has(.map-dispatch){height:auto;overflow:visible}.md-grid{grid-template-columns:1fr}.md-grid>aside{display:grid;grid-template-columns:1fr 1fr;gap:12px}.md-map .ls-map-viewport{max-height:none}.map-dispatch{overflow:visible}.ws-main--simulation:has(.map-dispatch){height:auto;overflow:visible}}
-@media(max-width:580px){.md-grid>aside{grid-template-columns:1fr}.ws-main--simulation:has(.map-dispatch){padding:16px}.md-controls{padding:12px}.md-controls .ls-actions{width:100%}}
-.ws-main--simulation:has(.map-dispatch) .workflow-tabs{margin-top:14px}.ws-main--simulation:has(.map-dispatch) .preview-note{margin-top:10px}.map-dispatch{margin-top:12px}
-`);
+injectStyles('map-dispatch-linked', mapDispatchStyles);
 const fallback=[{workflowId:'local-route',name:'Đi qua các điểm đã chọn',workflowCode:'LOCAL_ROUTE'}];
 const clock=s=>Math.floor(s/60).toString().padStart(2,'0')+':'+Math.floor(s%60).toString().padStart(2,'0');
 const BINDINGS_KEY='mediassist.dispatch.bindings.v1';

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createDraft,saveMap,zoneError,endpointError} from '../src/pages/Admin/mapStudioModel.js';
-import {findRoute,segmentAllowed,travelSpeed,createDispatchPlan,samplePlan} from '../src/pages/Workstations/mapDispatchModel.js';
-import {vi} from '../src/i18n/vi.js';
+import {createDraft,saveMap,zoneError,endpointError} from '../src/features/maps/local/mapDraft.js';
+import {findRoute,segmentAllowed,travelSpeed,createDispatchPlan,samplePlan} from '../src/features/maps/local/dispatchPlan.js';
+import {vi} from '../src/shared/i18n/vi.js';
 const endpoint=(id,x,y,type='WAYPOINT')=>({id,name:id,x,y,type,heading:90});
 const map=()=>({...createDraft(),scan:{status:'complete',progress:100},endpoints:[endpoint('goc',580,330,'PARK'),endpoint('nhan',815,245,'WAYPOINT'),endpoint('giao',580,550,'WAYPOINT')]});
 const rect=(id,type,x,y,w,h)=>({id,name:id,type,points:[{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h}]});

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { Matrix4, Vector3 } from 'three';
-import { ChargingStationGlyph } from '../../../components/MapChargingStation.jsx';
+import { ChargingStationGlyph } from '../../../features/maps/components/MapChargingStation.jsx';
 import { layoutMapLabels } from '../../../features/operations/mapLabelLayout.js';
 
 const stationRadius = 13;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { dispatchInputErrors, dispatchVariables, newDispatch, resumeDispatch, updateDispatchValue } from '../src/features/workflows/dispatchModel.js';
-import { pathForScreen, screenForSlug } from '../src/features/admin/screenRoutes.js';
+import { pathForScreen, screenForSlug } from '../src/app/router/screenRoutes.js';
 
 const mapId = '11111111-1111-4111-8111-111111111111', endpointId = '22222222-2222-4222-8222-222222222222';
 const workflow = { workflowId: 'wf', workflowName: 'Giao hàng', inputSchemaJson: { properties: { map_id: { type: 'string' }, destination: { type: 'string' }, enabled: { type: 'boolean' }, count: { type: 'integer', minimum: 1 }, items: { type: 'array' } }, required: ['destination', 'enabled', 'count'] }, inputUiJson: { fields: { map_id: { kind: 'map', label: 'Bản đồ' }, destination: { kind: 'endpoint', mapVariable: 'map_id' } } } };

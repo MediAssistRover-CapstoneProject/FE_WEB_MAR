@@ -1,5 +1,4 @@
-import { loadDraft } from '../../pages/Admin/mapStudioModel.js';
-import { mapReference } from '../../pages/Admin/patrolModel.js';
+import { loadDraft, mapReference } from '../maps/local/mapDraft.js';
 
 export const LOCAL_MAP_ID = 'local-map-studio';
 export const LOCAL_WORKFLOWS_KEY = 'mediassist.local-patrol-workflows.v1';

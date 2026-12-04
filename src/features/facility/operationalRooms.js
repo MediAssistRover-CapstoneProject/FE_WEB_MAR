@@ -1,4 +1,4 @@
-import { apiRequest } from '../api/client.js';
+import { apiRequest } from '../../shared/api/client.js';
 import { roomIsOperational } from './roomAvailability.js';
 
 // Operational pickers share this reader. Administrative room editing explicitly

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { callBackend } from '../../../features/api/backendApi.js';
-import { prepareBody } from '../../../features/api/contract.js';
+import { callBackend } from '../../../shared/api/contractRequest.js';
+import { prepareBody } from '../../../shared/api/contract.js';
 import { assertJobAction, recoveryIdentity, recoveryPlan } from '../../../features/operations/liveOperations.js';
-import RecordDetails from '../backend/RecordDetails.jsx';
+import RecordDetails from '../resources/RecordDetails.jsx';
 
 const evidenceLabels = {
   PI_STOP_CONFIRMED: 'Robot đã gửi bằng chứng dừng',

@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { getSession } from '../../../features/auth/session.js';
-import { apiRequest } from '../../../features/api/client.js';
+import { getSession } from '../../../shared/session/session.js';
+import { apiRequest } from '../../../shared/api/client.js';
 import { jobPath, post, readTracking, request, writeTracking } from '../../../features/robotOperations/api.js';
 import { consumeSetupEvents } from '../../../features/robotOperations/robotSetupStream.js';
 import { committedMapId, isOperator, jobLabels, MappingJog, movementBlock, receiptLabels, terminalJobs } from '../../../features/robotOperations/model.js';
-import { ErrorNotice, Field, JobStatus, Picker, useCatalog } from './Shared.jsx';
+import { ErrorNotice, Field, JobStatus, Picker, useCatalog } from '../../../features/robotOperations/components/RobotOperationControls.jsx';
 import { mapPose } from '../../../features/robotOperations/mapPose.js';
 import SavedMappingImage from './SavedMappingImage.jsx';
 import MappingMapPanel from './MappingMapPanel.jsx';
 import { autonomyBlock, MappingAutonomy, prepareMappingWorkflow } from '../../../features/robotOperations/mappingOperations.js';
 import MappingRecoveryPanel from './MappingRecoveryPanel.jsx';
 import RobotCamera from './RobotCamera.jsx';
-import MapRobotMarker from '../../../components/MapRobotMarker.jsx';
+import MapRobotMarker from '../../../features/maps/components/MapRobotMarker.jsx';
 import './scanWorkspace.css';
 
 function ScanIcon({ name = 'scan' }) {

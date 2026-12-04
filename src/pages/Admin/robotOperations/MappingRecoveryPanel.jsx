@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { jobPath, post, request } from '../../../features/robotOperations/api.js';
 import { mappingRecoveryPlan } from '../../../features/robotOperations/mappingOperations.js';
-import { ErrorNotice, Field } from './Shared.jsx';
+import { ErrorNotice, Field } from '../../../features/robotOperations/components/RobotOperationControls.jsx';
 
 export default function MappingRecoveryPanel({ jobId, required, busy: parentBusy, stop, onRecovered }) {
   const [loading, setLoading] = useState(false), [evidence, setEvidence] = useState(null), [error, setError] = useState(null), [message, setMessage] = useState('');

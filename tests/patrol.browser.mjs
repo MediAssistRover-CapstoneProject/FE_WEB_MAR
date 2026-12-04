@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
-import { createDraft, saveMap, STORAGE_KEY } from '../src/pages/Admin/mapStudioModel.js';
-import { PATROL_STORAGE_KEY } from '../src/pages/Admin/patrolModel.js';
+import { createDraft, saveMap, STORAGE_KEY } from '../src/features/maps/local/mapDraft.js';
+import { PATROL_STORAGE_KEY } from '../src/features/patrol/localPatrolModel.js';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');

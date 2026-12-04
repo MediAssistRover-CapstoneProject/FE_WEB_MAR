@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { confirmAction } from '../../../components/appDialog.js';
-import { apiRequest } from '../../../features/api/client.js';
-import { getSession } from '../../../features/auth/session.js';
+import { confirmAction } from '../../../shared/ui/appDialog.js';
+import { apiRequest } from '../../../shared/api/client.js';
+import { getSession } from '../../../shared/session/session.js';
 import { batteryBlockReason } from '../../../features/robotOperations/batteryPolicy.js';
 import './batteryTest.css';
 

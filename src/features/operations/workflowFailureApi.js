@@ -1,4 +1,4 @@
-import { apiRequest } from '../api/client.js';
+import { apiRequest } from '../../shared/api/client.js';
 
 const path = id => `/api/v1/jobs/${encodeURIComponent(id)}/failure-handling`;
 export const workflowFailureApi = {

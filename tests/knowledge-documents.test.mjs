@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadKnowledgeDocuments, documentUploadBody, documentPending } from '../src/features/api/knowledgeDocuments.js';
+import { loadKnowledgeDocuments, documentUploadBody, documentPending } from '../src/features/knowledge/knowledgeDocuments.js';
 
 test('loads all BE_MAR pages and forwards cancellation', async () => {
   const signal = new AbortController().signal;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { getSession } from '../../../features/auth/session.js';
-import { API_BASE_URL } from '../../../features/api/client.js';
+import { getSession } from '../../../shared/session/session.js';
+import { API_BASE_URL } from '../../../shared/api/client.js';
 import { allFacilityPages, facilityApi } from '../../../features/facility/facilityApi.js';
 import { operationsApi } from '../../../features/operations/operationsApi.js';
 import { newerJob, statusInfo } from '../../../features/operations/liveOperations.js';

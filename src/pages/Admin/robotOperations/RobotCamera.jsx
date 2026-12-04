@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { getSession } from '../../../features/auth/session.js';
+import { getSession } from '../../../shared/session/session.js';
 import { acquireRobotCamera } from '../../../features/media/robotCameraClient.js';
 import { drawRobotAiOverlay } from '../../../features/media/robotAiOverlay.js';
 import './robotCamera.css';

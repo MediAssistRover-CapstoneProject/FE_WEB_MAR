@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
-import { navigationGroups } from '../src/features/admin/navigation.js';
-import { pathForScreen, screenForSlug } from '../src/features/admin/screenRoutes.js';
-import { vi } from '../src/i18n/vi.js';
+import { navigationGroups } from '../src/app/router/navigation.js';
+import { pathForScreen, screenForSlug } from '../src/app/router/screenRoutes.js';
+import { vi } from '../src/shared/i18n/vi.js';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXECUTABLE });
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 await context.addInitScript(() => { if (!sessionStorage.getItem('mediassist-rover.session')) sessionStorage.setItem('mediassist-rover.session', JSON.stringify({
-  account: { username: 'admin', role: 'ADMIN' }, tokens: { accessToken: 'sidebar-test' },
+  account: { username: 'admin', role: 'ADMIN' }, tokens: { accessToken: 'sidebar-test', refreshToken: 'sidebar-refresh' },
 })); });
 const page = await context.newPage();
 const base=process.env.TEST_URL||'http://127.0.0.1:5175';
@@ -91,6 +91,16 @@ try {
     assert.equal(await menu.getByRole('button', { name: 'Nhiệm vụ', exact: true }).count(), 0);
     assert.equal(await page.locator('a[href*="/admin/missions"]').count(), 0);
     assert.equal(await page.getByRole('heading', { name: 'Nhiệm vụ & yêu cầu', exact: true }).count(), 0);
+  }
+
+  for (const path of ['/admin', '/workflow', '/workstations']) {
+    await page.goto(base + path);
+    const logout = page.waitForRequest(request =>
+      request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/auth/logout');
+    await sidebar.getByRole('button', { name: vi('Log out') }).click();
+    assert.deepEqual((await logout).postDataJSON(), { refreshToken: 'sidebar-refresh' }, path);
+    await page.waitForURL(base + '/');
+    assert.equal(await page.evaluate(() => localStorage.getItem('mediassist-rover.session')), null, path);
   }
 
   await page.setViewportSize({ width: 390, height: 844 });

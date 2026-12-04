@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDraft, removeEndpoint, removeEndpointGroup, saveMap, mapIssues, loadDraft, pointAllowed } from '../src/pages/Admin/mapStudioModel.js';
-import { ZONE_TYPES, ZONE_SETUP_TYPES, ZONE_ROBOT_POLICY } from '../src/pages/Admin/zoneCatalog.js';
+import { createDraft, removeEndpoint, removeEndpointGroup, saveMap, mapIssues, loadDraft, pointAllowed } from '../src/features/maps/local/mapDraft.js';
+import { ZONE_TYPES, ZONE_SETUP_TYPES, ZONE_ROBOT_POLICY } from '../src/features/maps/local/zoneCatalog.js';
 
 test('setup offers exactly three zone types with explicit robot policies', () => {
   assert.deepEqual(ZONE_SETUP_TYPES.map(t => t.id), ['KEEP_OUT', 'SPEED', 'NO_STOP']);

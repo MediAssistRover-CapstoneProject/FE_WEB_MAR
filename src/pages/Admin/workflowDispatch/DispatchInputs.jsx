@@ -1,7 +1,7 @@
 import { availableDestinations } from '../../../features/workflows/designer/designerModel.js';
 import { dispatchVariables } from '../../../features/workflows/dispatchModel.js';
 import { roomIsOperational } from '../../../features/facility/roomAvailability.js';
-import { Field, JsonField } from '../../Workflows/designer/DesignerFields.jsx';
+import { Field, JsonField } from '../../../features/workflows/components/WorkflowFields.jsx';
 
 export default function DispatchInputs({ workflow, values, rooms, setRooms, catalog, errors, jsonErrors, onChange, disabled }) {
   return <div className="wd-inputs">{dispatchVariables(workflow).map(variable => {

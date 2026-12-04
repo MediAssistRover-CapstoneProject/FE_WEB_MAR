@@ -1,5 +1,5 @@
-import { vi } from '../../i18n/vi.js';
-import { requestSchema, schemaOf } from '../api/contract.js';
+import { vi } from '../../shared/i18n/vi.js';
+import { requestSchema, schemaOf } from '../../shared/api/contract.js';
 import { insideMap } from './mapCoordinates.js';
 
 export const ZONE_CATEGORIES={KEEP_OUT:'Khu vực cấm',SPEED:'Khu vực giới hạn tốc độ',NO_STOP:'Khu vực không được dừng'};

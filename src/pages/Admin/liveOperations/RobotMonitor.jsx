@@ -1,7 +1,7 @@
-import PatrolCheckpointProgress from '../../../components/PatrolCheckpointProgress.jsx';
+import PatrolCheckpointProgress from '../../../features/patrol/components/PatrolCheckpointProgress.jsx';
 import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { readCatalog } from '../../../features/api/backendApi.js';
+import { readCatalog } from '../../../shared/api/contractRequest.js';
 import { request } from '../../../features/robotOperations/api.js';
 import { loadSavedMap } from '../../../features/robotOperations/savedMap.js';
 import { imagePoint, imagePolygon, matchingPlan, monitorPoseScope, monitorPoseView } from '../../../features/operations/monitorGeometry.js';
@@ -11,12 +11,12 @@ import { contentBounds } from '../../../features/facility/mapPresentationView.js
 import { presentationFeatureKind } from '../../../features/facility/mapPresentation.js';
 import { endpointRadius } from '../../../features/facility/mapMarkerSize.js';
 import useMapImageAlignment from '../../../features/facility/useMapImageAlignment.js';
-import MapPresentationCanvas from '../MapPresentationCanvas.jsx';
+import MapPresentationCanvas from '../mapStudio/MapPresentationCanvas.jsx';
 import { mapZoneShapes, zoneColors } from '../../../features/facility/mapZones.js';
-import MapZonePolygons from '../../../components/MapZonePolygons.jsx';
-import MapChargingStation, { ChargingStationGlyph } from '../../../components/MapChargingStation.jsx';
+import MapZonePolygons from '../../../features/maps/components/MapZonePolygons.jsx';
+import MapChargingStation, { ChargingStationGlyph } from '../../../features/maps/components/MapChargingStation.jsx';
 import { allowedJobActions, dataFreshness, jobPresentation, newerJob, selectedStep, statusInfo } from '../../../features/operations/liveOperations.js';
-import { vi } from '../../../i18n/vi.js';
+import { vi } from '../../../shared/i18n/vi.js';
 import RobotCamera from '../robotOperations/RobotCamera.jsx';
 import { useJobFeed } from '../../../features/operations/useJobFeed.js';
 import { useRobotRealtime } from '../../../features/operations/useRobotRealtime.js';
@@ -24,8 +24,8 @@ import { robotConnection } from '../../../features/operations/robotConnection.js
 import MissionProgress from './MissionProgress.jsx';
 import OperationsIcon from './OperationsIcon.jsx';
 import RobotBattery, { useRobotBatteryRead } from './RobotBattery.jsx';
-import MapRobotMarker from '../../../components/MapRobotMarker.jsx';
-import BrandMark from '../../../components/BrandMark.jsx';
+import MapRobotMarker from '../../../features/maps/components/MapRobotMarker.jsx';
+import BrandMark from '../../../shared/ui/BrandMark.jsx';
 import './robotMonitor.css';
 
 const dateTime = value => value ? new Date(value).toLocaleString('vi-VN') : 'Chưa ghi nhận';

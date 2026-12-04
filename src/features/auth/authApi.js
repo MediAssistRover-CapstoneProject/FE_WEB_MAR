@@ -1,4 +1,4 @@
-import { apiRequest } from '../api/client.js';
+import { apiRequest } from '../../shared/api/client.js';
 
 export function login(credentials) {
   return apiRequest('/api/v1/auth/login', {

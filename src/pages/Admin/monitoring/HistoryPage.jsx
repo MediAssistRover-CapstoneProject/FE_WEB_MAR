@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { API_BASE_URL } from '../../../features/api/client.js';
+import { API_BASE_URL } from '../../../shared/api/client.js';
 import { dateQuery, detectionLabels, evidenceUrl } from '../../../features/monitoring/monitoringModel.js';
 import { useMonitoringCatalogs, useMonitoringData } from '../../../features/monitoring/useMonitoringData.js';
 import { CatalogSelect, DateFields, Empty, Facts, FeedError, FeedStatus, Filters, Frame, Notice, Pager, RefreshButton, revealDetail, SelectField, Technical, number, stamp } from './shared.jsx';

@@ -1,0 +1,8 @@
+.wfd-field{display:flex;flex-direction:column;gap:7px;margin:13px 0;color:#637d9b;font-size:10px;min-width:0}
+.wfd-field>span{font-weight:600;line-height:1.5}
+.wfd-field>small{color:#93a1b5;line-height:1.7;font-size:9px}
+.wfd-field input,.wfd-field select,.wfd-field textarea{display:block;width:100%;padding:9px 10px;border:1px solid #dfe7f1;border-radius:6px;background:#fcfdff;color:#405c80;min-height:35px;font-size:11px;min-width:0}
+.wfd-field textarea{min-height:70px;resize:vertical;line-height:1.7}
+.wfd-field input:disabled,.wfd-field select:disabled,.wfd-field textarea:disabled{background:#f6f8fb;color:#8291a5}
+.wfd-field textarea.wfd-json{min-height:110px;font:10px/1.7 Consolas,monospace;tab-size:2}
+.wfd-error{color:#b45d55!important;font-size:11px;line-height:1.6}

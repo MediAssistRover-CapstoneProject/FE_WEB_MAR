@@ -1,4 +1,4 @@
-import { vi } from '../../i18n/vi.js';
+import { vi } from '../../shared/i18n/vi.js';
 
 export const ACTIVE_STATUSES = ['QUEUED', 'ACCEPTED', 'RUNNING'];
 export const TERMINAL_STATUSES = ['SUCCEEDED', 'FAILED', 'CANCELLED'];

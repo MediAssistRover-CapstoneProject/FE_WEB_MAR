@@ -1,4 +1,4 @@
-import { apiRequest } from '../api/client.js';
+import { apiRequest } from '../../shared/api/client.js';
 import { isPatrolWorkflow, patrolTemplateCount } from './patrolModel.js';
 
 function query(path, params = {}) {
@@ -15,14 +15,12 @@ export const patrolApi = {
   listWorkflows: (params, options) => apiRequest(query('/api/v1/admin/workflows', params), options),
   listPublished: (params, options) => apiRequest(query('/api/v1/workflows/published', { ...params, serviceType: 'PATROL' }), options),
   getWorkflow: (id, options) => apiRequest(`/api/v1/workflows/published/${resource(id)}`, options),
-  previewWorkflow: (body, options) => post('/api/v1/admin/patrol-workflows/preview', body, options),
   createWorkflow: (body, options) => post('/api/v1/admin/patrol-workflows', body, options),
   listTemplates: options => apiRequest('/api/v1/admin/patrol-workflows/templates', options),
   prepareTemplate: (checkpointCount, options) => post('/api/v1/admin/patrol-workflows/templates', { checkpointCount }, options),
   createJob: (workflowId, body, key, options) => post(`/api/v1/workflows/${resource(workflowId)}/jobs`, body, { ...options, headers: { ...options?.headers, 'Idempotency-Key': key } }),
   findJob: (workflowId, key, options) => apiRequest(query(`/api/v1/workflows/${resource(workflowId)}/jobs/by-idempotency-key`, { key }), options),
   listJobs: (params, options) => apiRequest(query('/api/v1/jobs', params), options),
-  getJob: (id, options) => apiRequest(query(`/api/v1/jobs/${resource(id)}`, { includeDeleted: true }), options),
   listJobEvents: (id, params, options) => apiRequest(query(`/api/v1/jobs/${resource(id)}/events`, params), options),
   suspendJob: (id, reason, options) => post(`/api/v1/jobs/${resource(id)}/suspend`, { reason }, options),
   resumeJob: (id, reason, options) => post(`/api/v1/jobs/${resource(id)}/resume`, { reason }, options),

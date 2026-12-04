@@ -1,6 +1,7 @@
 import { useLocation, useNavigate } from 'react-router-dom';
-import AuthFlows from './AuthFlows.jsx';
-import { clearSession, createDemoSession, createSession, updateCurrentUser } from '../../features/auth/session.js';
+import AuthShell from './components/AuthShell.jsx';
+import LoginForm from './components/LoginForm.jsx';
+import { clearSession, createDemoSession, createSession, updateCurrentUser } from '../../shared/session/session.js';
 import { getCurrentUser, login as loginWithApi } from '../../features/auth/authApi.js';
 import { DEMO_USERNAME, loginWithMockApi } from '../../features/auth/mockAuthApi.js';
 
@@ -28,5 +29,13 @@ export default function LoginPage() {
     navigate('/admin');
   };
 
-  return <AuthFlows notice={location.state?.passwordChanged ? 'Đã đổi mật khẩu. Hãy đăng nhập lại bằng mật khẩu mới.' : ''} onHome={() => navigate('/')} onAuthenticated={login} />;
+  return (
+    <AuthShell>
+      <LoginForm
+        notice={location.state?.passwordChanged ? 'Đã đổi mật khẩu. Hãy đăng nhập lại bằng mật khẩu mới.' : ''}
+        onHome={() => navigate('/')}
+        onAuthenticated={login}
+      />
+    </AuthShell>
+  );
 }

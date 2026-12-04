@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import snapshot from '../src/features/api/backendContract.json' with { type: 'json' };
-import { operations, buildRequest, prepareBody, prepareValue, requestSchema, initialValue, canUse } from '../src/features/api/contract.js';
-import { resources, resourceFor, managedOperations } from '../src/features/api/workspaceCatalog.js';
+import snapshot from '../src/shared/api/backendContract.json' with { type: 'json' };
+import { operations, buildRequest, prepareBody, prepareValue, requestSchema, initialValue, canUse } from '../src/shared/api/contract.js';
+import { resources, resourceFor, managedOperations } from '../src/features/admin/workspace/workspaceCatalog.js';
 const id = '11111111-1111-4111-8111-111111111111';
 
 test('supported human APIs have a workspace or dedicated flow; removed screens and device APIs stay separate', () => {

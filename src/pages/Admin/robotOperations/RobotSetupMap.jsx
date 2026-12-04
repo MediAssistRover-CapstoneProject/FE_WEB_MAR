@@ -4,8 +4,8 @@ import { endpointHeading, snapMapPoint } from '../../../features/facility/mapCoo
 import { endpointRadius } from '../../../features/facility/mapMarkerSize.js';
 import { setupContext, setupLivePose } from '../../../features/robotOperations/robotSetup.js';
 import { presentationViewport } from '../../../features/operations/monitorPresentation.js';
-import MapPresentationCanvas from '../MapPresentationCanvas.jsx';
-import MapRobotMarker from '../../../components/MapRobotMarker.jsx';
+import MapPresentationCanvas from '../mapStudio/MapPresentationCanvas.jsx';
+import MapRobotMarker from '../../../features/maps/components/MapRobotMarker.jsx';
 
 const number = value => Number(value).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
 

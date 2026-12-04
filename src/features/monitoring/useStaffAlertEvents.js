@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiRequest } from '../api/client.js';
-import { getSession } from '../auth/session.js';
+import { apiRequest } from '../../shared/api/client.js';
+import { getSession } from '../../shared/session/session.js';
 
 // Server sends periodic snapshots. Refresh only when the alert content changes.
 export function useStaffAlertEvents(onAlerts, enabled = true) {

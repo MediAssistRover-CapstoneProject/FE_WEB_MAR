@@ -1,4 +1,4 @@
-import { apiRequest } from '../api/client.js';
+import { apiRequest } from '../../shared/api/client.js';
 import { allFacilityPages } from '../facility/facilityApi.js';
 import { workflowApi } from './workflowApi.js';
 

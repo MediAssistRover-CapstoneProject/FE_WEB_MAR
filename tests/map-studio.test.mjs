@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STAGES, createDraft, stageEnabled, loadDraft, STORAGE_KEY, ROBOT_SAFETY_CLEARANCE, driveRobotStep, freePoint, zoneError, endpointError, changeDraft, saveMap, mapIssues, exportMap } from '../src/pages/Admin/mapStudioModel.js';
-import { SCAN_PATH, rayHits } from '../src/pages/Admin/lidarGeometry.js';
+import { STAGES, createDraft, stageEnabled, loadDraft, STORAGE_KEY, ROBOT_SAFETY_CLEARANCE, driveRobotStep, freePoint, zoneError, endpointError, changeDraft, saveMap, mapIssues, exportMap } from '../src/features/maps/local/mapDraft.js';
+import { SCAN_PATH, rayHits } from '../src/features/maps/local/lidarGeometry.js';
 const rectangle=(x,y,w,h)=>[{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h}];
 const zone=(points,type='NO_STOP')=>({id:'z1',name:'Zone A',type,speed:.3,points});
 const endpoint=(patch={})=>({id:'e1',name:'Home',type:'PARK',x:580,y:330,heading:90,...patch});

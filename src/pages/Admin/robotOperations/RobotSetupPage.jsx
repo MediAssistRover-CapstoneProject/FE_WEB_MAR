@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { getSession } from '../../../features/auth/session.js';
+import { getSession } from '../../../shared/session/session.js';
 import { isOperator } from '../../../features/robotOperations/model.js';
 import { useRobotSetup } from '../../../features/robotOperations/useRobotSetup.js';
 import { setupConnection, setupLivePose, setupNextExpiry, setupReadiness, setupPiCommand, setupSeed, setupWriteBlock } from '../../../features/robotOperations/robotSetup.js';

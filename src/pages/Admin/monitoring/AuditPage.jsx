@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { getSession } from '../../../features/auth/session.js';
-import { vi } from '../../../i18n/vi.js';
+import { getSession } from '../../../shared/session/session.js';
+import { vi } from '../../../shared/i18n/vi.js';
 import { auditActors, dateQuery, isUuid, presetRange } from '../../../features/monitoring/monitoringModel.js';
 import { useMonitoringCatalogs, useMonitoringData } from '../../../features/monitoring/useMonitoringData.js';
-import RecordDetails from '../backend/RecordDetails.jsx';
+import RecordDetails from '../resources/RecordDetails.jsx';
 import Icon from '../liveOperations/OperationsIcon.jsx';
 import { DateFields, Empty, FeedError, FeedStatus, Field, Pager, RefreshButton, revealDetail, SelectField, Technical, stamp, number } from './shared.jsx';
 import './audit.css';

@@ -18,7 +18,7 @@ for(const file of files){const source=readFileSync(file,'utf8');let ast;try{ast=
   }visit(ast,null);
   if(process.argv.includes('--write')&&file.endsWith('.jsx')&&edits.length&&!source.includes("import { vi }")){
     let result=source;for(const [a,b,value]of edits.sort((a,b)=>b[0]-a[0]||b[1]-a[1]))result=result.slice(0,a)+value+result.slice(b);
-    let path=relative(dirname(file),'src/i18n/vi.js').replaceAll('\\','/');if(!path.startsWith('.'))path='./'+path;
+    let path=relative(dirname(file),'src/shared/i18n/vi.js').replaceAll('\\','/');if(!path.startsWith('.'))path='./'+path;
     writeFileSync(file,"import { vi } from '"+path+"';\n"+result);console.log('Localized render boundary:',file);
   }
 }

@@ -1,4 +1,4 @@
-import { apiRequest } from '../api/client.js';
+import { apiRequest } from '../../shared/api/client.js';
 
 export const INCIDENT_ROOT = '/api/v1/emergency-incidents';
 const incidentPath = id => `${INCIDENT_ROOT}/${encodeURIComponent(id)}`;

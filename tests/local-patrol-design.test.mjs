@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createDraft, saveMap, STORAGE_KEY } from '../src/pages/Admin/mapStudioModel.js';
+import { createDraft, saveMap, STORAGE_KEY } from '../src/features/maps/local/mapDraft.js';
 import { buildPatrolGraph } from '../src/features/workflows/patrolWorkflowModel.js';
 import { LOCAL_MAP_ID, LOCAL_WORKFLOWS_KEY, localMapCatalog, readLocalDesigns, mergeLocalDesigns, saveLocalGraph, removeLocalDesign, getDesign } from '../src/features/workflows/localPatrolDesign.js';
 
@@ -56,7 +56,7 @@ test('server map IDs cannot be saved as local route and corrupt storage is prese
 });
 
 test('Map Studio has no source tabs and local MOVE fields do not query remote catalogs', () => {
-  const map = readFileSync(new URL('../src/pages/Admin/MapStudioFigma.jsx', import.meta.url), 'utf8');
+  const map = readFileSync(new URL('../src/pages/Admin/mapStudio/MapStudioPage.jsx', import.meta.url), 'utf8');
   assert.match(map, /<LiveMapping embedded/);
   assert.doesNotMatch(map, /<RobotConsole|aria-pressed=\{mode === 'robot'\}/);
   const move = readFileSync(new URL('../src/pages/Workflows/MoveDestinationFields.jsx', import.meta.url), 'utf8');

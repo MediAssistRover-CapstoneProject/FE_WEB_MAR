@@ -126,6 +126,6 @@ Chưa gọi API BE thật, chưa dispatch robot, chưa kiểm tra DB production 
 
 ## Các nguồn mã chính
 
-- FE: `src/features/workflows/designer/stepCatalog.js`, `stepOutputs.js`, `stepContractChecks.js`, `designerModel.js`; `src/pages/Workflows/designer/StructuredEditors.jsx`, `InputPreview.jsx`; `src/features/api/contractOverrides.js`.
+- FE: `src/features/workflows/designer/stepCatalog.js`, `stepOutputs.js`, `stepContractChecks.js`, `designerModel.js`; `src/pages/Workflows/designer/StructuredEditors.jsx`, `InputPreview.jsx`; `src/shared/api/contractOverrides.js`.
 - BE: `validation/StepInputContractValidator.java`, `StepInputScopeValidator.java`, `WorkflowStepContractValidator.java`, `StepExecutionPolicy.java`, `Schema3StepResultContractValidator.java`, `WorkflowExecutionReadiness.java`.
 - BE runtime: `service/impl/JobStepInputResolverImpl.java`, `RequestJobInputSnapshotFactory.java`, `JobExecutionServiceImpl.java`, `QrVerificationServiceImpl.java`, `AuthVerificationServiceImpl.java`, từng `*StepHandler.java`, `service/JobStepResponseService.java`, `WorkflowEventServiceImpl.java`, `NavigationTargetService.java`, `StaffIncidentReviewPolicy.java`, `mapping/MappingLifecycleService.java`.

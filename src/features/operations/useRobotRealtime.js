@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiRequest } from '../api/client.js';
+import { apiRequest } from '../../shared/api/client.js';
 import { request } from '../robotOperations/api.js';
 import { consumeSetupEvents, newerSetupPose } from '../robotOperations/robotSetupStream.js';
 import { setupContext } from '../robotOperations/robotSetup.js';

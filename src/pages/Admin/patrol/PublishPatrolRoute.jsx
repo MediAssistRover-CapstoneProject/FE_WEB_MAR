@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { patrolApi } from '../../../features/patrol/patrolApi.js';
 import { endpointAvailable, patrolDraftErrors, SENSING_OPTIONS } from '../../../features/patrol/patrolModel.js';
-import { Button, Icon, Modal } from './PatrolUi.jsx';
+import { Button, Icon, Modal } from '../../../shared/ui/WorkspaceControls.jsx';
 import PatrolMapPreview from './PatrolMapPreview.jsx';
 
 const newPoint = () => ({ key: crypto.randomUUID(), endpointId: '', sensingType: '', zoneId: '' });

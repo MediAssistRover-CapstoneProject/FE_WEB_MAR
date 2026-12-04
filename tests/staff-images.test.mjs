@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { staffImageError } from '../src/features/admin/staffImages.js';
+import { staffImageError } from '../src/features/admin/staff/staffImages.js';
 
 test('staff images follow the BE image types, filename extensions and 20 MB limit', () => {
   for (const [name, type] of [['a.JPG', 'image/jpeg'], ['a.jpeg', 'image/jpeg'], ['a.png', 'image/png'], ['a.webp', 'image/webp']]) {

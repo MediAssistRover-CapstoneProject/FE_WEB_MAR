@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { request } from '../../../features/robotOperations/api.js';
 import { loadSavedMap } from '../../../features/robotOperations/savedMap.js';
-import { ErrorNotice } from './Shared.jsx';
+import { ErrorNotice } from '../../../features/robotOperations/components/RobotOperationControls.jsx';
 
 export default function SavedMappingImage({ mapId }) {
   const [image, setImage] = useState(null), [error, setError] = useState(null), [revision, setRevision] = useState(0);

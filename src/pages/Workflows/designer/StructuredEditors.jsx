@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { Field } from './DesignerControls.jsx';
-import { JsonField } from './DesignerFields.jsx';
+import { Field, JsonField } from '../../../features/workflows/components/WorkflowFields.jsx';
 import ValueBinding from './ValueBinding.jsx';
 import { speechFields } from '../../../features/workflows/designer/stepCatalog.js';
 import { referenceOptions, parseReference, referenceValueKind } from '../../../features/workflows/designer/referenceOptions.js';

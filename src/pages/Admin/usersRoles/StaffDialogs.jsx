@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { callBackend } from '../../../features/api/backendApi.js';
-import { prepareBody } from '../../../features/api/contract.js';
-import { passwordError, staffActions, staffDisplayName, staffError, staffFingerprint } from '../../../features/admin/staffManagement.js';
-import { STAFF_IMAGE_ACCEPT, staffImageError, uploadStaffImage } from '../../../features/admin/staffImages.js';
+import { callBackend } from '../../../shared/api/contractRequest.js';
+import { prepareBody } from '../../../shared/api/contract.js';
+import { passwordError, staffActions, staffDisplayName, staffError, staffFingerprint } from '../../../features/admin/staff/staffManagement.js';
+import { STAFF_IMAGE_ACCEPT, staffImageError, uploadStaffImage } from '../../../features/admin/staff/staffImages.js';
 
 export function Dialog({ title, description, busy, onClose, children }) {
   const ref = useRef(null), titleId = useId();

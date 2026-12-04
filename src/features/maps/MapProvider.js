@@ -3,8 +3,6 @@ import model from './localMockMap.generated.json' with { type: 'json' };
 // One provider only. File upload / ROS / database providers are not implemented.
 export const localMockMap = model;
 export const MapSource = 'LOCAL_MOCK';
-export const getMapModel = () => model;
-
 export function pixelToRos(p, m = model) {
   const [ox, oy, yaw] = m.origin, r = m.resolution;
   const a = p.x*r, b = (m.height-p.y)*r;

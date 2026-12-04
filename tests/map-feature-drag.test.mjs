@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dragFeature} from '../src/pages/Admin/mapFeatureDrag.js';
+import {dragFeature} from '../src/features/maps/local/mapFeatureDrag.js';
 const zone={id:'z',name:'Vùng A',points:[{x:100,y:100},{x:200,y:100},{x:200,y:200},{x:100,y:200}]};
 test('zone drag translates every vertex equally without changing the original',()=>{
   const moved=dragFeature(zone,'zone',{x:150,y:150},{x:187.2,y:131.9});

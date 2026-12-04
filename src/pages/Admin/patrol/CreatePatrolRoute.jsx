@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPatrolJob, patrolApi, patrolDispatchApi } from '../../../features/patrol/patrolApi.js';
 import { availablePatrolGroups, endpointAvailable, patrolCheckpointLabel, patrolGroupMembers, patrolTemplateReadiness, patrolTemplateErrors, patrolTemplateInputs } from '../../../features/patrol/patrolModel.js';
 import { resumeDispatch } from '../../../features/workflows/dispatchModel.js';
-import { Button, Modal } from './PatrolUi.jsx';
+import { Button, Modal } from '../../../shared/ui/WorkspaceControls.jsx';
 import PatrolMapPreview from './PatrolMapPreview.jsx';
 
 const newPoint = () => ({ key: crypto.randomUUID(), targetType: 'endpoint', endpointId: '', endpointGroupId: '' });

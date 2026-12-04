@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
-import { apiRequest } from '../../../features/api/client.js';
-import { getSession } from '../../../features/auth/session.js';
+import { apiRequest } from '../../../shared/api/client.js';
+import { getSession } from '../../../shared/session/session.js';
 import { batteryBlockReason, batteryLevel } from '../../../features/robotOperations/batteryPolicy.js';
 
 const reads = [

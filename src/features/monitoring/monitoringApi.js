@@ -1,5 +1,5 @@
-import { apiRequest } from '../api/client.js';
-import { callBackend } from '../api/backendApi.js';
+import { apiRequest } from '../../shared/api/client.js';
+import { callBackend } from '../../shared/api/contractRequest.js';
 import { batteryAlertTypes } from './monitoringModel.js';
 
 function query(path, params = {}) {

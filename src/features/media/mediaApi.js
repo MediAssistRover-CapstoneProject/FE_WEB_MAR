@@ -1,14 +1,7 @@
-import { apiRequest } from '../api/client.js';
+import { apiRequest } from '../../shared/api/client.js';
 
 const PUBLIC_MEDIA = /^https?:\/\//i;
 const STORED_MEDIA = /^(?:s3:\/\/[^/]+\/)?(images|videos)\/[0-9a-f-]{36}\.(?:jpe?g|png|webp|mp4|webm|mov)$/i;
-
-export function listMedia({ mediaType = '', cursor = '', size = 12, signal } = {}) {
-  const query = new URLSearchParams({ size: String(size) });
-  if (mediaType) query.set('mediaType', mediaType);
-  if (cursor) query.set('cursor', cursor);
-  return apiRequest(`/api/v1/media?${query}`, { signal });
-}
 
 export function mediaKind(value = '') {
   return /\.(?:mp4|webm|mov)(?:$|[?#])/i.test(value) ? 'VIDEO' : 'IMAGE';

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { callBackend, readCatalog } from '../../../features/api/backendApi.js';
-import { getSession } from '../../../features/auth/session.js';
+import { callBackend, readCatalog } from '../../../shared/api/contractRequest.js';
+import { getSession } from '../../../shared/session/session.js';
 import { collectMediaReferences, mediaKind, resolveMediaReference } from '../../../features/media/mediaApi.js';
 import { INCIDENT_ACTIONS, INCIDENT_STATUSES, assertIncidentAction, incidentActions, incidentPresentation, incidentTimeline, newerIncident } from '../../../features/operations/emergencyCenter.js';
 import { ACTIVE_INCIDENT_STATUSES, HISTORY_INCIDENT_STATUSES, WAIT_WARNING_MINUTES, SOS_ROUTING_LABELS, filterActiveIncidents, hasIncidentResponder, incidentOverdue, loadIncidentHistory } from '../../../features/operations/emergencyCenter.js';

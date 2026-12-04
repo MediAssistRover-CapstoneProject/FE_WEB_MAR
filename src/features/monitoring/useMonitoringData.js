@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { callBackend, readCatalog } from '../api/backendApi.js';
+import { callBackend, readCatalog } from '../facility/operationalCatalog.js';
 
 export function useMonitoringData(key, query = {}, { auto = false, enabled = true, merge, path = {}, loader = callBackend } = {}) {
   const signature = JSON.stringify({ query, path }), scope = `${key}:${signature}`;

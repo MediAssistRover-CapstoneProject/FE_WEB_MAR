@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { patrolApi } from '../../../features/patrol/patrolApi.js';
 import { scheduleTime } from '../../../features/patrol/patrolModel.js';
-import { Button, Modal } from './PatrolUi.jsx';
+import { Button, Modal } from '../../../shared/ui/WorkspaceControls.jsx';
 
 const statuses = { ACTIVE: 'Đang kích hoạt', PAUSED: 'Tạm dừng', RETIRED: 'Đã ngừng sử dụng' };
 

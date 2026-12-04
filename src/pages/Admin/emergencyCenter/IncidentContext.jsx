@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { apiRequest } from '../../../features/api/client.js';
+import { apiRequest } from '../../../shared/api/client.js';
 import { loadSavedMap } from '../../../features/robotOperations/savedMap.js';
 import { imagePoint } from '../../../features/operations/monitorGeometry.js';
 import { matchingPresentation, presentationViewport } from '../../../features/operations/monitorPresentation.js';
 import { INCIDENT_STATUSES, isFallIncident } from '../../../features/operations/emergencyCenter.js';
 import { getIncidentLocation, getIncidentResponseRoute, emergencyError } from '../../../features/operations/emergencyApi.js';
 import { scopedIncidentLocation, routeReason } from '../../../features/operations/incidentLocation.js';
-import MapPresentationCanvas from '../MapPresentationCanvas.jsx';
+import MapPresentationCanvas from '../mapStudio/MapPresentationCanvas.jsx';
 
 export function IncidentMap({ incident, info }) {
   const [saved, setSaved] = useState(null), [published, setPublished] = useState(null), [error, setError] = useState(''), [retry, setRetry] = useState(0);

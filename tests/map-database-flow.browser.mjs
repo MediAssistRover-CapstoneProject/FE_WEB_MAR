@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
-import { vi } from '../src/i18n/vi.js';
+import { vi } from '../src/shared/i18n/vi.js';
 import { ENDPOINT_CATEGORIES } from '../src/features/facility/facilityContract.js';
 import { mapImage } from './fixtures/map-image.mjs';
 

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDraft, saveMap, STORAGE_KEY } from '../src/pages/Admin/mapStudioModel.js';
-import { buildPatrolPlan, draftErrors, loadPatrols, mapReference, newPatrol, PATROL_STORAGE_KEY, readPatrolMap, sameMap, scheduleLabel, writePatrols } from '../src/pages/Admin/patrolModel.js';
-import { samplePlan, segmentAllowed, createDispatchPlan } from '../src/pages/Workstations/mapDispatchModel.js';
+import { createDraft, saveMap, STORAGE_KEY, mapReference, sameMap } from '../src/features/maps/local/mapDraft.js';
+import { buildPatrolPlan, draftErrors, loadPatrols, newPatrol, PATROL_STORAGE_KEY, readPatrolMap, scheduleLabel, writePatrols } from '../src/features/patrol/localPatrolModel.js';
+import { samplePlan, segmentAllowed, createDispatchPlan } from '../src/features/maps/local/dispatchPlan.js';
 
 const endpoint = (id, x, y, type = 'WAYPOINT') => ({ id, name: id, x, y, type });
 const map = () => ({ ...createDraft(), scan: { status: 'complete', progress: 100 }, endpoints: [endpoint('home', 580, 330, 'PARK'), endpoint('pharmacy', 815, 245), endpoint('hall', 580, 550)] });

@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
-import { AuthButton, AuthShell } from './components/AuthUi.jsx';
+import { AuthButton } from './components/AuthControls.jsx';
+import AuthShell from './components/AuthShell.jsx';
 
 export default function RegisterPage() {
   const navigate = useNavigate();

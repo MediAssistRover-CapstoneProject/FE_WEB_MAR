@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { adminApi } from '../../../features/admin/adminApi.js';
-import { staffError } from '../../../features/admin/staffManagement.js';
+import { staffError } from '../../../features/admin/staff/staffManagement.js';
 import { Dialog } from './StaffDialogs.jsx';
 
 const STATUS_LABELS = {

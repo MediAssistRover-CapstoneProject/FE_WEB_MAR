@@ -2,9 +2,9 @@
 import { BrowserRouter } from 'react-router-dom';
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import '../../src/pages/Admin/mapStudio.css';
-import Catalog from '../../src/pages/Admin/FacilityCatalogEditor.jsx';
-import WorkspaceTabs from '../../src/components/WorkspaceTabs.jsx';
+import '../../src/features/maps/components/mapWorkspace.css';
+import Catalog from '../../src/pages/Admin/mapStudio/FacilityCatalogEditor.jsx';
+import WorkspaceTabs from '../../src/shared/ui/WorkspaceTabs.jsx';
 
 function Harness() {
   const [stage,setStage]=useState('scan');

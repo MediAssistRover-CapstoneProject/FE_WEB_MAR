@@ -1,6 +1,6 @@
 import {createRequire} from 'node:module';
 import {writeFileSync,mkdirSync} from 'node:fs';
-import {navigationGroups} from '../src/features/admin/navigation.js';
+import {navigationGroups} from '../src/app/router/navigation.js';
 const require=createRequire(import.meta.url);const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_EXECUTABLE});
 const context=await browser.newContext({viewport:{width:1440,height:1000}});

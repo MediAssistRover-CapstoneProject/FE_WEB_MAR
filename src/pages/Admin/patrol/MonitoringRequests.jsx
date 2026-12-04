@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { operationsApi } from '../../../features/operations/operationsApi.js';
 import { allPatrolPages, patrolApi } from '../../../features/patrol/patrolApi.js';
 import { jobStatus } from '../../../features/patrol/patrolModel.js';
-import { Button } from './PatrolUi.jsx';
+import { Button } from '../../../shared/ui/WorkspaceControls.jsx';
 
 const types = { CROWD_MONITORING: 'Giám sát đám đông', RESTRICTED_AREA_MONITORING: 'Giám sát khu vực hạn chế' };
 const statuses = { DRAFT: 'Bản nháp', SUBMITTED: 'Đã gửi', QUEUED: 'Đã vào hàng đợi', IN_PROGRESS: 'Đang thực hiện', COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy', FAILED: 'Thất bại', RECOVERY_REQUIRED: 'Cần kiểm tra' };

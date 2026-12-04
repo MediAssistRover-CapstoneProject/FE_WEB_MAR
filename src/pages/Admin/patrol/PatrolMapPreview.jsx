@@ -4,8 +4,8 @@ import { loadSavedMap } from '../../../features/robotOperations/savedMap.js';
 import { mapGeometry } from '../../../features/facility/mapCoordinates.js';
 import { endpointRadius } from '../../../features/facility/mapMarkerSize.js';
 import { patrolMapPose, patrolPresentationMatrix } from '../../../features/patrol/patrolMapModel.js';
-import MapRobotMarker from '../../../components/MapRobotMarker.jsx';
-import MapPresentationCanvas from '../MapPresentationCanvas.jsx';
+import MapRobotMarker from '../../../features/maps/components/MapRobotMarker.jsx';
+import MapPresentationCanvas from '../mapStudio/MapPresentationCanvas.jsx';
 import { matchingPresentation, presentationViewport } from '../../../features/operations/monitorPresentation.js';
 import './patrolMapPreview.css';
 
