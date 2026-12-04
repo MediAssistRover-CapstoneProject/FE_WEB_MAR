@@ -5,7 +5,8 @@ import { chromium, expect } from '@playwright/test';
 const base = process.env.TEST_BASE_URL || 'http://localhost:5173';
 const output = '.workstation-build/patrol-workspace';
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXECUTABLE || 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
-const page = await browser.newPage({ viewport: { width: 1440, height: 1080 } });
+const page = await browser.newPage({ viewport: { width: 1440, height: 1080 }, timezoneId: 'America/Los_Angeles' });
+page.setDefaultTimeout(10000);
 const id = n => `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`;
 const mapId = id(1), robotId = id(2), workflowId = id(3), jobId = id(4), hash = 'a'.repeat(64);
 const endpoints = ['Sảnh tiếp đón', 'Hành lang khu khám', 'Khu điều dưỡng', 'Phòng chờ', 'Cửa khu nội trú', 'Điểm bổ sung'].map((endpointName, index) => ({ endpointId: id(10 + index), endpointName, endpointCode: `EP-${index + 1}`, mapId, xM: [1.5, 5, 8, 8, 5, 1.5][index], yM: [3, 3, 3, 4.5, 4.5, 4.5][index], yawRad: 0, active: true, accessible: true }));
@@ -33,13 +34,21 @@ let catalogFailure = false, empty = false, jobs = [], schedules = [], holds = []
 let navigationState = 'READY', poseMapId = mapId, failJobDetail = false;
 let presentationStatus = 200;
 let modernBackend = false, loseJobResponse = false, loseSubmitResponse = true, loseRetireResponse = true, metadataUnavailable = false;
+let loseActivationResponse = false;
 const receipts = new Map();
 const request = { serviceRequestId: id(93), requestCode: 'REQ-CROWD-01', requestType: 'CROWD_MONITORING', status: 'DRAFT' };
 const templateId = id(91);
 const template = { ...workflow, workflowId: templateId, workflowName: 'Tuần tra 3 điểm', workflowCode: 'WF_PATROL_TEMPLATE_3', defaultInputsJson: {}, inputUiJson: { patrol_template: { version: 1, checkpointCount: 3 } } };
+const dynamicTemplate = { ...template, workflowName: 'Tuần tra linh hoạt', workflowCode: 'WF_PATROL_TEMPLATE_V5', inputUiJson: { patrol_template: { version: 5, checkpointCount: 11 } } };
+const room = { roomId: id(500), roomName: 'Phòng trực', active: true };
+const group = { endpointGroupId: id(501), groupName: 'Lối vào phòng trực', roomId: room.roomId, mapId, active: true, allowFallback: true, selectionPolicy: 'PRIORITY', fallbackRadiusM: .75 };
+const members = endpoints.slice(0, 2).map((endpoint, index) => ({ endpointGroupId: group.endpointGroupId, endpointId: endpoint.endpointId, mapId, active: true, sequenceNo: index + 1 }));
 const draftWorkflow = { ...workflow, workflowId: id(85), workflowName: 'Tuyến nháp', serviceType: 'patrol', status: 'DRAFT', acceptsNewJobs: false };
-let savedRoutes = [], newTemplates = [], onlyDraft = false, robotCatalogFailure = false, noMaps = false, omitTemplateSummaries = false;
-const savedTemplates = () => [...(modernBackend && !empty ? [template] : []), ...newTemplates];
+let savedRoutes = [], newTemplates = [], onlyDraft = false, robotCatalogFailure = false, noMaps = false, omitTemplateSummaries = false, sharedTemplate = false;
+const presetPath = '/api/v1/admin/patrol-routes';
+const presets = [], presetReceipts = new Map();
+let losePresetResponse = false;
+const savedTemplates = () => sharedTemplate ? [dynamicTemplate] : [...(modernBackend && !empty ? [template] : []), ...newTemplates];
 const savedPublished = () => [...(empty ? [] : [workflow]), ...savedTemplates(), ...savedRoutes.map(item => item.workflow)];
 const navigate = title => page.getByRole('navigation', { name: 'Điều hướng tuần tra' }).getByRole('link', { name: title, exact: true }).click();
 const writes = [], reads = [], errors = [], unknownApis = [], simulationRequests = [];
@@ -64,10 +73,24 @@ await page.route('**/*', async route => {
   const list = content => reply({ content, totalElements: content.length, totalPages: 1, last: true });
   const method = req.method();
   if (method !== 'GET') {
-    const body = req.postDataJSON(); writes.push({ path, method, body });
+    const body = req.postDataJSON(); writes.push({ path, method, body, idempotencyKey: req.headers()['idempotency-key'] });
+    if (path === presetPath && method === 'POST') {
+      const key = req.headers()['idempotency-key'];
+      assert.match(key || '', /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i);
+      if (presetReceipts.has(key)) return reply(presetReceipts.get(key), 201);
+      const saved = { routeId: id(600 + presets.length), name: body.name, workflowId: templateId, inputs: body.inputs, createdAt: new Date().toISOString() };
+      presetReceipts.set(key, saved);
+      presets.push(saved);
+      if (losePresetResponse) { losePresetResponse = false; return route.abort('failed'); }
+      return reply(saved, 201);
+    }
     if (path === '/api/v1/schedules') { const schedule = { ...body, scheduleId: id(70 + schedules.length), status: 'PAUSED' }; schedules.push(schedule); if (failCreateResponse) { failCreateResponse = false; return route.abort('failed'); } return reply(schedule); }
     const schedule = schedules.find(item => path.startsWith(`/api/v1/schedules/${item.scheduleId}/`));
-    if (schedule && path.endsWith('/activate')) { schedule.status = 'ACTIVE'; return reply(schedule); }
+    if (schedule && path.endsWith('/activate')) {
+      schedule.status = 'ACTIVE';
+      if (loseActivationResponse) { loseActivationResponse = false; return route.abort('failed'); }
+      return reply(schedule);
+    }
     if (schedule && path.endsWith('/pause')) { schedule.status = 'PAUSED'; return reply(schedule); }
     if (schedule && path.endsWith('/retire') && body.reason.trim().length >= 5) {
       schedule.status = 'RETIRED';
@@ -112,6 +135,7 @@ await page.route('**/*', async route => {
     unknownApis.push(`${method} ${path}`); return reply({ message: 'Unmocked mutation forbidden' }, 500);
   }
   reads.push({ path, query: Object.fromEntries(url.searchParams) });
+  if (path === presetPath) return list(presets);
   if (path.endsWith('/stream')) return reply({ message: 'Use mocked REST' }, 503);
   if (path === '/api/v1/auth/me') return reply({ accountId: 'patrol-test-admin', username: 'patrol-test', role: 'ADMIN' });
   if (path === '/api/v1/admin/workflows') return metadataUnavailable ? reply({ message: 'Catalog unavailable' }, 503) : list([...savedPublished(), ...(!empty || onlyDraft ? [draftWorkflow] : [])]);
@@ -125,7 +149,7 @@ await page.route('**/*', async route => {
   }
   if (path === '/api/v1/admin/patrol-workflows/templates') return modernBackend ? reply(Array.from({ length: 9 }, (_, index) => {
     const count = index + 3;
-    const saved = savedTemplates().find(item => item.inputUiJson.patrol_template.checkpointCount === count);
+    const saved = sharedTemplate ? dynamicTemplate : savedTemplates().find(item => item.inputUiJson.patrol_template.checkpointCount === count);
     return { workflowId: saved?.workflowId || null, checkpointCount: count, available: !!saved };
   })) : reply({ message: 'Route not found' }, 404);
   if (path.endsWith('/jobs/by-idempotency-key')) {
@@ -136,7 +160,10 @@ await page.route('**/*', async route => {
   if (path === '/api/v1/service-requests') return list(url.searchParams.get('requestType') === request.requestType ? [request] : []);
   if (path === `/api/v1/service-requests/${request.serviceRequestId}`) return reply(request);
   if (path === '/api/v1/maps') return list(noMaps ? [] : [map, { ...map, mapId: id(81), mapName: 'Khu nội trú' }]);
-  if (path === '/api/v1/endpoints') return list(endpoints);
+  if (path === '/api/v1/endpoints') return list(endpoints.map(endpoint => ({ ...endpoint, roomId: room.roomId })));
+  if (path === '/api/v1/rooms') return list([room]);
+  if (path === '/api/v1/endpoint-groups') return list([group]);
+  if (path === '/api/v1/endpoint-group-members') return list(members);
   if (path === '/api/v1/zones') return list(zones);
   if (path === '/api/v1/robots') return robotCatalogFailure ? reply({ message: 'Robot catalog unavailable' }, 503) : list([robot]);
   if (path === `/api/v1/robots/${robotId}/snapshot`) return reply({ observedAt: new Date().toISOString(), robot, mqttConnected: true, heartbeatFresh: true, dispatchReady: true, activeJobId: jobs.some(j => j.status === 'RUNNING') ? jobId : null, suspendedPatrolJobIds: jobs.some(j => j.status === 'SUSPENDED') ? [jobId] : [], navigationSession: { state: navigationState, sessionId: id(89), mapId }, latestPose: { robotId, mapId: poseMapId, xM: 2.8, yM: 3, yawRad: .35, frameId: 'map', fresh: true, capturedAt: new Date().toISOString() } });
@@ -152,6 +179,222 @@ await page.route('**/*', async route => {
   if (path.endsWith('/image.png')) return route.fulfill({ contentType: 'image/png', body: png });
   return list([]);
 });
+
+async function verifyTemplatePreparation() {
+  const launcher = page.locator('.pt-launcher');
+  const form = page.getByRole('dialog', { name: 'Tạo lượt tuần tra' });
+  const start = writes.length;
+  const openFiveStops = async () => {
+    await launcher.getByLabel('Số điểm mỗi vòng').selectOption('5');
+    await launcher.getByRole('button', { name: 'Tạo lượt tuần tra' }).click();
+  };
+  await openFiveStops();
+  await form.getByRole('button', { name: 'Chuẩn bị mẫu' }).click();
+  await expect(form.getByRole('button', { name: 'Chuẩn bị mẫu' })).toHaveCount(0);
+  await form.getByRole('button', { name: 'Đóng', exact: true }).click();
+  await openFiveStops();
+  await expect(form.locator('.pt-draft-points > li')).toHaveCount(5);
+  await expect(form.getByRole('button', { name: 'Chuẩn bị mẫu' })).toHaveCount(0);
+  await form.getByRole('button', { name: 'Đóng', exact: true }).click();
+  assert.deepEqual(writes.slice(start).map(write => ({ path: write.path, body: write.body })), [
+    { path: '/api/v1/admin/patrol-workflows/templates', body: { checkpointCount: 5 } },
+  ]);
+}
+
+async function verifyNamedPresets(library) {
+  sharedTemplate = modernBackend = true;
+  robot.status = 'IDLE';
+  const name = 'Ca sáng khu khám';
+  const inputs = {
+    map_id: mapId, patrol_repeat_count: 2, max_speed_mps: .3,
+    checkpoints: [{ endpoint_id: endpoints[2].endpointId }, { endpoint_group_id: group.endpointGroupId }, { endpoint_id: endpoints[3].endpointId }],
+  };
+  // Two operators can save different routes backed by the same V5 workflow.
+  const other = {
+    routeId: id(710), name: 'Ca tối khoa nội', workflowId: templateId, createdAt: new Date().toISOString(),
+    inputs: { ...inputs, patrol_repeat_count: 1, checkpoints: endpoints.slice(0, 4).map(point => ({ endpoint_id: point.endpointId })) },
+  };
+  presets.push(other);
+  await page.reload();
+  await expect(library.getByRole('button', { name: new RegExp(other.name) })).toBeVisible();
+  await library.getByLabel('Tìm tuyến tuần tra').fill('Ca chưa tạo');
+  await library.getByRole('button', { name: 'Tạo tuyến tuần tra' }).click();
+  const composer = page.getByRole('dialog', { name: 'Tạo tuyến tuần tra', exact: true });
+  await expect(composer.getByRole('radio', { name: 'Tuyến theo mẫu' })).toBeChecked();
+  await composer.getByLabel('Tên tuyến', { exact: true }).fill(name);
+  await composer.getByLabel('Số điểm mỗi vòng').selectOption('3');
+  await composer.getByRole('combobox', { name: /^Bản đồ/ }).selectOption(mapId);
+  await composer.getByLabel('Điểm đến 1').selectOption(endpoints[2].endpointId);
+  await composer.getByLabel('Loại điểm 2').selectOption('group');
+  await composer.getByLabel('Nhóm điểm 2').selectOption(group.endpointGroupId);
+  await composer.getByLabel('Điểm đến 3').selectOption(endpoints[3].endpointId);
+  await composer.getByLabel('Số vòng', { exact: true }).fill('2');
+  await composer.getByLabel('Vận tốc tối đa (m/s)').fill('0.3');
+  await expect(composer.getByLabel('Robot tuần tra')).toHaveCount(0);
+  const start = writes.length;
+  await composer.getByRole('button', { name: 'Lưu tuyến tuần tra' }).click();
+  await expect(composer).not.toBeVisible();
+  const preset = presets.find(item => item.name === name);
+  assert.ok(preset);
+  assert.deepEqual(writes.slice(start).map(({ path, method, body }) => ({ path, method, body })), [
+    { path: presetPath, method: 'POST', body: { name, inputs } },
+  ], 'Saving a reusable preset does not publish another workflow, run a job or schedule one');
+  const detailPanel = page.getByRole('region', { name: 'Chi tiết tuyến đã lưu' });
+  const card = route => library.getByRole('button', { name: new RegExp(route.name) });
+  await expect(library.getByLabel('Tìm tuyến tuần tra')).toHaveValue('');
+  await expect(card(preset)).toHaveAttribute('aria-pressed', 'true');
+  await expect(detailPanel).toContainText(group.groupName);
+  await card(other).click();
+  await expect(page).toHaveURL(new RegExp(`routeId=${other.routeId}`));
+  await expect(detailPanel).toContainText(other.name);
+  await expect(detailPanel).not.toContainText(group.groupName);
+  await card(preset).click();
+  await expect(page).toHaveURL(new RegExp(`routeId=${preset.routeId}`));
+  const beforeReload = reads.length;
+  await page.reload();
+  await expect(card(preset)).toHaveAttribute('aria-pressed', 'true');
+  await expect(detailPanel).toContainText(name);
+  assert.ok(reads.slice(beforeReload).some(read => read.path === presetPath && read.query.page === '0' && read.query.size === '100'));
+
+  const runDialog = page.getByRole('dialog', { name: 'Tạo lượt tuần tra' });
+  const openSaved = async (button, timing) => {
+    await detailPanel.getByRole('button', { name: button, exact: true }).click();
+    await expect(runDialog).toContainText(name);
+    await expect(runDialog.getByLabel('Thời điểm thực hiện')).toHaveValue(timing);
+    await expect(runDialog.getByLabel('Điểm đến 1')).toBeDisabled();
+    await expect(runDialog.getByLabel('Nhóm điểm 2')).toHaveValue(group.endpointGroupId);
+    await expect(runDialog.getByLabel('Vận tốc tối đa (m/s)')).toBeDisabled();
+    await runDialog.getByLabel('Robot tuần tra').selectOption(robotId);
+    await runDialog.getByLabel(/Mức ưu tiên/).fill('7');
+  };
+  for (let runIndex = 0; runIndex < 2; runIndex++) {
+    await openSaved('Chạy ngay', 'NOW');
+    await runDialog.getByRole('button', { name: 'Tạo nhiệm vụ tuần tra' }).click();
+    await expect(runDialog).not.toBeVisible();
+    await expect(page).toHaveURL(/view=queue/);
+    const run = writes.at(-1);
+    assert.equal(run.path, `/api/v1/workflows/${templateId}/jobs`);
+    assert.deepEqual(run.body, { robotId, mapId, navigationSessionId: id(89), inputs, priority: 7 });
+    await navigate('Tuyến tuần tra');
+    await card(preset).click();
+  }
+  assert.notEqual(writes[start + 1].idempotencyKey, writes[start + 2].idempotencyKey);
+  await openSaved('Đặt lịch', 'ONCE');
+  await runDialog.getByLabel('Tên lịch').fill('Lịch ca sáng');
+  await runDialog.getByRole('button', { name: 'Lưu lịch tạm dừng' }).click();
+  await expect(runDialog).not.toBeVisible();
+  await expect(page).toHaveURL(/view=schedules/);
+  const schedule = writes.at(-1);
+  assert.equal(schedule.path, '/api/v1/schedules');
+  assert.equal(schedule.body.workflowId, templateId);
+  assert.equal(schedule.body.robotId, robotId);
+  assert.equal(schedule.body.priority, 7);
+  assert.deepEqual(schedule.body.inputTemplateJson, inputs);
+  assert.deepEqual(writes.slice(start).map(write => write.path), [presetPath, `/api/v1/workflows/${templateId}/jobs`, `/api/v1/workflows/${templateId}/jobs`, '/api/v1/schedules']);
+  assert.deepEqual(preset.inputs, inputs, 'Running and scheduling reuse the saved bindings without altering the route');
+
+  await page.goto(`${base}/admin/patrol?routeId=${id(999)}`);
+  await expect(page.getByRole('alert')).toContainText('Không tìm thấy tuyến đã lưu từ liên kết này');
+  await library.getByRole('button', { name: 'Tạo tuyến tuần tra' }).click();
+  const recoveryName = 'Ca trực kiểm tra lại';
+  await composer.getByLabel('Tên tuyến', { exact: true }).fill(recoveryName);
+  for (const [index, endpoint] of endpoints.slice(0, 3).entries()) {
+    await composer.getByLabel(`Điểm đến ${index + 1}`).selectOption(endpoint.endpointId);
+  }
+  const beforeLoss = writes.length;
+  losePresetResponse = true;
+  await composer.getByRole('button', { name: 'Lưu tuyến tuần tra' }).click();
+  await expect(composer.getByRole('button', { name: 'Kiểm tra lượt lưu' })).toBeEnabled();
+  await page.reload();
+  await library.getByRole('button', { name: 'Tạo tuyến tuần tra' }).click();
+  await expect(composer.getByLabel('Tên tuyến', { exact: true })).toHaveValue(recoveryName);
+  await expect(composer.getByLabel('Tên tuyến', { exact: true })).toBeDisabled();
+  await composer.getByRole('button', { name: 'Kiểm tra lượt lưu' }).click();
+  await expect(composer).not.toBeVisible();
+  const attempts = writes.slice(beforeLoss);
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[1], attempts[0], 'A lost response and page reload reuse the same save key and payload');
+  assert.equal(presets.filter(item => item.name === recoveryName).length, 1);
+  await expect(detailPanel).toContainText(recoveryName);
+}
+
+async function verifyDynamicLauncher() {
+  sharedTemplate = modernBackend = true;
+  catalogFailure = metadataUnavailable = true;
+  const launcher = page.locator('.pt-launcher');
+  const form = page.getByRole('dialog', { name: 'Tạo lượt tuần tra' });
+  const configure = async action => {
+    await page.goto(`${base}/admin/patrol`);
+    await expect(launcher.getByLabel('Số điểm mỗi vòng').locator('option')).toHaveCount(9);
+    await launcher.getByLabel('Số điểm mỗi vòng').selectOption('4');
+    if (action === 'Tạo lượt tuần tra') await launcher.screenshot({ path: `${output}/template-launcher.png` });
+    await launcher.getByRole('button', { name: action, exact: true }).click();
+    await expect(form.getByRole('combobox', { name: /^Mẫu tuần tra/ })).toHaveValue('4');
+    await expect(form.locator('.pt-draft-points > li')).toHaveCount(4);
+    await form.getByRole('combobox', { name: /^Bản đồ/ }).selectOption(mapId);
+    await form.getByLabel('Robot tuần tra').selectOption(robotId);
+    await form.getByLabel('Điểm đến 1').selectOption(endpoints[2].endpointId);
+    await form.getByLabel('Loại điểm 2').selectOption('group');
+    await form.getByLabel('Nhóm điểm 2').selectOption(group.endpointGroupId);
+    await form.getByLabel('Điểm đến 3').selectOption(endpoints[3].endpointId);
+    await form.getByLabel('Điểm đến 4').selectOption(endpoints[0].endpointId);
+    await form.getByLabel('Chế độ lặp').selectOption('continuous');
+    await form.getByLabel('Vận tốc tối đa (m/s)').fill('0.35');
+    await form.getByLabel(/Mức ưu tiên/).fill('10');
+  };
+  const inputs = {
+    map_id: mapId, patrol_repeat_count: 0, max_speed_mps: .35,
+    checkpoints: [
+      { endpoint_id: endpoints[2].endpointId }, { endpoint_group_id: group.endpointGroupId },
+      { endpoint_id: endpoints[3].endpointId }, { endpoint_id: endpoints[0].endpointId },
+    ],
+  };
+  const start = writes.length;
+  robot.status = 'IDLE';
+  await configure('Tạo lượt tuần tra');
+  await expect(form).toContainText('Robot sẵn sàng nhận lượt');
+  await page.screenshot({ path: `${output}/template-run-ready.png` });
+  loseJobResponse = true;
+  await form.getByRole('button', { name: 'Tạo nhiệm vụ tuần tra' }).click();
+  await expect(form.getByRole('button', { name: 'Kiểm tra lượt gửi' })).toBeEnabled();
+  const job = writes[start];
+  assert.equal(job.path, `/api/v1/workflows/${templateId}/jobs`);
+  assert.ok(job.idempotencyKey);
+  assert.deepEqual(job.body, { robotId, mapId, navigationSessionId: id(89), inputs, priority: 10 });
+  await form.getByRole('button', { name: 'Kiểm tra lượt gửi' }).click();
+  await expect(form).not.toBeVisible();
+  assert.ok(reads.some(read => read.path === `/api/v1/workflows/${templateId}/jobs/by-idempotency-key` && read.query.key === job.idempotencyKey));
+  assert.equal(writes.length, start + 1);
+
+  robot.status = 'OFFLINE';
+  await configure('Đặt lịch từ mẫu');
+  await expect(form.getByLabel('Thời điểm thực hiện')).toHaveValue('ONCE');
+  await expect(form.getByLabel('Múi giờ của lịch')).toHaveValue('Asia/Ho_Chi_Minh');
+  assert.equal(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone), 'America/Los_Angeles');
+  const year = new Date().getUTCFullYear() + 1;
+  await form.getByLabel('Thời điểm thực hiện').selectOption('INTERVAL');
+  await form.getByLabel('Khoảng lặp (giây)').fill('60');
+  await form.getByLabel('Bắt đầu (giờ Việt Nam)').fill(`${year}-08-15T08:30`);
+  await form.getByLabel(/Kết thúc \(không bắt buộc/).fill(`${year}-08-15T09:30`);
+  await form.getByLabel('Kích hoạt lịch ngay sau khi lưu').check();
+  loseActivationResponse = true;
+  await form.getByRole('button', { name: 'Tạo & kích hoạt lịch' }).click();
+  await expect(form.getByRole('button', { name: 'Kiểm tra lượt gửi' })).toBeEnabled();
+  await form.getByRole('button', { name: 'Kiểm tra lượt gửi' }).click();
+  await expect(form).not.toBeVisible();
+  const scheduled = schedules.at(-1);
+  assert.deepEqual(writes.slice(start + 1).map(write => write.path), ['/api/v1/schedules', `/api/v1/schedules/${scheduled.scheduleId}/activate`]);
+  assert.equal(scheduled.status, 'ACTIVE');
+  assert.equal(scheduled.workflowId, templateId);
+  assert.equal(scheduled.robotId, robotId);
+  assert.equal(scheduled.timezone, 'Asia/Ho_Chi_Minh');
+  assert.equal(scheduled.startsAt, `${year}-08-15T01:30:00.000Z`);
+  assert.equal(scheduled.endsAt, `${year}-08-15T02:30:00.000Z`);
+  assert.equal(scheduled.intervalSec, 60);
+  assert.equal(scheduled.priority, 10);
+  assert.equal(Object.hasOwn(scheduled, 'navigationSessionId'), false);
+  assert.deepEqual(scheduled.inputTemplateJson, inputs);
+}
 
 try {
   await mkdir(output, { recursive: true });
@@ -173,6 +416,8 @@ try {
   await page.getByRole('button', { name: 'Tạo tuyến tuần tra', exact: true }).click();
   const create = page.getByRole('dialog', { name: 'Tạo tuyến tuần tra', exact: true });
   await expect(create).toBeVisible();
+  await expect(create.getByRole('radio', { name: 'Tuyến theo mẫu' })).toBeChecked();
+  await create.getByRole('radio', { name: 'Quan sát nâng cao' }).check();
   await create.getByLabel('Tên tuyến', { exact: true }).fill('Tuần tra kiểm thử theo thứ tự');
   await create.getByRole('button', { name: 'Thêm Sảnh tiếp đón vào tuyến', exact: true }).click();
   await expect(create.getByLabel('Điểm đến 1')).toHaveValue(endpoints[0].endpointId);
@@ -453,7 +698,7 @@ try {
 
   const beforeUnknownLink = writes.length;
   await page.goto(`${base}/admin/patrol?workflowId=${id(99)}`);
-  await expect(page.getByRole('alert')).toContainText('Không tìm thấy tuyến đã phát hành');
+  await expect(page.getByRole('alert')).toContainText('Không tìm thấy tuyến đã phát hành từ liên kết này');
   await expect(page.locator('.pt-dispatch')).toHaveCount(0);
   assert.equal(writes.length, beforeUnknownLink, 'An unknown workflow link issues no commands');
 
@@ -573,7 +818,7 @@ try {
   empty = true; savedRoutes = []; jobs = []; holds = []; schedules = [];
   await page.evaluate(() => sessionStorage.clear());
   await page.goto(`${base}/admin/patrol`);
-  const library = page.getByRole('region', { name: 'Tuyến đã phát hành' });
+  const library = page.getByRole('region', { name: 'Thư viện tuyến tuần tra' });
   const newRoute = () => library.getByRole('button', { name: 'Tạo tuyến tuần tra' }).click();
   await expect(library).toContainText('Chưa có tuyến tuần tra');
   await expect(library.getByRole('button')).toHaveCount(1);
@@ -594,23 +839,25 @@ try {
   await page.reload();
   await expect(library.getByRole('alert')).toContainText('Chưa tải được danh sách tuyến');
   await expect(library).not.toContainText('Chưa có tuyến tuần tra');
-  await expect(library.getByRole('button', { name: 'Tạo tuyến tuần tra' })).toHaveCount(0);
+  await expect(library.getByRole('button', { name: 'Tạo tuyến tuần tra' })).toBeEnabled();
   await page.screenshot({ path: `${output}/disconnected.png`, fullPage: false });
   catalogFailure = false; noMaps = true;
   await library.getByRole('button', { name: 'Thử lại' }).click();
   await expect(library).toContainText('Chưa có tuyến tuần tra');
   await newRoute();
   const noMapForm = page.getByRole('dialog');
+  await expect(noMapForm.getByRole('radio', { name: 'Tuyến theo mẫu' })).toBeChecked();
   await expect(noMapForm.getByRole('link', { name: 'Mở trang Bản đồ' })).toHaveAttribute('href', '/admin/map');
+  await expect(noMapForm.getByRole('button', { name: 'Lưu tuyến tuần tra' })).toBeDisabled();
+  await noMapForm.getByRole('radio', { name: 'Quan sát nâng cao' }).check();
   await expect(noMapForm.getByRole('button', { name: 'Tạo & phát hành tuyến' })).toBeDisabled();
-  await noMapForm.getByLabel('Mẫu theo số điểm').check();
-  await expect(noMapForm.getByRole('button', { name: 'Tạo & phát hành mẫu' })).toBeEnabled();
   noMaps = false;
   await noMapForm.getByRole('button', { name: 'Để sau' }).click();
   assert.equal(writes.length, writesBeforeEmpty, 'Empty, draft-only and failed reads issue no writes');
 
   await newRoute();
   const firstRoute = page.getByRole('dialog', { name: 'Tạo tuyến tuần tra' });
+  await firstRoute.getByRole('radio', { name: 'Quan sát nâng cao' }).check();
   await firstRoute.getByLabel('Tên tuyến', { exact: true }).fill('Tuần tra sảnh chính');
   await firstRoute.getByLabel('Điểm đến 1').selectOption(endpoints[0].endpointId);
   await firstRoute.getByLabel('Hoạt động tại điểm 1').selectOption('PATROL_FALL');
@@ -628,23 +875,6 @@ try {
   await expect(library).toContainText('Không có tuyến phù hợp');
   await expect(page.locator('.pt-dispatch')).toHaveCount(0);
 
-  await newRoute();
-  const makeTemplate = page.getByRole('dialog', { name: 'Tạo tuyến tuần tra' });
-  await makeTemplate.getByRole('radio', { name: 'Mẫu theo số điểm' }).check();
-  await makeTemplate.getByLabel('Số điểm mỗi vòng').selectOption('5');
-  await makeTemplate.getByRole('button', { name: 'Tạo & phát hành mẫu' }).click();
-  await expect(library.locator('button[aria-pressed="true"]')).toContainText('Tuần tra 5 điểm');
-  await expect(page.locator('.pt-route-detail')).toContainText('5 điểm mỗi vòng');
-  await expect(library.getByLabel('Tìm tuyến tuần tra')).toHaveValue('');
-  await expect(library.locator('.pt-route-card')).toHaveCount(2);
-  await newRoute();
-  await makeTemplate.getByRole('radio', { name: 'Mẫu theo số điểm' }).check();
-  await makeTemplate.getByLabel('Số điểm mỗi vòng').selectOption('5');
-  await makeTemplate.getByRole('button', { name: 'Mở tuyến đã có' }).click();
-  await expect(library.locator('button[aria-pressed="true"]')).toContainText('Tuần tra 5 điểm');
-  assert.deepEqual(writes.slice(writesBeforeEmpty + 1).map(write => write.path), ['/api/v1/admin/patrol-workflows/templates'], 'Creating or reusing a route cannot start a job or schedule');
-  assert.equal(writes.filter(write => write.path === '/api/v1/admin/patrol-workflows/templates').length, 1, 'Running and scheduling existing templates never prepares another workflow');
-
   await library.getByLabel('Tìm tuyến tuần tra').fill(savedRoutes[0].workflow.workflowCode);
   await expect(library.locator('button[aria-pressed="true"]')).toContainText('Tuần tra sảnh chính');
   await expect(page.locator('.pt-route-detail')).toContainText('Tuần tra sảnh chính');
@@ -661,7 +891,7 @@ try {
   robotCatalogFailure = true;
   await page.reload();
   await expect(page.locator('.pt-notice')).toContainText('Chưa tải được dữ liệu robot');
-  await expect(library.locator('.pt-route-card')).toHaveCount(2);
+  await expect(library.locator('.pt-route-card')).toHaveCount(1);
   await expect(library).not.toContainText('Chưa có tuyến tuần tra');
   robotCatalogFailure = false;
   const custom = { ...workflow, workflowId: id(400), workflowCode: 'CUSTOM_PATROL', workflowName: 'Lượt kiểm tra buổi tối', serviceType: 'patrol' };
@@ -670,6 +900,9 @@ try {
   await expect(library.locator('button[aria-pressed="true"]')).toContainText(custom.workflowName);
   await expect(page.getByRole('link', { name: 'Mở điều phối quy trình' })).toHaveAttribute('href', `/admin/workflow-dispatch?workflowId=${custom.workflowId}`);
   await expect(page.locator('.pt-dispatch')).toHaveCount(0);
+  await verifyTemplatePreparation();
+  await verifyNamedPresets(library);
+  await verifyDynamicLauncher();
   assert.deepEqual(errors, [], 'No browser runtime errors');
   assert.deepEqual(unknownApis, [], 'Every mutation is explicitly mocked');
   assert.deepEqual(simulationRequests, [], 'The removed simulation route never contacts the simulator');

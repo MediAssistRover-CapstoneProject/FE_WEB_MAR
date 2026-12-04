@@ -1,27 +1,47 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { patrolApi } from '../../../features/patrol/patrolApi.js';
-import { endpointAvailable, patrolDraftErrors, SENSING_OPTIONS } from '../../../features/patrol/patrolModel.js';
+import { endpointAvailable, patrolDraftErrors, patrolTemplateErrors, patrolTemplateInputs, SENSING_OPTIONS } from '../../../features/patrol/patrolModel.js';
 import { Button, Icon, Modal } from '../../../shared/ui/WorkspaceControls.jsx';
+import { API_BASE_URL } from '../../../shared/api/client.js';
+import { getSession } from '../../../shared/session/session.js';
+import NamedPatrolFields from './NamedPatrolFields.jsx';
+import { newPatrolPoint, resizePatrolPoints } from './PatrolItineraryFields.jsx';
+import './patrolComposer.css';
 import PatrolMapPreview from './PatrolMapPreview.jsx';
 
 const newPoint = () => ({ key: crypto.randomUUID(), endpointId: '', sensingType: '', zoneId: '' });
 const numberValue = value => value === '' ? '' : Number(value);
 
-export default function PublishPatrolRoute({ catalog, onClose, onCreated }) {
-  const [type, setType] = useState('fixed');
-  const slots = catalog.templates;
-  const [count, setCount] = useState(slots[0]?.checkpointCount || 3);
-  const slot = slots.find(item => item.checkpointCount === count);
-  const existing = slot?.available && catalog.published.find(workflow => workflow.workflowId === slot.workflowId);
+export function readPendingPatrolRoute(key) {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(key));
+    return value?.key && value.body?.name && Array.isArray(value.body.inputs?.checkpoints) ? value : null;
+  } catch { return null; }
+}
+
+export default function PublishPatrolRoute({ catalog, onClose, onCreated,
+  publishStorageKey = `mediassist.patrol.route-save.v1:${API_BASE_URL}:${getSession()?.account?.accountId}`,
+}) {
+  const [type, setType] = useState('named');
+  const [attempt, setAttempt] = useState(() => readPendingPatrolRoute(publishStorageKey));
   const maps = catalog.maps.filter(map => map.status === 'ACTIVE');
+  const [named, setNamed] = useState(() => {
+    const inputs = attempt?.body.inputs;
+    return {
+      name: attempt?.body.name || '', mapId: inputs?.map_id || maps[0]?.mapId || '',
+      checkpointCount: inputs?.checkpoints.length ?? 3,
+      checkpoints: inputs?.checkpoints.map(newPatrolPoint) ?? resizePatrolPoints([], 3),
+      repeatCount: inputs?.patrol_repeat_count ?? 1, maxSpeedMps: inputs?.max_speed_mps ?? .25,
+    };
+  });
   const [draft, setDraft] = useState(() => ({
     name: '', mapId: maps[0]?.mapId || '',
     checkpoints: [newPoint()], repeatCount: 3, maxSpeedMps: .25, moveTimeoutSec: 60, sensingWindowSec: 12,
   }));
   const [errors, setErrors] = useState([]), [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false);
   const lock = useRef(false);
-  const frozen = busy || uncertain;
+  const frozen = busy || uncertain || !!attempt;
   const endpoints = catalog.endpoints.filter(point => endpointAvailable(point, draft.mapId));
   const zones = catalog.zones.filter(zone => zone.mapId === draft.mapId && zone.active);
   const map = catalog.maps.find(item => item.mapId === draft.mapId);
@@ -47,23 +67,50 @@ export default function PublishPatrolRoute({ catalog, onClose, onCreated }) {
     else if (draft.checkpoints.length < 5) change({ checkpoints: [...draft.checkpoints, { ...newPoint(), endpointId: endpoint.endpointId }] });
   }
 
+  function changeNamed(patch) {
+    setNamed(previous => ({ ...previous, ...patch }));
+    setErrors([]);
+  }
+
+  function recordAttempt(value) {
+    if (value) sessionStorage.setItem(publishStorageKey, JSON.stringify(value));
+    else sessionStorage.removeItem(publishStorageKey);
+    setAttempt(value);
+  }
+
+  async function saveNamed() {
+    if (!attempt) {
+      const errors = patrolTemplateErrors(named, catalog);
+      if (!named.name.trim()) errors.unshift('Nhập tên tuyến tuần tra.');
+      if (errors.length) { setErrors(errors); return; }
+    }
+    lock.current = true; setBusy(true); setErrors([]);
+    try {
+      const current = attempt ?? { key: crypto.randomUUID(), body: { name: named.name.trim(), inputs: patrolTemplateInputs(named) } };
+      if (!attempt) recordAttempt(current);
+      const result = await patrolApi.createRoute(current.body, { headers: { 'Idempotency-Key': current.key } });
+      if (!result?.routeId || !result.workflowId) throw new Error('Máy chủ chưa xác nhận mã tuyến đã lưu.');
+      recordAttempt(null);
+      onCreated({ routeId: result.routeId, workflowId: result.workflowId, message: `Đã lưu tuyến tuần tra “${result.name || current.body.name}”.` });
+    } catch (cause) {
+      if (cause.status >= 400 && cause.status < 500 && ![408, 429].includes(cause.status)) recordAttempt(null);
+      setErrors([cause.message]);
+    } finally {
+      lock.current = false; setBusy(false);
+    }
+  }
+
   async function submit(event) {
     event.preventDefault();
-    if (lock.current || frozen) return;
-    if (type === 'template' && existing) {
-      onCreated({ workflowId: existing.workflowId, message: 'Đã chọn mẫu tuần tra đã phát hành.' });
+    if (lock.current || uncertain) return;
+    if (type === 'named') {
+      await saveNamed();
       return;
     }
-    const validation = type === 'fixed' ? patrolDraftErrors(draft, catalog) : [];
+    const validation = patrolDraftErrors(draft, catalog);
     if (validation.length) { setErrors(validation); return; }
     lock.current = true; setBusy(true); setErrors([]);
     try {
-      if (type === 'template') {
-        const result = await patrolApi.prepareTemplate(count);
-        if (!result?.workflowId || result.checkpointCount !== count || result.available !== true) throw new Error('Máy chủ chưa xác nhận mẫu đã phát hành.');
-        onCreated({ workflowId: result.workflowId, message: `Đã lưu mẫu tuần tra ${count} điểm.` });
-        return;
-      }
       const result = await patrolApi.createWorkflow({
         ...draft, name: draft.name.trim(),
         checkpoints: draft.checkpoints.map(({ endpointId, sensingType, zoneId }) => ({
@@ -79,21 +126,15 @@ export default function PublishPatrolRoute({ catalog, onClose, onCreated }) {
     } finally { lock.current = false; setBusy(false); }
   }
 
-  const publishLabel = type === 'fixed' ? 'Tạo & phát hành tuyến' : existing ? 'Mở tuyến đã có' : 'Tạo & phát hành mẫu';
-  return <Modal title="Tạo tuyến tuần tra" onClose={onClose} busy={busy} wide={type === 'fixed'}>
-    <form onSubmit={submit} className="pt-create-form">
+  const publishLabel = type === 'named' ? (attempt ? 'Kiểm tra lượt lưu' : 'Lưu tuyến tuần tra') : 'Tạo & phát hành tuyến';
+  return <Modal title="Tạo tuyến tuần tra" onClose={onClose} busy={busy} wide>
+    <form onSubmit={submit} className="pt-create-form pt-run-composer">
       <div className="pt-form-body">
-        {slots.length > 0 && <fieldset className="pt-route-kind" disabled={frozen}><legend>Loại tuyến</legend>
-          <label><input type="radio" name="route-kind" checked={type === 'fixed'} onChange={() => { setType('fixed'); setErrors([]); }}/> Tuyến cố định</label>
-          <label><input type="radio" name="route-kind" checked={type === 'template'} onChange={() => { setType('template'); setErrors([]); }}/> Mẫu theo số điểm</label>
-        </fieldset>}
-        {catalog.templateError && <p className="pt-notice" role="status">{catalog.templateError}</p>}
-        {type === 'template' ? <>
-          <label className="pt-field">Số điểm mỗi vòng<select value={count} disabled={frozen} onChange={event => { setCount(Number(event.target.value)); setErrors([]); }}>
-            {slots.map(slot => <option key={slot.checkpointCount} value={slot.checkpointCount}>{slot.checkpointCount} điểm</option>)}
-          </select></label>
-          <p className="pt-muted">{existing ? `Đã có “${existing.workflowName}”. Bạn có thể mở lại mẫu này.` : 'Mẫu lưu số điểm mỗi vòng. Bản đồ, điểm đến và robot được chọn khi chạy hoặc lập lịch.'}</p>
-        </> : !maps.length ? <p className="pt-notice">Cần một bản đồ đang hoạt động để tạo tuyến cố định. <Link to="/admin/map">Mở trang Bản đồ</Link></p> : <>
+        <fieldset className="pt-route-kind" disabled={frozen}><legend>Loại tuyến</legend>
+          <label><input type="radio" name="route-kind" checked={type === 'named'} onChange={() => { setType('named'); setErrors([]); }}/> Tuyến theo mẫu</label>
+          <label><input type="radio" name="route-kind" checked={type === 'fixed'} onChange={() => { setType('fixed'); setErrors([]); }}/> Quan sát nâng cao</label>
+        </fieldset>
+        {type === 'named' ? <NamedPatrolFields catalog={catalog} draft={named} onChange={changeNamed} disabled={frozen}/> : !maps.length ? <p className="pt-notice">Cần một bản đồ đang hoạt động để tạo tuyến cố định. <Link to="/admin/map">Mở trang Bản đồ</Link></p> : <>
           <div className="pt-form-grid">
             <label className="pt-field">Tên tuyến
               <input autoFocus required maxLength={160} value={draft.name} onChange={event => change({ name: event.target.value })} disabled={frozen}/>
@@ -160,11 +201,12 @@ export default function PublishPatrolRoute({ catalog, onClose, onCreated }) {
             </label>
           </div>
         </>}
+        {attempt && <p className="pt-notice" role="status">Lượt lưu đang chờ xác nhận. Kiểm tra lại để nhận kết quả cho cùng tuyến.</p>}
         {errors.length > 0 && <div className="pt-alert" role="alert"><ul>{errors.map((error, index) => <li key={index}>{error}</li>)}</ul></div>}
       </div>
       <footer className="pt-dialog-footer">
         <Button disabled={busy} onClick={onClose}>{uncertain ? 'Đóng và tải lại danh sách' : 'Để sau'}</Button>
-        <Button type="submit" tone="primary" disabled={frozen || (type === 'fixed' && !endpoints.length)}>{busy ? 'Đang phát hành…' : publishLabel}</Button>
+        <Button type="submit" tone="primary" disabled={busy || uncertain || (type === 'fixed' ? !endpoints.length : !attempt && !maps.length)}>{busy ? 'Đang lưu…' : publishLabel}</Button>
       </footer>
     </form>
   </Modal>;

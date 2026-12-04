@@ -1,0 +1,46 @@
+.pt-run-schedule-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--pt-blue, #135da5);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.pt-run-timeline {
+  border-top: 1px solid var(--pt-border, #dce4eb);
+  padding: 0.75rem 0;
+  font-size: 0.875rem;
+}
+
+.pt-run-timeline > summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.pt-run-timeline dl {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0.75rem 0 0;
+}
+
+.pt-run-timeline dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
+.pt-run-timeline dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.pt-run-timeline ol {
+  margin: 0.75rem 0 0;
+  padding-inline-start: 1.5rem;
+}

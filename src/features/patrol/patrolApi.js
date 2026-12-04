@@ -12,6 +12,8 @@ const post = (path, body, options) => apiRequest(path, { ...options, method: 'PO
 // Keep signals on reads and do not replay control requests after authentication
 // recovery: the operator must first inspect the server's current state.
 export const patrolApi = {
+  listRoutes: (params, options) => apiRequest(query('/api/v1/admin/patrol-routes', params), options),
+  createRoute: (body, options) => post('/api/v1/admin/patrol-routes', body, options),
   listWorkflows: (params, options) => apiRequest(query('/api/v1/admin/workflows', params), options),
   listPublished: (params, options) => apiRequest(query('/api/v1/workflows/published', { ...params, serviceType: 'PATROL' }), options),
   getWorkflow: (id, options) => apiRequest(`/api/v1/workflows/published/${resource(id)}`, options),
@@ -66,39 +68,47 @@ export async function loadPatrolWorkflows(options, includeTemplates = true) {
     allPatrolPages((params, config) => patrolApi.listWorkflows({ ...params, includeDeleted: true }, config), options),
     includeTemplates ? patrolApi.listTemplates(options) : [],
   ]);
-  if (summaries.status === 'rejected') throw summaries.reason;
-
+  const publishedError = summaries.status === 'rejected' ? 'Chưa tải được danh sách tuyến đã phát hành.' : '';
   const metadataMissing = definitions.status === 'rejected';
   const all = metadataMissing ? [] : definitions.value;
   const byId = new Map(all.filter(isPatrolWorkflow).map(item => [item.workflowId, item]));
   const ready = new Map();
-  for (const summary of summaries.value) {
+  for (const summary of summaries.value ?? []) {
     if (isPatrolWorkflow(summary) && summary.workflowId) {
-      ready.set(summary.workflowId, { ...byId.get(summary.workflowId), ...summary, status: 'PUBLISHED', acceptsNewJobs: true });
+      const definition = byId.get(summary.workflowId);
+      ready.set(summary.workflowId, {
+        ...definition, ...summary, inputUiJson: summary.inputUiJson ?? definition?.inputUiJson,
+        status: 'PUBLISHED', acceptsNewJobs: true,
+      });
     }
   }
 
   // The template endpoint lists supported sizes even before their workflows exist.
-  const templates = Array.isArray(templateList.value) ? templateList.value.filter(item =>
+  const rows = templateList.value;
+  const legacyTemplatesUnavailable = templateList.status === 'rejected' && [404, 405].includes(templateList.reason?.status);
+  const templates = Array.isArray(rows) ? rows.filter(item =>
     Number.isInteger(item?.checkpointCount) && item.checkpointCount >= 3 && item.checkpointCount <= 11
-  ) : [];
-  for (const item of templates) {
-    if (!item.workflowId || item.available !== true) continue;
-    const workflow = ready.get(item.workflowId) || byId.get(item.workflowId);
-    ready.set(item.workflowId, {
-      workflowName: `Tuần tra ${item.checkpointCount} điểm`, ...workflow,
-      workflowId: item.workflowId, serviceType: 'PATROL', status: 'PUBLISHED', acceptsNewJobs: true,
-      inputUiJson: { ...workflow?.inputUiJson, patrol_template: { version: 1, checkpointCount: item.checkpointCount } },
+      && (item.available === false || (item.available === true && typeof item.workflowId === 'string' && item.workflowId.trim()))
+  ).sort((a, b) => a.checkpointCount - b.checkpointCount) : [];
+  const templateError = !Array.isArray(rows) || templates.length !== rows.length ? 'Chưa tải được danh sách mẫu theo số điểm.' : '';
+  const sizesByWorkflow = new Map();
+  for (const { workflowId, checkpointCount, available } of templates) {
+    if (!available) continue;
+    if (!sizesByWorkflow.has(workflowId)) sizesByWorkflow.set(workflowId, []);
+    sizesByWorkflow.get(workflowId).push(checkpointCount);
+  }
+  for (const [workflowId, templateSizes] of sizesByWorkflow) {
+    const workflow = ready.get(workflowId) || byId.get(workflowId);
+    ready.set(workflowId, {
+      ...workflow, workflowName: workflow?.workflowName || (templateSizes.length === 1 ? `Tuần tra ${templateSizes[0]} điểm` : 'Mẫu tuần tra'),
+      workflowId, serviceType: 'PATROL', status: 'PUBLISHED', acceptsNewJobs: true, templateSizes,
     });
   }
   for (const [id, workflow] of ready) byId.set(id, workflow);
   const published = [...ready.values()].sort((a, b) =>
-    Number(!!patrolTemplateCount(a)) - Number(!!patrolTemplateCount(b)) || a.workflowName.localeCompare(b.workflowName, 'vi', { numeric: true })
+    Number(!!patrolTemplateCount(a)) - Number(!!patrolTemplateCount(b)) || (a.workflowName ?? '').localeCompare(b.workflowName ?? '', 'vi', { numeric: true })
   );
-  const unavailable = templateList.status === 'rejected' ? ![404, 405].includes(templateList.reason.status) : !Array.isArray(templateList.value);
-  const templateError = unavailable
-    ? 'Chưa tải được danh sách mẫu theo số điểm.' : '';
-  return { workflows: [...byId.values()], published, templates, templateError, metadataMissing };
+  return { workflows: [...byId.values()], published, templates, templateError, publishedError, metadataMissing, legacyTemplatesUnavailable };
 }
 
 // Never treat a malformed or truncated page as a complete catalog.

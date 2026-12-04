@@ -1,41 +1,119 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPatrolJob, patrolApi, patrolDispatchApi } from '../../../features/patrol/patrolApi.js';
-import { availablePatrolGroups, endpointAvailable, patrolCheckpointLabel, patrolGroupMembers, patrolTemplateReadiness, patrolTemplateErrors, patrolTemplateInputs } from '../../../features/patrol/patrolModel.js';
+import { isPatrolPriority, patrolTemplateReadiness, patrolTemplateErrors, patrolTemplateInputs } from '../../../features/patrol/patrolModel.js';
 import { resumeDispatch } from '../../../features/workflows/dispatchModel.js';
 import { Button, Modal } from '../../../shared/ui/WorkspaceControls.jsx';
-import PatrolMapPreview from './PatrolMapPreview.jsx';
+import PatrolCheckpointEditor from './PatrolCheckpointEditor.jsx';
+import { newPatrolPoint, PatrolMapField, PatrolMotionFields, resizePatrolPoints } from './PatrolItineraryFields.jsx';
+import PatrolRunFields from './PatrolRunFields.jsx';
+import './patrolComposer.css';
 
-const newPoint = () => ({ key: crypto.randomUUID(), targetType: 'endpoint', endpointId: '', endpointGroupId: '' });
-const localTime = () => { const date = new Date(Date.now() + 3600000); return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+const patrolTimeZone = 'Asia/Ho_Chi_Minh';
+const vietnamClock = instant => new Date(instant + 7 * 3600000).toISOString().slice(0, 16);
+const vietnamInstant = clock => Date.parse(`${clock}+07:00`);
 export function readPatrolRun(key) {
   try { const value = JSON.parse(sessionStorage.getItem(key)); return value?.draft && value.workflowId && value.body && value.key ? value : null; } catch { return null; }
 }
 
-export default function CreatePatrolRoute({ catalog, fixedRoute, templateId, initialRobotId = '', onClose, onCreated, initialCount = 3, storageKey = 'mediassist.patrol.template-run.v1' }) {
+export default function CreatePatrolRoute({
+  catalog, fixedRoute, savedRoute, templateId, initialCount, initialTiming = 'NOW', initialRobotId = '',
+  onClose, onCreated, storageKey = 'mediassist.patrol.template-run.v1',
+}) {
   const [attempt, setAttempt] = useState(() => readPatrolRun(storageKey));
-  const [draft, setDraft] = useState(() => readPatrolRun(storageKey)?.draft || {
-    mapId: fixedRoute?.mapId || catalog.maps.find(map => map.status === 'ACTIVE')?.mapId || '',
-    robotId: initialRobotId, checkpointCount: initialCount, checkpoints: Array.from({ length: initialCount }, newPoint),
-    repeatCount: 1, maxSpeedMps: .25, timing: fixedRoute ? 'ONCE' : 'NOW', startsAt: localTime(),
-    intervalSec: 3600, cronExpression: '0 0 8 * * *', timezone: 'Asia/Ho_Chi_Minh', activateAfterSave: false,
+  const [sourceRoute] = useState(() => {
+    if (!attempt) return savedRoute;
+    if (!attempt.routeId) return null;
+    return { routeId: attempt.routeId, name: attempt.workflowName, workflowId: attempt.workflowId, inputs: attempt.body.inputs ?? attempt.body.inputTemplateJson };
   });
-  const [errors, setErrors] = useState([]), [error, setError] = useState(''), [busy, setBusy] = useState(false), [snapshot, setSnapshot] = useState(null), [snapshotError, setSnapshotError] = useState(''), [now, setNow] = useState(Date.now());
+  const [latestTemplates, setLatestTemplates] = useState(null);
+  const templates = latestTemplates ?? catalog.templates ?? [];
+  const [draft, setDraft] = useState(() => {
+    const inputs = sourceRoute?.inputs;
+    const count = inputs?.checkpoints?.length ?? initialCount ?? templates.find(item => templateId && item.workflowId === templateId)?.checkpointCount
+      ?? templates.find(item => item.available && item.workflowId)?.checkpointCount ?? templates[0]?.checkpointCount ?? 0;
+    const previous = attempt?.draft;
+    return {
+      mapId: inputs?.map_id || fixedRoute?.mapId || catalog.maps.find(map => map.status === 'ACTIVE')?.mapId || '',
+      robotId: initialRobotId, checkpointCount: count, checkpoints: inputs?.checkpoints?.map(newPatrolPoint) ?? resizePatrolPoints([], count),
+      repeatCount: inputs?.patrol_repeat_count ?? 1, maxSpeedMps: inputs?.max_speed_mps ?? .25, timing: fixedRoute ? 'ONCE' : initialTiming,
+      endsAt: '', intervalSec: 3600, cronExpression: '0 0 8 * * *',
+      scheduleName: sourceRoute?.name || '', misfirePolicy: 'FIRE_ONCE', ...previous,
+      startsAt: vietnamClock(attempt?.body?.startsAt ? Date.parse(attempt.body.startsAt) : Date.now() + 3600000),
+      ...(attempt?.body?.endsAt && { endsAt: vietnamClock(Date.parse(attempt.body.endsAt)) }),
+      priority: previous?.priority ?? attempt?.body?.priority ?? 5,
+      activateAfterSave: previous ? previous.activateAfterSave ?? true : false,
+    };
+  });
+  const [errors, setErrors] = useState([]), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const [snapshot, setSnapshot] = useState(null), [snapshotError, setSnapshotError] = useState(''), [now, setNow] = useState(Date.now);
+  const [preparationUncertain, setPreparationUncertain] = useState(false);
   const lock = useRef(false), pending = useRef(attempt);
-  const save = value => { if (value) sessionStorage.setItem(storageKey, JSON.stringify(value)); else sessionStorage.removeItem(storageKey); pending.current = value; setAttempt(value); };
+  const save = value => {
+    if (value) sessionStorage.setItem(storageKey, JSON.stringify(value));
+    else sessionStorage.removeItem(storageKey);
+    pending.current = value;
+    setAttempt(value);
+  };
   const frozen = busy || !!attempt;
-  const change = patch => { setDraft(previous => ({ ...previous, ...patch })); setErrors([]); setError(''); };
-  const changePoint = (key, patch) => change({ checkpoints: draft.checkpoints.map(point => point.key === key ? { ...point, ...patch } : point) });
-  const endpoints = catalog.endpoints.filter(point => endpointAvailable(point, draft.mapId));
-  const groups = availablePatrolGroups(catalog, draft.mapId);
+  const change = patch => {
+    setDraft(previous => ({ ...previous, ...patch }));
+    setErrors([]);
+    setError('');
+  };
+  const slot = templates.find(item => item.checkpointCount === draft.checkpointCount);
+  const selectedId = slot ? (slot.available && slot.workflowId) : templateId;
+  const workflowId = attempt?.workflowId || sourceRoute?.workflowId || fixedRoute?.workflow.workflowId || selectedId;
+  const workflowName = sourceRoute?.name || fixedRoute?.workflow.workflowName || `Tuần tra ${draft.checkpointCount} điểm`;
   const map = catalog.maps.find(item => item.mapId === draft.mapId);
   const robot = catalog.robots.find(item => item.robotId === draft.robotId);
+  const defaultScheduleName = [workflowName, map?.mapName].filter(Boolean).join(' · ').slice(0, 160);
   const configurationErrors = fixedRoute ? fixedRoute.issues : patrolTemplateErrors(draft, catalog);
-  const readiness = patrolTemplateReadiness(robot, snapshot, draft.mapId, now);
   const immediate = draft.timing === 'NOW';
-  const reasons = [...readiness.reasons, ...(snapshotError ? [snapshotError] : [])];
+  const currentSnapshot = draft.robotId && snapshot?.robot?.robotId === draft.robotId ? snapshot : null;
+  const readiness = patrolTemplateReadiness(robot, currentSnapshot, draft.mapId, now);
+  const reasons = [...new Set([...readiness.reasons, ...(snapshotError ? [snapshotError] : [])])];
+
+  function selectTemplate(count) {
+    change({
+      checkpointCount: count,
+      checkpoints: resizePatrolPoints(draft.checkpoints, count),
+    });
+  }
+
+  async function prepareTemplate() {
+    if (lock.current || !slot || attempt) return;
+    lock.current = true; setBusy(true); setError('');
+    try {
+      if (preparationUncertain) {
+        const listed = await patrolApi.listTemplates();
+        const found = Array.isArray(listed) && listed.find(item => item.checkpointCount === draft.checkpointCount);
+        if (!found) throw new Error('Chưa kiểm tra được trạng thái mẫu đã chọn.');
+        setLatestTemplates(listed);
+        setPreparationUncertain(false);
+        if (!found.available || !found.workflowId) setError('Máy chủ chưa có mẫu đã phát hành. Bạn có thể chuẩn bị lại mẫu.');
+        return;
+      }
+      const prepared = await patrolApi.prepareTemplate(draft.checkpointCount);
+      if (!prepared?.workflowId || prepared.checkpointCount !== draft.checkpointCount || !prepared.available) {
+        throw new Error('Máy chủ chưa xác nhận mẫu đã sẵn sàng.');
+      }
+      setLatestTemplates(templates.map(item => item.checkpointCount === prepared.checkpointCount ? prepared : item));
+      // One dynamic workflow can make several sizes available at once.
+      const listed = await patrolApi.listTemplates().catch(() => null);
+      if (Array.isArray(listed) && listed.some(item => item.checkpointCount === prepared.checkpointCount && item.workflowId === prepared.workflowId && item.available)) {
+        setLatestTemplates(listed);
+      }
+    } catch (cause) {
+      if (!cause.status || cause.status >= 500) setPreparationUncertain(true);
+      setError(cause.message);
+    } finally {
+      lock.current = false; setBusy(false);
+    }
+  }
+
   useEffect(() => {
     setSnapshot(null); setSnapshotError('');
-    if (!draft.robotId || draft.timing !== 'NOW') return undefined;
+    if (!draft.robotId || draft.timing !== 'NOW' || attempt) return undefined;
     const controller = new AbortController(); let timer;
     const load = async () => {
       try { const value = await patrolApi.getRobotSnapshot(draft.robotId, { signal: controller.signal }); if (!controller.signal.aborted) { setSnapshot(value); setSnapshotError(''); setNow(Date.now()); } }
@@ -44,62 +122,60 @@ export default function CreatePatrolRoute({ catalog, fixedRoute, templateId, ini
     };
     load();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [draft.robotId, draft.timing]);
+  }, [draft.robotId, draft.timing, !!attempt]);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(timer); }, []);
-  const chooseEndpoint = endpoint => {
-    if (frozen) return;
-    const point = draft.checkpoints.find(item => !item.endpointId && !item.endpointGroupId);
-    if (point) changePoint(point.key, { targetType: 'endpoint', endpointId: endpoint.endpointId, endpointGroupId: '' });
-  };
-  const movePoint = (index, direction) => { const points = [...draft.checkpoints]; [points[index], points[index + direction]] = [points[index + direction], points[index]]; change({ checkpoints: points }); };
   const submit = async event => {
     event.preventDefault();
     if (lock.current) return;
     let current = pending.current;
+    const recovering = !!current;
     if (!current) {
       const validation = [...configurationErrors];
+      if (!workflowId) validation.push('Chuẩn bị mẫu tuần tra trước khi gửi.');
+      if (!isPatrolPriority(draft.priority)) validation.push('Mức ưu tiên phải là số nguyên từ 0 đến 10.');
       if (!robot) validation.push('Chọn robot thực hiện tuần tra.');
-      if (immediate) validation.push(...reasons);
+      if (immediate) {
+        validation.push(...patrolTemplateReadiness(robot, currentSnapshot, draft.mapId, Date.now()).reasons);
+        if (snapshotError) validation.push(snapshotError);
+      }
       else {
-        if (!Number.isFinite(Date.parse(draft.startsAt)) || Date.parse(draft.startsAt) <= Date.now()) validation.push('Chọn thời điểm bắt đầu trong tương lai.');
+        if (!Number.isFinite(vietnamInstant(draft.startsAt)) || vietnamInstant(draft.startsAt) <= Date.now()) validation.push('Chọn thời điểm bắt đầu trong tương lai.');
+        if (draft.endsAt && (!Number.isFinite(vietnamInstant(draft.endsAt)) || vietnamInstant(draft.endsAt) <= vietnamInstant(draft.startsAt))) validation.push('Thời điểm kết thúc phải sau thời điểm bắt đầu.');
         if (draft.timing === 'INTERVAL' && (!Number.isInteger(Number(draft.intervalSec)) || Number(draft.intervalSec) < 60)) validation.push('Khoảng lặp lịch phải từ 60 giây trở lên.');
         if (draft.timing === 'CRON' && (draft.cronExpression.trim().split(/\s+/).length !== 6 || draft.cronExpression.length > 120)) validation.push('Nhập biểu thức cron 6 trường: giây phút giờ ngày tháng thứ.');
-        try { new Intl.DateTimeFormat('vi', { timeZone: draft.timezone }).format(); } catch { validation.push('Múi giờ IANA chưa hợp lệ.'); }
       }
       if (validation.length) { setErrors([...new Set(validation)]); return; }
     }
     lock.current = true; setBusy(true); setError('');
     try {
       if (!current) {
-        const workflowId = fixedRoute?.workflow.workflowId || templateId;
-        if (!workflowId) throw new Error('Hãy chọn tuyến đã phát hành trước khi tạo lượt.');
         const key = `PATROL_${crypto.randomUUID()}`;
-        const inputs = fixedRoute ? {} : patrolTemplateInputs(draft);
-        const workflowName = fixedRoute?.workflow.workflowName || `Tuần tra ${draft.checkpointCount} điểm`;
+        const inputs = sourceRoute ? structuredClone(sourceRoute.inputs) : fixedRoute ? {} : patrolTemplateInputs(draft);
         const body = immediate
-          ? { robotId: draft.robotId, mapId: draft.mapId, navigationSessionId: snapshot.navigationSession.sessionId, inputs, priority: 5 }
+          ? { robotId: draft.robotId, mapId: draft.mapId, navigationSessionId: currentSnapshot.navigationSession.sessionId, inputs, priority: Number(draft.priority) }
           : {
-            workflowId, robotId: draft.robotId, scheduleCode: key, scheduleName: `${workflowName} · ${map.mapName}`.slice(0, 160),
-            scheduleType: draft.timing, startsAt: new Date(draft.startsAt).toISOString(), timezone: draft.timezone,
+            workflowId, robotId: draft.robotId, scheduleCode: key, scheduleName: draft.scheduleName.trim() || defaultScheduleName,
+            scheduleType: draft.timing, startsAt: new Date(vietnamInstant(draft.startsAt)).toISOString(), timezone: patrolTimeZone,
+            ...(draft.endsAt ? { endsAt: new Date(vietnamInstant(draft.endsAt)).toISOString() } : {}),
             ...(draft.timing === 'INTERVAL' ? { intervalSec: Number(draft.intervalSec) } : {}),
             ...(draft.timing === 'CRON' ? { cronExpression: draft.cronExpression.trim() } : {}),
-            inputTemplateJson: inputs, priority: 5, misfirePolicy: 'FIRE_ONCE',
+            inputTemplateJson: inputs, priority: Number(draft.priority), misfirePolicy: draft.misfirePolicy,
           };
-        current = { key, code: key, workflowId, workflowName, kind: immediate ? 'job' : 'schedule', draft: structuredClone(draft), body };
+        current = { key, code: key, workflowId, workflowName, ...(sourceRoute && { routeId: sourceRoute.routeId }), kind: immediate ? 'job' : 'schedule', draft: structuredClone(draft), body };
         save(current);
       }
       if (current.kind === 'job') {
-        const previous = await patrolApi.findJob(current.workflowId, current.key);
+        const previous = recovering ? await patrolApi.findJob(current.workflowId, current.key) : null;
         const result = previous ?? await createPatrolJob(current, save);
         if (!result?.jobId) throw new Error('Chưa nhận được mã nhiệm vụ. Kiểm tra lại cùng lượt gửi.');
-        save(null); onCreated({ workflowId: current.workflowId, jobId: result.jobId, message: 'Đã tạo nhiệm vụ tuần tra. Theo dõi hàng đợi để biết khi robot bắt đầu.' });
+        save(null); onCreated({ routeId: current.routeId, workflowId: current.workflowId, jobId: result.jobId, message: 'Đã tạo nhiệm vụ tuần tra. Theo dõi hàng đợi để biết khi robot bắt đầu.' });
       } else {
         // Attempts saved by the previous version requested immediate activation.
         const result = await resumeDispatch(current, patrolDispatchApi, save, {
           activate: current.draft.activateAfterSave ?? true, onInvalidCreate: () => save(null),
         });
         const messages = { PAUSED: 'Đã lưu lịch ở trạng thái tạm dừng. Chọn “Kích hoạt lịch” khi muốn bắt đầu.', ACTIVE: 'Lịch tuần tra đã được kích hoạt.', RETIRED: 'Lịch tuần tra đã kết thúc.' };
-        save(null); onCreated({ workflowId: current.workflowId, scheduleId: result.scheduleId, message: messages[result.status] });
+        save(null); onCreated({ routeId: current.routeId, workflowId: current.workflowId, scheduleId: result.scheduleId, message: messages[result.status] });
       }
     } catch (cause) {
       const scheduleId = pending.current?.scheduleId;
@@ -107,7 +183,7 @@ export default function CreatePatrolRoute({ catalog, fixedRoute, templateId, ini
         const saved = await patrolApi.getSchedule(scheduleId).catch(() => null);
         if (saved?.scheduleId === scheduleId && saved.status === 'PAUSED') {
           save(null);
-          onCreated({ workflowId: current.workflowId, scheduleId, message: `Đã lưu lịch. Máy chủ chưa kích hoạt được lịch. ${cause.message}` });
+          onCreated({ routeId: current.routeId, workflowId: current.workflowId, scheduleId, message: `Đã lưu lịch. Máy chủ chưa kích hoạt được lịch. ${cause.message}` });
           return;
         }
       }
@@ -115,27 +191,52 @@ export default function CreatePatrolRoute({ catalog, fixedRoute, templateId, ini
     }
     finally { lock.current = false; setBusy(false); }
   };
-  return <Modal title={fixedRoute ? 'Lập lịch tuyến tuần tra' : 'Tạo lượt tuần tra'} subtitle={fixedRoute ? fixedRoute.workflow.workflowName : (attempt?.workflowName || `Mẫu tuần tra ${initialCount} điểm`)} onClose={onClose} busy={busy} wide={!fixedRoute}>
-    <form onSubmit={submit} className="pt-create-form"><div className="pt-form-body">
-      <div className="pt-form-grid">
-        <label className="pt-field">Bản đồ<select required value={draft.mapId} onChange={event => change({ mapId: event.target.value, checkpoints: Array.from({ length: draft.checkpointCount }, newPoint) })} disabled={frozen || !!fixedRoute}><option value="">Chọn bản đồ</option>{catalog.maps.filter(item => item.status === 'ACTIVE').map(item => <option key={item.mapId} value={item.mapId}>{item.mapName}</option>)}</select></label>
-        <label className="pt-field">Robot tuần tra<select required value={draft.robotId} onChange={event => change({ robotId: event.target.value })} disabled={frozen}><option value="">Chọn robot</option>{catalog.robots.map(item => <option key={item.robotId} value={item.robotId}>{item.robotName || item.robotCode} · {item.status}</option>)}</select></label>
+  const canConfigure = !!fixedRoute || !!slot || !!workflowId;
+  return <Modal title={fixedRoute ? 'Lập lịch tuyến tuần tra' : 'Tạo lượt tuần tra'}
+    subtitle={sourceRoute?.name || fixedRoute?.workflow.workflowName || attempt?.workflowName} onClose={onClose} busy={busy} wide={!fixedRoute}>
+    <form onSubmit={submit} className="pt-create-form pt-run-composer">
+      <div className="pt-form-body">
+        {!fixedRoute && <section className="pt-composer-section">
+          <h4>{sourceRoute ? 'Tuyến đã lưu' : 'Mẫu và bản đồ'}</h4>
+          <div className="pt-form-grid">
+            {sourceRoute ? <label className="pt-field">Số điểm mỗi vòng<input readOnly value={draft.checkpointCount}/></label> : <label className="pt-field">Mẫu tuần tra
+              <select required value={draft.checkpointCount || ''} disabled={frozen || !templates.length || preparationUncertain}
+                onChange={event => selectTemplate(Number(event.target.value))}>
+                {!slot && <option value={draft.checkpointCount || ''}>{draft.checkpointCount ? `Mẫu ${draft.checkpointCount} điểm` : 'Chưa có mẫu tuần tra'}</option>}
+                {templates.map(item => <option key={item.checkpointCount} value={item.checkpointCount}>
+                  {item.checkpointCount} điểm mỗi vòng{item.available && item.workflowId ? '' : ' · Chưa chuẩn bị'}
+                </option>)}
+              </select>
+            </label>}
+            <PatrolMapField maps={catalog.maps} value={draft.mapId} disabled={frozen || !!sourceRoute || !canConfigure}
+              onChange={mapId => change({ mapId, checkpoints: resizePatrolPoints([], draft.checkpointCount) })}/>
+          </div>
+          {!sourceRoute && !slot && !workflowId && <p className="pt-notice">{catalog.templateError || 'Máy chủ chưa cung cấp mẫu tuần tra.'}</p>}
+          {!sourceRoute && slot && !workflowId && <div className="pt-composer-prepare">
+            <p>{preparationUncertain ? 'Máy chủ chưa xác nhận kết quả chuẩn bị mẫu.' : 'Mẫu này cần được phát hành một lần để chạy ngay hoặc lập lịch.'}</p>
+            <Button icon={preparationUncertain ? 'refresh' : 'plus'} disabled={busy} onClick={prepareTemplate}>
+              {preparationUncertain ? 'Kiểm tra trạng thái mẫu' : 'Chuẩn bị mẫu'}
+            </Button>
+          </div>}
+        </section>}
+        {!fixedRoute && canConfigure && <>
+          <PatrolCheckpointEditor catalog={catalog} map={map} checkpoints={draft.checkpoints} disabled={frozen || !!sourceRoute}
+            onChange={checkpoints => change({ checkpoints })} snapshot={immediate ? currentSnapshot : null} robotName={robot?.robotName || robot?.robotCode}/>
+          <PatrolMotionFields draft={draft} onChange={change} disabled={frozen || !!sourceRoute}/>
+        </>}
+        {fixedRoute && <dl className="pt-review-list"><div><dt>Bản đồ</dt><dd>{map?.mapName || draft.mapId}</dd></div></dl>}
+        {canConfigure && <PatrolRunFields draft={draft} onChange={change} robots={catalog.robots} disabled={frozen} fixedRoute={fixedRoute}
+          pending={attempt} snapshot={currentSnapshot} reasons={reasons} defaultName={defaultScheduleName} timezone={attempt?.body?.timezone || patrolTimeZone}/>}
+        {errors.length > 0 && <div className="pt-alert" role="alert"><ul>{errors.map(item => <li key={item}>{item}</li>)}</ul></div>}
+        {error && <p className="pt-alert" role="alert">{error}</p>}
+        {attempt && <p className="pt-notice">Đang giữ lượt gửi {attempt.key}. Cấu hình được khóa để kiểm tra lại đúng yêu cầu này.</p>}
       </div>
-      {!fixedRoute && <><div className="pt-create-map"><PatrolMapPreview map={map} points={draft.checkpoints.map(point => endpoints.find(item => item.endpointId === point.endpointId) || (point.endpointGroupId ? patrolGroupMembers(groups.find(group => group.endpointGroupId === point.endpointGroupId), catalog)[0]?.endpoint : null)).filter(Boolean)} zones={catalog.zones} availableEndpoints={endpoints} onEndpoint={frozen ? undefined : chooseEndpoint}/><p className="pt-muted">Chọn trên bản đồ để điền điểm trống tiếp theo. Với nhóm, đường xem trước đi qua điểm chính; robot thử điểm dự phòng khi cần.</p></div>
-      <div className="pt-section-label"><h4>Thứ tự ghé điểm</h4><span>{draft.checkpointCount} điểm mỗi vòng</span></div>
-      <ol className="pt-draft-points">{draft.checkpoints.map((point, index) => <li key={point.key}><span className="pt-point-number">{index + 1}</span><div className="pt-point-fields">
-        <label className="pt-field">Loại điểm {index + 1}<select disabled={frozen} value={point.targetType} onChange={event => changePoint(point.key, { targetType: event.target.value, endpointId: '', endpointGroupId: '' })}><option value="endpoint">Điểm đến</option><option value="group">Nhóm điểm trong phòng</option></select></label>
-        {point.targetType === 'group' ? <label className="pt-field">Nhóm điểm {index + 1}<select required disabled={frozen} value={point.endpointGroupId} onChange={event => changePoint(point.key, { endpointGroupId: event.target.value, endpointId: '' })}><option value="">Chọn nhóm chính → dự phòng</option>{groups.map(group => <option key={group.endpointGroupId} value={group.endpointGroupId}>{patrolCheckpointLabel({ group }, catalog)}</option>)}</select></label> : <label className="pt-field">Điểm đến {index + 1}<select required disabled={frozen} value={point.endpointId} onChange={event => changePoint(point.key, { endpointId: event.target.value, endpointGroupId: '' })}><option value="">Chọn điểm đến</option>{endpoints.map(endpoint => <option key={endpoint.endpointId} value={endpoint.endpointId}>{endpoint.endpointName || endpoint.endpointCode}</option>)}</select></label>}
-        {point.targetType === 'group' && !groups.length && <p className="pt-muted pt-field-full">Chưa có nhóm hợp lệ trên bản đồ. Tạo nhóm trong phòng gồm điểm chính và dự phòng tại Bản đồ & điều hướng.</p>}
-      </div><div className="pt-point-tools"><button type="button" aria-label={`Đưa điểm ${index + 1} lên`} disabled={frozen || index === 0} onClick={() => movePoint(index, -1)}>↑</button><button type="button" aria-label={`Đưa điểm ${index + 1} xuống`} disabled={frozen || index === draft.checkpoints.length - 1} onClick={() => movePoint(index, 1)}>↓</button></div></li>)}</ol>
-      <p className="pt-notice">Mỗi điểm quan sát phát hiện ngã trong 3 giây. Giám sát ngã và khu vực hạn chế liên tục vẫn do robot thực hiện độc lập.</p>
-      <div className="pt-form-grid pt-form-grid-three"><label className="pt-field">Chế độ lặp<select value={draft.repeatCount === 0 ? 'continuous' : 'finite'} disabled={frozen} onChange={event => change({ repeatCount: event.target.value === 'continuous' ? 0 : 1 })}><option value="finite">Theo số vòng</option><option value="continuous">Liên tục đến khi dừng</option></select></label>{draft.repeatCount !== 0 && <label className="pt-field">Số vòng<input type="number" min="1" max="1000" required value={draft.repeatCount} disabled={frozen} onChange={event => change({ repeatCount: event.target.value })}/></label>}<label className="pt-field">Vận tốc tối đa (m/s)<input type="number" min="0.05" max="0.35" step="0.01" required value={draft.maxSpeedMps} disabled={frozen} onChange={event => change({ maxSpeedMps: event.target.value })}/></label></div>
-      </>}
-      <div className="pt-form-grid"><label className="pt-field">Thời điểm thực hiện<select value={draft.timing} disabled={frozen} onChange={event => change({ timing: event.target.value })}>{!fixedRoute && <option value="NOW">Chạy ngay</option>}<option value="ONCE">Lịch một lần</option><option value="INTERVAL">Lịch theo khoảng thời gian</option><option value="CRON">Lịch cron</option></select></label>{!immediate && <label className="pt-field">Bắt đầu (giờ trên máy)<input type="datetime-local" required value={draft.startsAt} disabled={frozen} onChange={event => change({ startsAt: event.target.value })}/></label>}{draft.timing === 'INTERVAL' && <label className="pt-field">Khoảng lặp (giây)<input type="number" min="60" required value={draft.intervalSec} disabled={frozen} onChange={event => change({ intervalSec: event.target.value })}/></label>}{draft.timing === 'CRON' && <label className="pt-field">Cron (6 trường)<input required maxLength={120} value={draft.cronExpression} disabled={frozen} onChange={event => change({ cronExpression: event.target.value })}/></label>}{!immediate && <label className="pt-field">Múi giờ của lịch<input required maxLength={64} value={draft.timezone} disabled={frozen} onChange={event => change({ timezone: event.target.value })}/></label>}</div>
-      {immediate && draft.robotId && !attempt && <div className={`pt-readiness ${!reasons.length ? 'is-ready' : ''}`} role="status"><div><strong>{reasons.length ? 'Điều kiện chạy ngay' : 'Robot sẵn sàng nhận lượt'}</strong>{reasons.length ? <ul>{[...new Set(reasons)].map(reason => <li key={reason}>{reason}</li>)}</ul> : <p>Máy chủ kiểm tra lại trước khi giao nhiệm vụ.</p>}</div></div>}
-      {!immediate && <label className="pt-activation-choice"><input type="checkbox" checked={draft.activateAfterSave ?? true} disabled={frozen} onChange={event => change({ activateAfterSave: event.target.checked })}/> Kích hoạt lịch ngay sau khi lưu</label>}
-      {!immediate && <p className="pt-muted">Có thể lập lịch khi robot chưa kết nối hoặc chưa định vị. Đến thời điểm chạy, máy chủ kiểm tra điều kiện thực tế. Lịch giữ bản đồ và thứ tự điểm đã chọn; mỗi nhiệm vụ lưu cấu hình thực thi riêng.</p>}
-      {errors.length > 0 && <div className="pt-alert" role="alert"><ul>{errors.map((item, index) => <li key={index}>{item}</li>)}</ul></div>}{error && <p className="pt-alert" role="alert">{error}</p>}{attempt && <p className="pt-notice">Đang giữ lượt gửi {attempt.key}. Cấu hình được khóa để kiểm tra lại đúng yêu cầu này.</p>}
-    </div><footer className="pt-dialog-footer"><Button disabled={busy} onClick={onClose}>Đóng</Button><Button type="submit" tone="primary" icon={immediate ? 'play' : 'clock'} disabled={busy}>{busy ? 'Đang gửi…' : attempt ? 'Kiểm tra lượt gửi' : immediate ? 'Tạo nhiệm vụ tuần tra' : draft.activateAfterSave ? 'Tạo & kích hoạt lịch' : 'Lưu lịch tạm dừng'}</Button></footer></form>
+      <footer className="pt-dialog-footer">
+        <Button disabled={busy} onClick={onClose}>Đóng</Button>
+        <Button type="submit" tone="primary" icon={immediate ? 'play' : 'clock'} disabled={busy || !workflowId || (!attempt && immediate && reasons.length > 0)}>
+          {busy ? 'Đang xử lý…' : attempt ? 'Kiểm tra lượt gửi' : immediate ? 'Tạo nhiệm vụ tuần tra' : draft.activateAfterSave ? 'Tạo & kích hoạt lịch' : 'Lưu lịch tạm dừng'}
+        </Button>
+      </footer>
+    </form>
   </Modal>;
 }

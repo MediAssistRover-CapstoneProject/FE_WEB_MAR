@@ -181,8 +181,8 @@ try {
   cyclic.transitions[0].toStepId = cyclic.steps[0].stepId; cyclic.transitions[0].terminalStatus = null;
   documents.set('cycle', cyclic);
   await page.goto(base + '/workflow?workflowId=cycle');
-  await expect(page.locator('.wfd-banner.warning')).toContainText('vòng lặp');
   await expect(page.getByLabel('Tên quy trình', { exact: true })).toBeDisabled();
+  await expect(page.locator('.wfd-banner.warning').filter({ hasText: /^Chỉ xem:/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Lưu lên máy chủ', exact: true })).toHaveCount(0);
   // Old local patrol documents remain untouched, while conversion creates a new parameterized design.
   const local = structuredClone(documents.get('wf-1'));

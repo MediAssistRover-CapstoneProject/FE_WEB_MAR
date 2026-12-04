@@ -19,7 +19,7 @@ function vertices(value) {
 const validPoint = point => Number.isFinite(point?.xM) && Number.isFinite(point?.yM);
 const label = point => point.endpointName || point.endpointCode || 'Điểm tuần tra';
 
-export default function PatrolMapPreview({ map, points = [], zones = [], onEndpoint, availableEndpoints = [], snapshot, robotName = 'Robot', targetEndpointId }) {
+export default function PatrolMapPreview({ map, points = [], zones = [], onEndpoint, availableEndpoints = [], snapshot, robotName, targetEndpointId }) {
   const mapId = map?.mapId;
   const [asset, setAsset] = useState(null);
   const [error, setError] = useState('');
@@ -126,7 +126,7 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
   };
   const visible = point => validPoint(point) && (!point.mapId || point.mapId === mapId);
   const route = points.map((point, index) => ({ ...point, routeNumber: index + 1 }));
-  const missingCount = route.filter(point => !visible(point)).length;
+  const missingCount = points.filter(point => point && !visible(point)).length;
   const routeIds = new Set(route.map(point => point.endpointId));
   const otherEndpoints = availableEndpoints.filter(point => point.active === true && visible(point) && !routeIds.has(point.endpointId));
   const select = (event, point) => {
@@ -149,7 +149,7 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
           {route.filter(visible).map(point => <g key={`stop-${point.routeNumber}`} transform={`translate(${point.xM} ${-point.yM})`} role={onEndpoint ? 'button' : undefined} tabIndex={onEndpoint ? 0 : undefined} aria-label={`Điểm ${point.routeNumber}: ${label(point)}`} onClick={event => select(event, point)} onKeyDown={event => select(event, point)} className={onEndpoint ? 'pt-map-point-button' : undefined}>
             <circle r={stopRadius * 1.6} fill={point.endpointId === targetEndpointId ? '#10b981' : '#2f7df6'} opacity=".14" /><circle r={stopRadius} fill={point.endpointId === targetEndpointId ? '#159577' : '#2f7df6'} stroke="#fff" strokeWidth={1.8} vectorEffect="non-scaling-stroke" /><text y={unit * .5} transform={published ? `rotate(${-geometry.originYawRad * 180 / Math.PI - (published.document.rotationDegrees || 0)})` : undefined} textAnchor="middle" dominantBaseline="central" fontFamily="inherit" fontWeight="700" fontSize={Math.max(unit * 12, stopRadius * .9)} fill="#fff" pointerEvents="none">{point.routeNumber}</text><title>{point.routeNumber}. {label(point)}</title>
           </g>)}
-          {pose && <g data-patrol-robot="" transform={`translate(${pose.xM} ${-pose.yM}) rotate(${-pose.yawRad * 180 / Math.PI})`}><MapRobotMarker length={unit * 32} live={pose.live}/><title>{robotName} · {pose.live ? 'Vị trí trực tiếp' : 'Vị trí gần nhất, chưa cập nhật'}</title></g>}
+          {pose && <g data-patrol-robot="" transform={`translate(${pose.xM} ${-pose.yM}) rotate(${-pose.yawRad * 180 / Math.PI})`}><MapRobotMarker length={unit * 32} live={pose.live}/><title>{robotName || 'Robot'} · {pose.live ? 'Vị trí trực tiếp' : 'Vị trí gần nhất, chưa cập nhật'}</title></g>}
 
   </> : null;
 
@@ -183,7 +183,7 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
       {!current?.loaded && !error && <div className="pt-map-overlay" role="status"><span className="pt-map-spinner" /><strong>Đang tải bản đồ…</strong></div>}
       {error && <div className="pt-map-overlay pt-map-error" role="alert"><MapIcon /><strong>Chưa xem được bản đồ</strong><p>{error}</p><button type="button" onClick={() => setRevision(value => value + 1)}>Tải lại bản đồ</button></div>}
     </div>
-    <div className="pt-map-footer"><span className="pt-map-legend"><i />Thứ tự điểm tuần tra</span><span>{pose ? `${robotName} · ${pose.live ? 'Vị trí trực tiếp' : 'Vị trí gần nhất, chưa cập nhật'}` : snapshot ? 'Chưa có vị trí robot hợp lệ trên bản đồ này' : 'Chọn robot để xem vị trí thực tế'}</span></div>
+    <div className="pt-map-footer"><span className="pt-map-legend"><i />Thứ tự điểm tuần tra</span>{(snapshot || robotName) && <span>{pose ? `${robotName || 'Robot'} · ${pose.live ? 'Vị trí trực tiếp' : 'Vị trí gần nhất, chưa cập nhật'}` : snapshot ? 'Chưa có vị trí robot hợp lệ trên bản đồ này' : 'Chọn robot để xem vị trí thực tế'}</span>}</div>
     {current?.loaded && <div className="pt-map-help">{zoom > 1 ? 'Kéo bản đồ để di chuyển · Phím mũi tên để dịch chuyển · Home để vừa khung' : 'Phóng to để xem chi tiết và kéo bản đồ'}</div>}
     {current?.loaded && <p className="pt-map-presentation-status" role="status">{published ? 'Đang dùng cùng giao diện bản đồ đã áp dụng với trang Vận hành trực tiếp.' : presentationNotice || 'Giao diện bản đồ chưa khớp phiên bản map. Đang dùng map gốc.'}</p>}
     {missingCount > 0 && <p className="pt-map-warning" role="status">{missingCount} điểm chưa có tọa độ hợp lệ trên bản đồ này. Hãy kiểm tra lại tuyến.</p>}

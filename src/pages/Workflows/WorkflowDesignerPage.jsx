@@ -282,9 +282,6 @@ export default function WorkflowDesignerPage({ sidebar }) {
               onRun={run}
               onConvert={convert}
             />
-            {document.readOnlyReasons?.length > 0 && (
-              <div className="wfd-banner warning">Chỉ xem: {document.readOnlyReasons.join(' ')}</div>
-            )}
             {document.legacyLocal && (
               <div className="wfd-banner warning">Bản tuần tra cục bộ được giữ nguyên để xem và mô phỏng. Tạo bản chuyển đổi để khai báo điểm đến dùng trên máy chủ.</div>
             )}

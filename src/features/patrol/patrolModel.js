@@ -24,6 +24,8 @@ export const HOLD_LABELS = {
   VOICE: 'Đang giao tiếp với bệnh nhân',
   MEDIA: 'Đang hỗ trợ qua cuộc gọi',
   INCIDENT: 'Đang xử lý SOS',
+  RESTRICTED_ALERT: 'Đang kiểm tra cảnh báo khu vực hạn chế',
+  FALL_OBSERVATION: 'Đang xác minh dấu hiệu ngã',
   JOB: 'Đang thực hiện nhiệm vụ ưu tiên',
 };
 
@@ -31,7 +33,13 @@ export const isPatrolWorkflow = workflow => workflow?.serviceType?.toUpperCase()
 export const isManagedPatrol = workflow => workflow?.serviceType === 'PATROL' && String(workflow.workflowCode ?? '').startsWith('WF_PATROL_');
 export function patrolTemplateCount(workflow) {
   const template = workflow?.inputUiJson?.patrol_template;
-  return template?.version === 1 && Number.isInteger(template.checkpointCount) && template.checkpointCount >= 3 && template.checkpointCount <= 11 ? template.checkpointCount : null;
+  if (Number.isInteger(template?.version) && template.version >= 1 && Number.isInteger(template.checkpointCount) && template.checkpointCount >= 3 && template.checkpointCount <= 11) return template.checkpointCount;
+  return workflow?.templateSizes?.[0] ?? null;
+}
+export function isPatrolPriority(value) {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return false;
+  const priority = Number(value);
+  return Number.isInteger(priority) && priority >= 0 && priority <= 10;
 }
 export const endpointAvailable = (endpoint, mapId) => endpoint?.mapId === mapId && endpoint.active === true && endpoint.accessible === true && endpoint.yawRad != null && Number.isFinite(Number(endpoint.yawRad));
 
@@ -101,6 +109,8 @@ export function patrolJobCheckpoints(detail, catalog = {}) {
       phase = 'Cần kiểm tra';
     } else if (latest?.stepTypeSnapshot === 'EXECUTE_SENSING' && latest.status === 'SUCCEEDED') {
       phase = 'Đã quan sát';
+    } else if (visited.some(step => step.stepTypeSnapshot === 'MOVE' && step.status === 'SUCCEEDED')) {
+      phase = 'Đã đến điểm';
     }
     const move = visited.findLast(step => step.stepTypeSnapshot === 'MOVE' && step.resolvedInputsJson?.endpoint_id);
     const snapshot = job.contextJson?.patrol_checkpoint_snapshot?.checkpoints?.[bindingIndex];
@@ -159,11 +169,22 @@ export function scheduleTime(value, timezone) {
 
 export function patrolRoute(detail, endpoints = [], inputs, catalog = {}) {
   const workflow = detail?.workflow ?? detail ?? null;
-  const checkpointCount = patrolTemplateCount(workflow);
-  if (checkpointCount) {
+  const templateCount = patrolTemplateCount(workflow);
+  if (templateCount) {
     const values = inputs ?? workflow.defaultInputsJson ?? {};
     const bound = Array.isArray(values.checkpoints);
-    const checkpoints = (values.checkpoints || Array.from({ length: checkpointCount }, () => ({}))).map((point, index) => ({ index: index + 1, endpointId: point.endpoint_id, endpointGroupId: point.endpoint_group_id, endpoint: endpoints.find(endpoint => endpoint.endpointId === point.endpoint_id) || null, group: catalog.groups?.find(group => group.endpointGroupId === point.endpoint_group_id), mapId: values.map_id, sensingType: 'PATROL_FALL', windowSec: 3, fallDetection: true, maxSpeedMps: values.max_speed_mps ?? .25 }));
+    const version = workflow.inputUiJson?.patrol_template?.version;
+    const dynamic = version >= 4 || (!version && workflow.templateSizes?.length > 1);
+    const checkpointCount = dynamic && bound ? values.checkpoints.length : templateCount;
+    const windowSec = version === 4 ? 1.5 : version >= 1 && version <= 3 ? 3 : null;
+    const bindings = bound ? values.checkpoints : Array.from({ length: checkpointCount }, () => ({}));
+    const checkpoints = bindings.map((point, index) => ({
+      index: index + 1, endpointId: point.endpoint_id, endpointGroupId: point.endpoint_group_id,
+      endpoint: endpoints.find(endpoint => endpoint.endpointId === point.endpoint_id) || null,
+      group: catalog.groups?.find(group => group.endpointGroupId === point.endpoint_group_id),
+      mapId: values.map_id, sensingType: windowSec ? 'PATROL_FALL' : null,
+      windowSec, fallDetection: Boolean(windowSec), maxSpeedMps: values.max_speed_mps ?? .25,
+    }));
     const repeatCount = values.patrol_repeat_count ?? 1;
     const draft = { checkpointCount, mapId: values.map_id, checkpoints: checkpoints.map(point => ({ ...point, targetType: point.endpointGroupId ? 'group' : 'endpoint' })), repeatCount, maxSpeedMps: values.max_speed_mps ?? .25 };
     const issues = bound ? patrolTemplateErrors(draft, { ...catalog, endpoints }) : [];
@@ -233,15 +254,16 @@ export function patrolDraftErrors(draft, { maps = [], endpoints = [], zones = []
   return errors;
 }
 
-export function newPatrolDispatch(workflow, robotId, id, now = new Date()) {
+export function newPatrolDispatch(workflow, robotId, id, now = new Date(), priority = 0) {
   if (!isManagedPatrol(workflow) || workflow.status !== 'PUBLISHED' || !workflow.acceptsNewJobs) throw new Error('Chọn tuyến tuần tra đã xuất bản và đang nhận nhiệm vụ mới.');
   if (!robotId || !id) throw new Error('Chọn robot và tạo mã điều phối trước khi bắt đầu.');
+  if (!isPatrolPriority(priority)) throw new Error('Mức ưu tiên phải là số nguyên từ 0 đến 10.');
   const code = `PATROL_${id}`;
   return { code, workflowName: workflow.workflowName, createdAt: now.toISOString(), body: {
     workflowId: workflow.workflowId, robotId, scheduleCode: code,
     scheduleName: `${String(workflow.workflowName ?? 'Tuần tra').slice(0, 140)} · Tuần tra`,
     scheduleType: 'ONCE', timezone: 'Asia/Ho_Chi_Minh', startsAt: now.toISOString(),
-    inputTemplateJson: {}, priority: 0, misfirePolicy: 'FIRE_ONCE',
+    inputTemplateJson: {}, priority: Number(priority), misfirePolicy: 'FIRE_ONCE',
   } };
 }
 
