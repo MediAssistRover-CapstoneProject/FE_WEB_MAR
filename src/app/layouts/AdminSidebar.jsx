@@ -4,10 +4,12 @@ import { vi } from '../../shared/i18n/vi.js';
 import { navigationGroups } from '../router/navigation.js';
 import { getSession } from '../../shared/session/session.js';
 import { screenTitles } from '../../shared/i18n/screenTitles.js';
+import { useAdminNotifications } from '../../features/monitoring/AdminNotifications.jsx';
 import { pathForScreen } from '../router/screenRoutes.js';
 import BrandMark from '../../shared/ui/BrandMark.jsx';
 import { logoutSession } from '../../features/auth/logoutSession.js';
 import { injectStyles } from '../../shared/ui/injectStyles.js';
+import { NotificationBadge, unreadDescription } from './AdminNotificationLink.jsx';
 import workspaceStyles from '../styles/workspace.css?inline';
 import './AdminSidebar.css';
 
@@ -42,10 +44,15 @@ function SidebarIcon({ name, className = '' }) {
 export default function AdminSidebar({ active }) {
   const navigate = useNavigate();
   const role = getSession()?.account?.role;
+  const { unreadIncidents, unreadAlerts } = useAdminNotifications();
+  const notifications = {
+    'Emergency Center': { entries: unreadIncidents, param: 'incidentId', label: 'sự cố khẩn cấp' },
+    Alerts: { entries: unreadAlerts, param: 'alertId', label: 'thông báo' },
+  };
   const groups = navigationGroups
     .map(([group, items]) => [group, items.filter(item => item !== 'My Account' && (role === 'ADMIN' || !adminOnly.has(item)))])
     .filter(([, items]) => items.length);
-  const activeGroup = active === 'My Account' ? null : groups.find(([, items]) => items.includes(active))?.[0] ?? groups[0]?.[0];
+  const activeGroup = ['My Account', 'Notifications'].includes(active) ? null : groups.find(([, items]) => items.includes(active))?.[0] ?? groups[0]?.[0];
   const [expanded, setExpanded] = useState(activeGroup);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -59,7 +66,10 @@ export default function AdminSidebar({ active }) {
 
   const select = item => {
     setMobileOpen(false);
-    navigate(pathForScreen(item));
+    const notification = notifications[item];
+    const path = pathForScreen(item);
+    const nextId = notification?.entries[0]?.id;
+    navigate(nextId ? `${path}?${new URLSearchParams({ [notification.param]: nextId })}` : path);
   };
 
   async function handleLogout() {
@@ -68,22 +78,38 @@ export default function AdminSidebar({ active }) {
   }
 
   return <>
-    <button type="button" className="sidebar-mobile-toggle" aria-label="Mở menu" aria-controls="admin-navigation" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}><SidebarIcon name="menu"/></button>
+    <button type="button" className="sidebar-mobile-toggle" aria-label="Mở menu" aria-controls="admin-navigation" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)}>
+      <SidebarIcon name="menu"/>
+    </button>
     {mobileOpen && <button type="button" className="sidebar-backdrop" aria-label="Đóng menu" onClick={() => setMobileOpen(false)} />}
     <aside id="admin-navigation" className={`sidebar mediassist-sidebar${mobileOpen ? ' is-open' : ''}`}>
       <div className="brand"><div className="sidebar-brand-mark"><BrandMark /></div><div className="sidebar-brand-copy"><strong>{vi('MediAssistRover')}</strong><span>{vi('ADMIN CONTROL CENTER')}</span></div>
         <button type="button" className="sidebar-mobile-close" aria-label="Đóng menu" onClick={() => setMobileOpen(false)}><SidebarIcon name="close"/></button>
       </div>
       <div className="sidebar-nav-caption">Điều hướng</div>
-      <nav aria-label="Điều hướng quản trị">{groups.map(([group, items], index) => {
+      <nav aria-label="Điều hướng quản trị">
+        {groups.map(([group, items], index) => {
         const open = expanded === group;
         const current = items.includes(active);
         const panelId = `sidebar-group-${index}`;
+        const groupUnread = items.reduce((total, item) => total + (notifications[item]?.entries.length || 0), 0);
+        const groupDescription = items.map(item => unreadDescription(notifications[item])).filter(Boolean).join(', ');
         return <section key={group} className={current ? 'current-group' : ''}>
-          <h3><button type="button" className="sidebar-group-toggle" aria-expanded={open} aria-controls={panelId} onClick={() => setExpanded(open ? null : group)}>
-            <SidebarIcon name={group}/><span className="sidebar-group-label">{vi(group)}</span><span className="sidebar-chevron" aria-hidden="true" />
+          <h3><button type="button" className="sidebar-group-toggle" aria-expanded={open} aria-controls={panelId}
+            aria-description={groupDescription || undefined} title={groupDescription || undefined} onClick={() => setExpanded(open ? null : group)}>
+            <SidebarIcon name={group}/><span className="sidebar-group-label">{vi(group)}</span>
+            {!open && <NotificationBadge count={groupUnread} />}
+            <span className="sidebar-chevron" aria-hidden="true" />
           </button></h3>
-          {open && <div id={panelId} className="sidebar-group-items">{items.map(item => <button type="button" key={item} className={active === item ? 'nav-item active' : 'nav-item'} aria-current={active === item ? 'page' : undefined} onClick={() => select(item)}>{item === 'Emergency Center' && role === 'ADMIN' ? 'Trung tâm khẩn cấp' : menuLabels[item] || screenTitles[item] || vi(item)}</button>)}</div>}
+          {open && <div id={panelId} className="sidebar-group-items">{items.map(item => {
+            const notification = notifications[item];
+            const description = unreadDescription(notification);
+            const label = menuLabels[item] || screenTitles[item] || vi(item);
+            return <button type="button" key={item} className={active === item ? 'nav-item active' : 'nav-item'}
+              aria-current={active === item ? 'page' : undefined} aria-description={description} title={description} onClick={() => select(item)}>
+              <span>{label}</span><NotificationBadge count={notification?.entries.length} />
+            </button>;
+          })}</div>}
         </section>;
       })}</nav>
       <div className="sidebar-footer">

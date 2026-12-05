@@ -3,9 +3,11 @@ import AlertsPage from './AlertsPage.jsx';
 import AnalyticsPage from './AnalyticsPage.jsx';
 import AuditPage from './AuditPage.jsx';
 import HistoryPage from './HistoryPage.jsx';
+import NotificationsPage from './NotificationsPage.jsx';
 import './monitoring.css';
 
 export const monitoringPages = {
+  Notifications: NotificationsPage,
   'Alerts': AlertsPage,
   'History & Replay': HistoryPage,
   'Analytics': AnalyticsPage,

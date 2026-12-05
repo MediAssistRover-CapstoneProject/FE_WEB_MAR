@@ -5,3 +5,10 @@
   grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
+
+.ws-header-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}

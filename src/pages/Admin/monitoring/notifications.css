@@ -1,0 +1,57 @@
+.notification-controls,
+.notification-filters {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.notification-controls { justify-content: space-between; }
+.notification-filters .mw-field { min-width: 168px; }
+.notification-list { margin: 0; padding: 0; list-style: none; }
+.notification-list li + li { border-top: 1px solid #edf1f7; }
+.notification-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 17px 19px;
+  color: #183858;
+  text-decoration: none;
+}
+.notification-row.is-unread { background: #f5f8ff; }
+.notification-row:hover { background: #edf4ff; }
+.mw-page .notification-row:focus-visible { outline-offset: -3px; }
+.notification-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 10px;
+  color: #446c9a;
+  background: #eaf1fc;
+}
+.notification-icon.is-urgent { color: #bb2030; background: #fcecee; }
+.notification-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.notification-heading,
+.notification-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.notification-heading strong { font-size: 14px; }
+.notification-unread { color: #b61d2b; font-size: 11px; font-weight: 650; }
+.notification-copy p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-block: 5px;
+  line-height: 1.5;
+  color: #456382;
+}
+.notification-meta { margin-top: 5px; color: #5c748f; font-size: 11px; }
+.notification-meta > :not(:last-child)::after { content: '·'; margin-left: 10px; }
+.notification-arrow { align-self: center; flex: none; width: 16px; color: #6d89a7; }
+.notification-page .mw-pagination { overflow-anchor: none; }
+.mw-page .notification-loading { padding: 26px 19px; color: #5c748f; }
+@media (max-width: 600px) {
+  .notification-row { gap: 10px; padding: 14px 12px; }
+  .notification-icon { width: 34px; height: 34px; }
+  .notification-arrow { width: 13px; }
+}

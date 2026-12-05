@@ -56,3 +56,5 @@
   .wfd-delete-icon { width: 42px; height: 42px; border-radius: 12px; }
   .wfd-delete-dialog>footer { padding: 15px 20px; }
 }
+
+.wfd-page-header .wfd-header-actions { align-items: center; margin-inline-start: auto; }

@@ -13,6 +13,8 @@
   font-family: Inter, Arial, sans-serif;
 }
 .app .workspace { margin-left: 248px; width: calc(100% - 248px); }
+.app .topbar { height: auto; min-height: 64px; padding-block: 8px; gap: 12px; }
+.app .topbar h1 { min-width: 0; overflow-wrap: anywhere; }
 .workflows-screen .workflows-main { margin-left: 248px; }
 .sidebar.mediassist-sidebar button {
   margin: 0;
@@ -113,6 +115,7 @@
 }
 .sidebar.mediassist-sidebar .current-group > h3 .sidebar-group-toggle > .sidebar-icon { color: #2f80ff; }
 .sidebar.mediassist-sidebar .sidebar-chevron {
+  flex: none;
   width: 6px;
   height: 6px;
   margin-right: 2px;
@@ -130,7 +133,10 @@
 }
 .sidebar.mediassist-sidebar .nav-item {
   position: relative;
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   width: 100%;
   min-height: 36px;
   height: auto;

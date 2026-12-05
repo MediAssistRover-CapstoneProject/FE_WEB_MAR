@@ -1,3 +1,4 @@
+import AdminNotificationLink from '../../app/layouts/AdminNotificationLink.jsx';
 import WorkspaceTabs from '../../shared/ui/WorkspaceTabs.jsx';
 import { vi } from '../../shared/i18n/vi.js';
 
@@ -12,7 +13,10 @@ export default function WorkstationLayout({ sidebar, screenId, title, onSelectTa
       {sidebar}
       <main className={studio ? 'workflows-main ws-main ws-main--simulation' : 'workflows-main ws-main'}>
         <header className="workflows-header">
-          <h1>{vi(title)}</h1>
+          <div className="ws-header-title">
+            <h1>{vi(title)}</h1>
+            <AdminNotificationLink />
+          </div>
           {!studio && <p className="robot-location">{vi('MAR-01 · Hospital Floor 1')}</p>}
           <WorkspaceTabs label="Không gian quy trình" active="dispatch" onSelect={onSelectTab} items={tabs} />
           <p className="preview-note">

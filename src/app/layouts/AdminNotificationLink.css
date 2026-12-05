@@ -1,0 +1,47 @@
+.admin-notification-link {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid #dce5f0;
+  border-radius: 10px;
+  background: #fff;
+  color: #526177;
+  text-decoration: none;
+}
+.admin-notification-link svg { width: 20px; height: 20px; }
+.admin-notification-link:hover,
+.admin-notification-link[aria-current="page"] {
+  border-color: #d0e0fe;
+  background: #eaf2ff;
+  color: #1d4ed8;
+}
+.admin-notification-link:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 2px;
+}
+.sidebar .admin-notification-badge,
+.admin-notification-link > .admin-notification-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 19px;
+  min-height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #c81e2b;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+.admin-notification-link > .admin-notification-badge {
+  position: absolute;
+  top: -4px;
+  right: -5px;
+  box-shadow: 0 0 0 2px #fff;
+}

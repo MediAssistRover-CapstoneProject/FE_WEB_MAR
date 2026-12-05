@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import AdminNotificationLink from '../../app/layouts/AdminNotificationLink.jsx';
 import { workflowApi } from '../../features/workflows/workflowApi.js';
 import { facilityApi, allFacilityPages } from '../../features/facility/facilityApi.js';
 import { API_BASE_URL } from '../../shared/api/client.js';
@@ -253,6 +254,7 @@ export default function WorkflowDesignerPage({ sidebar }) {
                 <button className="primary" disabled={!!busy} onClick={createNew}>＋ Tạo quy trình</button>
               </>
             )}
+            <AdminNotificationLink />
           </div>
         </header>
 

@@ -1,6 +1,7 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { useStaffAlertEvents } from '../../../features/monitoring/useStaffAlertEvents.js';
-import { useRef, useState } from 'react';
+import { useMarkAdminNotificationRead } from '../../../features/monitoring/AdminNotifications.jsx';
+import { useEffect, useRef, useState } from 'react';
 import { getSession } from '../../../shared/session/session.js';
 import { callBackend } from '../../../shared/api/contractRequest.js';
 import { vi } from '../../../shared/i18n/vi.js';
@@ -23,18 +24,36 @@ export default function AlertsPage() {
   const requestedStatus = params.get('status');
   const status = requestedStatus === 'ALL' ? '' : Object.hasOwn(alertStates, requestedStatus) ? requestedStatus : 'OPEN';
   const update = (filters, nextStatus) => {
-    const next = new URLSearchParams();
-    for (const [key, value] of Object.entries(filters)) if (value) next.set(key, value);
-    next.set('status', nextStatus || 'ALL');
-    setParams(next);
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      for (const key of ['type', 'severity', 'from', 'to', 'robotId', 'alertId']) next.delete(key);
+      for (const [key, value] of Object.entries(filters)) if (value) next.set(key, value);
+      next.set('status', nextStatus || 'ALL');
+      return next;
+    });
   };
-  return <AlertsWorkspace key={JSON.stringify(initial)} initial={initial} status={status} update={update} auto={auto} setAuto={setAuto} />;
+  const selectAlert = (id, replace = false) => {
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (id) next.set('alertId', id);
+      else next.delete('alertId');
+      return next;
+    }, { replace });
+  };
+  const account = getSession()?.account;
+  return <AlertsWorkspace key={JSON.stringify([account?.accountId, account?.role, initial, status])} initial={initial} status={status}
+    selectedId={params.get('alertId') || null} selectAlert={selectAlert} update={update} auto={auto} setAuto={setAuto} />;
 }
 
-function AlertsWorkspace({ initial, status, update, auto, setAuto }) {
+function AlertsWorkspace({ initial, status, selectedId, selectAlert, update, auto, setAuto }) {
   const [page, setPage] = useState(0), [draft, setDraft] = useState(initial), [filterError, setFilterError] = useState('');
   const [customType, setCustomType] = useState(!!initial.type && !Object.hasOwn(typeFilters, initial.type));
-  const [selectedId, setSelectedId] = useState(null), [intent, setIntent] = useState(null), [message, setMessage] = useState('');
+  const [intent, setIntent] = useState(null), [message, setMessage] = useState('');
+  useEffect(() => {
+    setIntent(null);
+    setMessage('');
+    if (selectedId) revealDetail('mw-alert-detail', true);
+  }, [selectedId]);
   const session = getSession();
   let applied = {}, dateError = '';
   try { applied = dateQuery(initial); } catch (error) { dateError = error.message; }
@@ -44,15 +63,20 @@ function AlertsWorkspace({ initial, status, update, auto, setAuto }) {
   const criticalCount = useMonitoringData('GET /api/v1/alerts', { status: 'OPEN', severity: 'CRITICAL', page: 0, size: 1 }, { auto, enabled: fleetMetrics });
   const detail = useMonitoringData('GET /api/v1/alerts/{id}', {}, { path: { id: selectedId }, enabled: !!selectedId, auto, merge: newerAlert });
   const stream = useStaffAlertEvents(() => { list.refresh(); detail.refresh(); }, auto && !isBatteryFilter(initial.type));
-  const alert = detail.value?.alertId === selectedId ? detail.value : null;
+  const candidate = !detail.error && detail.value?.alertId === selectedId ? detail.value : null;
+  const typeMatches = !initial.type || (initial.type === 'BATTERY'
+    ? batteryAlertTypes.includes(candidate?.notificationType) : candidate?.notificationType === initial.type);
+  const scopeMismatch = candidate && (!typeMatches || (initial.robotId && batteryRobot(candidate) !== initial.robotId));
+  const alert = scopeMismatch ? null : candidate;
+  useMarkAdminNotificationRead('alert', alert?.alertId);
   const batteryRobotId = batteryRobot(alert);
   const incident = useMonitoringData('GET /api/v1/emergency-incidents/{id}', {}, { path: { id: alert?.incidentId }, enabled: !!alert?.incidentId, auto });
   const incidentData = incident.value?.incidentId === alert?.incidentId && !incident.stale ? incident.value : null;
   const actions = availableAlertActions(alert, session, incidentData);
   const rows = list.value?.content || [];
   const robotLabel = rows.find(item => item.dataJson?.robot_code)?.dataJson.robot_code || initial.robotId;
-  const apply = () => { try { dateQuery(draft); update(draft, status); setPage(0); setSelectedId(null); setFilterError(''); } catch (error) { setFilterError(error.message); } };
-  const reset = () => { setDraft({}); update({}, status); setCustomType(false); setPage(0); setSelectedId(null); setFilterError(''); };
+  const apply = () => { try { dateQuery(draft); update(draft, status); setPage(0); setFilterError(''); } catch (error) { setFilterError(error.message); } };
+  const reset = () => { setDraft({}); update({}, status); setCustomType(false); setPage(0); setFilterError(''); };
   const refresh = () => { list.refresh(); detail.refresh(); incident.refresh(); openCount.refresh(); criticalCount.refresh(); };
   return <Frame title="Cảnh báo" description="Theo dõi thông báo mới, ưu tiên tình huống khẩn cấp và xử lý theo trạng thái." icon="alert" actions={<><label className="mw-auto"><input type="checkbox" checked={auto} onChange={event => setAuto(event.target.checked)} />Tự cập nhật</label><RefreshButton feed={{ ...list, refresh }} /></>}>
     <Metrics items={fleetMetrics ? [
@@ -76,7 +100,7 @@ function AlertsWorkspace({ initial, status, update, auto, setAuto }) {
       {customType && <Field label="Mã loại thông báo"><input value={draft.type || ''} onChange={event => setDraft({ ...draft, type: event.target.value })} /></Field>}
       <DateFields value={draft} onChange={setDraft} />
     </Filters>
-    <Tabs label="Trạng thái cảnh báo" active={status} items={[[ '', 'Tất cả' ], ...Object.entries(alertStates)]} onChange={value => { update(initial, value); setPage(0); setSelectedId(null); }} />
+    <Tabs label="Trạng thái cảnh báo" active={status} items={[[ '', 'Tất cả' ], ...Object.entries(alertStates)]} onChange={value => { update(initial, value); setPage(0); }} />
     {session?.account?.role==='STAFF'&&auto&&<p className="mw-muted" role="status">{stream==='live'?'Thông báo giao hàng được cập nhật trực tiếp. Danh sách cảnh báo tự làm mới định kỳ.':'Danh sách cảnh báo tự làm mới định kỳ.'}</p>}
     <FeedStatus feed={list} auto={auto} /><FeedError feed={list} />
     {message && <Notice>{message}</Notice>}
@@ -85,7 +109,8 @@ function AlertsWorkspace({ initial, status, update, auto, setAuto }) {
       <div className="mw-alert-list">{rows.map(item => {
         const robotId = batteryRobot(item);
         return <div className="mw-alert-entry" key={item.alertId}>
-          <button type="button" className={`mw-alert-row${item.alertId === selectedId ? ' is-selected' : ''}`} aria-pressed={item.alertId === selectedId} onClick={() => { setSelectedId(item.alertId); setMessage(''); revealDetail('mw-alert-detail', true); }}>
+          <button type="button" className={`mw-alert-row${item.alertId === selectedId ? ' is-selected' : ''}`} aria-pressed={item.alertId === selectedId}
+            onClick={() => item.alertId === selectedId ? revealDetail('mw-alert-detail', true) : selectAlert(item.alertId)}>
             <div className="mw-row-top"><Badge value={item.severity} severity /><time>{stamp(item.createdAt)}</time></div>
             <strong>{titleFor(item)}</strong><p>{item.message || 'Chưa có mô tả'}</p>
             <div className="mw-row-bottom"><Badge value={item.status} />
@@ -95,9 +120,10 @@ function AlertsWorkspace({ initial, status, update, auto, setAuto }) {
           {robotId && <Link className="mw-link" to={batteryDetailsUrl(robotId)} aria-label={`Xem robot ${item.dataJson.robot_code || robotId}`}>Xem robot →</Link>}
         </div>;
       })}</div>
-      <Pager data={list.value} page={page} loading={list.loading} onChange={value => { setPage(value); setSelectedId(null); }} />
+      <Pager data={list.value} page={page} loading={list.loading} onChange={value => { setPage(value); if (selectedId) selectAlert(null, true); }} />
     </section><section className="mw-card mw-detail" id="mw-alert-detail" aria-label="Chi tiết cảnh báo">
-      {!selectedId ? <Empty title="Chọn một cảnh báo">Nội dung, đối tượng liên quan và thao tác phù hợp sẽ hiển thị tại đây.</Empty> : <><FeedError feed={detail} />{!alert ? <p role="status">Đang tải chi tiết…</p> : <>
+      {!selectedId ? <Empty title="Chọn một cảnh báo">Nội dung, đối tượng liên quan và thao tác phù hợp sẽ hiển thị tại đây.</Empty> : <><FeedError feed={detail} />{!alert ? (scopeMismatch ? <Notice>Cảnh báo trong liên kết thuộc bộ lọc khác.</Notice>
+        : !detail.error ? <p role="status">Đang tải chi tiết…</p> : null) : <>
         <div className="mw-detail-top"><Badge value={alert.severity} severity /><Badge value={alert.status} /></div><h3>{titleFor(alert)}</h3><p className="mw-message">{alert.message || 'Chưa có mô tả'}</p>
         <FeedStatus feed={detail} auto={auto} />
         {alert.notificationType === 'WORKFLOW_FAILURE' && <Notice>Tiếp nhận và phục hồi tại công việc liên quan. Cảnh báo này được đóng theo kết quả đối soát công việc.</Notice>}
@@ -112,7 +138,7 @@ function AlertsWorkspace({ initial, status, update, auto, setAuto }) {
         <Technical value={alert} />
       </>}</>}
     </section></div>
-    {intent && <AlertAction intent={intent} onClose={() => setIntent(null)} onFresh={value => detail.accept(value)} onSaved={value => { detail.accept(value); setIntent(null); setMessage(`Máy chủ đã ghi nhận thao tác. Trạng thái hiện tại: ${alertStates[value.status] || vi(value.status)}.`); refresh(); }} />}
+    {alert && intent?.alert.alertId === alert.alertId && <AlertAction intent={intent} onClose={() => setIntent(null)} onFresh={value => detail.accept(value)} onSaved={value => { detail.accept(value); setIntent(null); setMessage(`Máy chủ đã ghi nhận thao tác. Trạng thái hiện tại: ${alertStates[value.status] || vi(value.status)}.`); refresh(); }} />}
   </Frame>;
 }
 

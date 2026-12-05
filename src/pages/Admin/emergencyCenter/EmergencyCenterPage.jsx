@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { callBackend, readCatalog } from '../../../shared/api/contractRequest.js';
 import { getSession } from '../../../shared/session/session.js';
+import { useMarkAdminNotificationRead } from '../../../features/monitoring/AdminNotifications.jsx';
 import { collectMediaReferences, mediaKind, resolveMediaReference } from '../../../features/media/mediaApi.js';
 import { INCIDENT_ACTIONS, INCIDENT_STATUSES, assertIncidentAction, incidentActions, incidentPresentation, incidentTimeline, newerIncident } from '../../../features/operations/emergencyCenter.js';
 import { ACTIVE_INCIDENT_STATUSES, HISTORY_INCIDENT_STATUSES, WAIT_WARNING_MINUTES, SOS_ROUTING_LABELS, filterActiveIncidents, hasIncidentResponder, incidentOverdue, loadIncidentHistory } from '../../../features/operations/emergencyCenter.js';
@@ -100,7 +101,12 @@ export default function EmergencyCenterPage() {
   const [active, setActive] = useState(null), [activeError, setActiveError] = useState(''), [activeAt, setActiveAt] = useState(null), [activeLoading, setActiveLoading] = useState(true);
   const [history, setHistory] = useState(null), [historyError, setHistoryError] = useState(''), [historyLoading, setHistoryLoading] = useState(false);
   const [selectedId, setSelectedId] = useState(linkedIncident), [toast, setToast] = useState(''), [sound, setSound] = useState(false);
-  useEffect(() => { if (linkedIncident) setSelectedId(linkedIncident); }, [linkedIncident]);
+  const [openedId, setOpenedId] = useState(linkedIncident);
+  useEffect(() => {
+    if (!linkedIncident) return;
+    setSelectedId(linkedIncident);
+    setOpenedId(linkedIncident);
+  }, [linkedIncident]);
   const audio = useRef(null), knownIds = useRef(null), soundEnabled = useRef(false);
   const tick = useTick(auto, revision), signature = JSON.stringify(filters), historyIdentity = `${signature}:${page}`;
   useEffect(() => () => { audio.current?.close().catch(() => {}); }, []);
@@ -158,6 +164,13 @@ export default function EmergencyCenterPage() {
   const rowIds = rows.map(row => row.incidentId).join(',');
   useEffect(() => { if (result) setSelectedId(current => current || rows[0]?.incidentId || null); }, [rowIds, !!result, tab, signature, quick, page, selectedId]);
   useEffect(() => { if (tab === 'active' && active && page > 0 && page >= Math.ceil(filtered.length / PAGE_SIZE)) setPage(Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1)); }, [tab, active, page, filtered.length]);
+  const selectIncident = id => {
+    setSelectedId(id);
+    setOpenedId(id);
+    if (innerWidth <= 800) requestAnimationFrame(() => document.querySelector('.ec-detail')?.scrollIntoView({
+      block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    }));
+  };
   const changeScope = update => { update(); setPage(0); setSelectedId(null); };
   const updateFilter = (key, value) => changeScope(() => setFilters(previous => ({ ...previous, [key]: value })));
   const resetFilters = () => changeScope(() => { setFilters(emptyFilters); setQuick(''); });
@@ -188,17 +201,22 @@ export default function EmergencyCenterPage() {
     <div className="ec-layout"><aside className="ec-list-panel" aria-label="Danh sách sự cố"><header><div><h3>{tab === 'active' ? 'Sự cố cần theo dõi' : 'Lịch sử sự cố'}</h3><p>{result ? `${result.totalElements} sự cố${hasFilters ? ' phù hợp' : ''}` : 'Đang kết nối máy chủ'}</p></div>{loading && result && <span className="ec-updating">Đang cập nhật</span>}</header><div className="ec-list-meta"><Freshness at={result?.at} failed={!!error} /></div>
       <div className="ec-list">{!result && loading ? <div className="ec-empty" role="status">Đang tải sự cố…</div> : !rows.length ? <div className="ec-empty"><Icon name={error ? 'shield' : 'check'} /><strong>{error ? 'Chưa tải được danh sách' : hasFilters ? 'Không có sự cố phù hợp' : tab === 'active' ? 'Không có sự cố đang diễn ra' : 'Chưa có hồ sơ trong lịch sử'}</strong><p>{error ? 'Kiểm tra kết nối và thử lại.' : hasFilters ? 'Thử thay đổi điều kiện lọc.' : 'Sự cố sẽ xuất hiện khi máy chủ ghi nhận.'}</p>{hasFilters && <button className="ec-button" onClick={resetFilters}>Xóa bộ lọc</button>}</div> : rows.map(incident => {
         const info = incidentPresentation(incident, catalogs, account), overdue = incidentOverdue(incident);
-        return <button key={incident.incidentId} data-incident-id={incident.incidentId} className={`ec-incident ${incident.incidentId === selectedId ? 'is-selected' : ''} ${incident.status === 'OPEN' ? 'is-urgent' : ''}`} aria-pressed={incident.incidentId === selectedId} onClick={() => { setSelectedId(incident.incidentId); if (innerWidth <= 760) requestAnimationFrame(() => document.querySelector('.ec-detail')?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }}><div className="ec-incident-top"><span className={`ec-source ${isFallIncident(incident) ? 'is-fall' : ''}`}>{incidentSource(incident)}</span><Severity value={incident.severity} /></div><strong>{info.endpoint}</strong><span className="ec-location"><Icon name="pin" />{info.map}</span><span className="ec-location"><Icon name="user" />{incident.acknowledgedByAccountId ? info.owner : info.responder || 'Chưa có người phụ trách'}</span><div className="ec-incident-bottom"><Badge status={incident.status} /><span className={overdue ? 'ec-wait is-overdue' : 'ec-wait'}><Icon name="clock" />{elapsed(incident.occurredAt)}</span></div><div className="ec-incident-meta"><span><Icon name="robot" />{info.robot}</span><small>#{incident.incidentId.slice(-6).toUpperCase()}</small></div></button>;
+        return <button key={incident.incidentId} data-incident-id={incident.incidentId} className={`ec-incident ${incident.incidentId === selectedId ? 'is-selected' : ''} ${incident.status === 'OPEN' ? 'is-urgent' : ''}`} aria-pressed={incident.incidentId === selectedId} onClick={() => selectIncident(incident.incidentId)}><div className="ec-incident-top"><span className={`ec-source ${isFallIncident(incident) ? 'is-fall' : ''}`}>{incidentSource(incident)}</span><Severity value={incident.severity} /></div><strong>{info.endpoint}</strong><span className="ec-location"><Icon name="pin" />{info.map}</span><span className="ec-location"><Icon name="user" />{incident.acknowledgedByAccountId ? info.owner : info.responder || 'Chưa có người phụ trách'}</span><div className="ec-incident-bottom"><Badge status={incident.status} /><span className={overdue ? 'ec-wait is-overdue' : 'ec-wait'}><Icon name="clock" />{elapsed(incident.occurredAt)}</span></div><div className="ec-incident-meta"><span><Icon name="robot" />{info.robot}</span><small>#{incident.incidentId.slice(-6).toUpperCase()}</small></div></button>;
       })}</div><footer className="ec-pagination"><button className="ec-button" aria-label="Trang sự cố trước" disabled={!page || loading} onClick={() => { setPage(value => value - 1); setSelectedId(null); }}>←</button><span>Trang {page + 1}/{Math.max(1, result?.totalPages || 0)}</span><button className="ec-button" aria-label="Trang sự cố sau" disabled={loading || !result || page + 1 >= result.totalPages} onClick={() => { setPage(value => value + 1); setSelectedId(null); }}>→</button></footer>
-    </aside>{selectedId ? <IncidentDetail key={selectedId} id={selectedId} account={account} catalogs={catalogs} tick={tick} retained={!!result && !rows.some(row => row.incidentId === selectedId)} onSaved={value => { setToast(value); refresh(); }} /> : <section className="ec-detail ec-detail-empty"><span className="ec-empty-icon"><Icon /></span><h3>{!loading && !rows.length && !error ? 'Không có sự cố cần hiển thị' : 'Chi tiết sự cố'}</h3><p>Chọn một sự cố để xem vị trí, người phụ trách và tiến trình hỗ trợ.</p></section>}</div>
+    </aside>{selectedId ? <IncidentDetail key={selectedId} id={selectedId} opened={openedId === selectedId} linked={linkedIncident === selectedId} account={account} catalogs={catalogs} tick={tick} retained={!!result && !rows.some(row => row.incidentId === selectedId)} onSaved={value => { setToast(value); refresh(); }} /> : <section className="ec-detail ec-detail-empty"><span className="ec-empty-icon"><Icon /></span><h3>{!loading && !rows.length && !error ? 'Không có sự cố cần hiển thị' : 'Chi tiết sự cố'}</h3><p>Chọn một sự cố để xem vị trí, người phụ trách và tiến trình hỗ trợ.</p></section>}</div>
     <p className="ec-page-footnote">Số liệu tổng quan gồm các sự cố đang diễn ra trong phạm vi tài khoản. Mốc 5 phút dùng để nhắc theo dõi. Âm báo phát khi trang nhận được SOS hoặc cảnh báo té ngã mới và không thay cho việc tiếp nhận.</p>
   </section>;
 }
 
-function IncidentDetail({ id, account, catalogs, tick, retained, onSaved }) {
+function IncidentDetail({ id, opened, linked, account, catalogs, tick, retained, onSaved }) {
   const [incident, setIncident] = useState(null), [error, setError] = useState(''), [at, setAt] = useState(null);
   const [retry, setRetry] = useState(0), [dialog, setDialog] = useState(null), [media, setMedia] = useState(null);
   const request = useRef(null), current = useRef(null), currentMedia = useRef(null);
+  const loadedId = incident?.incidentId;
+  useMarkAdminNotificationRead('incident', opened ? loadedId : null);
+  useEffect(() => {
+    if (linked && loadedId && innerWidth <= 800) document.querySelector('.ec-detail')?.scrollIntoView({ block: 'start' });
+  }, [linked, loadedId]);
   const acceptMedia = useCallback(value => { currentMedia.current = value; setMedia(value); }, []);
   useEffect(() => () => request.current?.abort(), []);
   const accept = useCallback(value => {
