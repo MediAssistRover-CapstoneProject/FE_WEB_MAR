@@ -24,6 +24,10 @@ const lifecycle = object({ reason: str(500, { minLength: 5 }) }, ['reason']);
 
 // Lifecycle endpoints and query parameters added after the captured OpenAPI snapshot.
 export const operationOverrides = {
+  'POST /api/v1/alerts/{id}/false-alarm': {
+    method: 'POST', path: '/api/v1/alerts/{id}/false-alarm', roles: ['ADMIN', 'STAFF'], public: false,
+    parameters: [{ name: 'id', in: 'path', required: true, schema: uuid }],
+  },
   'GET /api/v1/jobs/{id}': { parameters: [{ name: 'includeDeleted', in: 'query', required: false, schema: bool }] },
   'GET /api/v1/admin/staff': { parameters: [{ name: 'includeDeleted', in: 'query', required: false, schema: bool }] },
   'GET /api/v1/admin/staff/{id}': { parameters: [{ name: 'includeDeleted', in: 'query', required: false, schema: bool }] },
@@ -34,6 +38,7 @@ export const operationOverrides = {
 };
 
 export const requestOverrides = {
+  'POST /api/v1/alerts/{id}/false-alarm': lifecycle,
   'DELETE /api/v1/admin/staff/{id}': lifecycle,
   'POST /api/v1/admin/staff/{id}/restore': lifecycle,
   'POST /api/v1/jobs/{jobId}/operations/{jobStepId}/reconcile': object({ commandId: uuid, operationKey: str(150, { minLength: 1 }), transportSessionId: uuid, evidence: enumeration('PI_STOP_CONFIRMED', 'STAFF_INSPECTED_STOP', 'COMMAND_NOT_ACCEPTED'), confirmedStopped: { ...bool, const: true }, outcome: enumeration('RESUME_AS_FAILED', 'CONFIRM_CANCELLED'), note: str(2000, { minLength: 1 }) }, ['commandId', 'operationKey', 'transportSessionId', 'evidence', 'confirmedStopped', 'outcome', 'note']),

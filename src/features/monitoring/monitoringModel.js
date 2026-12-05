@@ -7,7 +7,13 @@ const batteryLabels = {
   BATTERY_RETURN_BLOCKED: 'Về sạc bị chặn',
 };
 export const batteryAlertTypes = Object.keys(batteryLabels);
-export const notificationLabels = { DELIVERY_ARRIVED: 'Robot đã đến điểm giao', WORKFLOW_FAILURE: 'Công việc cần xử lý lỗi', SOS: 'Yêu cầu SOS', SOS_UNASSIGNED: 'SOS chưa có người phụ trách', ...batteryLabels, ROBOT_OFFLINE: 'Robot mất kết nối' };
+export const restrictedAlertType = 'PATROL_RESTRICTED_INTRUSION';
+export function restrictedAlertsUrl(status = 'OPEN', alertId) {
+  const params = new URLSearchParams({ type: restrictedAlertType, status });
+  if (alertId) params.set('alertId', alertId);
+  return `/admin/alerts?${params}`;
+}
+export const notificationLabels = { DELIVERY_ARRIVED: 'Robot đã đến điểm giao', WORKFLOW_FAILURE: 'Công việc cần xử lý lỗi', SOS: 'Yêu cầu SOS', SOS_UNASSIGNED: 'SOS chưa có người phụ trách', [restrictedAlertType]: 'Xâm nhập khu vực hạn chế', ...batteryLabels, ROBOT_OFFLINE: 'Robot mất kết nối' };
 export const detectionLabels = { SUSPECTED_FALL: 'Nghi ngờ té ngã', RESTRICTED_INTRUSION: 'Đi vào vùng hạn chế', SOS_SIGNAL: 'Tín hiệu SOS', OTHER: 'Sự kiện khác' };
 export const isUuid = value => /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value || '');
 
@@ -43,8 +49,19 @@ export function newerAlert(previous, incoming) {
 }
 export function availableAlertActions(alert, session, incident = null, now = Date.now()) {
   const account = session?.account;
-  if (!alert || session?.mode === 'demo' || !session?.tokens?.accessToken || !account?.accountId || !['ADMIN', 'STAFF'].includes(account.role) || alert.notificationType === 'WORKFLOW_FAILURE') return [];
+  if (!alert || alert.archivedAt || session?.mode === 'demo' || !session?.tokens?.accessToken || !account?.accountId || !['ADMIN', 'STAFF'].includes(account.role) || alert.notificationType === 'WORKFLOW_FAILURE') return [];
   const actions = [], mine = alert.recipients?.find(item => item.accountId === account.accountId);
+  if (alert.notificationType === restrictedAlertType && alert.dataJson?.detection_event_id) {
+    if (account.role === 'STAFF' && !mine) return [];
+    if (alert.status === 'RESOLVED') return ['close'];
+    if (alert.status === 'ACKNOWLEDGED') return ['resolve', 'false-alarm'];
+    if (alert.status !== 'OPEN') return [];
+    const unassigned = account.role === 'ADMIN' && alert.recipients?.length === 0
+      && ['NO_MONITORING_ROOM', 'ROOM_UNAVAILABLE', 'NO_ACTIVE_SHIFT', 'AMBIGUOUS_SHIFT'].includes(alert.dataJson.routing_status);
+    const withinAckWindow = !alert.expiresAt || Date.parse(alert.expiresAt) > now;
+    if (alert.requireAck === true && withinAckWindow && (unassigned || (mine && !mine.acknowledgedAt))) actions.push('acknowledge');
+    return [...actions, 'false-alarm'];
+  }
   const unassignedSos = account.role === 'ADMIN' && incident?.incidentId === alert.incidentId && !!incident?.sosRoutingStatus && !incident.sosResponderAccountId;
   if (['OPEN', 'ACKNOWLEDGED'].includes(alert.status) && alert.requireAck === true && !mine?.acknowledgedAt
     && (unassignedSos || (!alert.expiresAt || Date.parse(alert.expiresAt) > now) && (mine || account.role === 'STAFF'))) actions.push('acknowledge');
@@ -54,7 +71,9 @@ export function availableAlertActions(alert, session, incident = null, now = Dat
   return actions;
 }
 export function alertSignature(alert) {
-  return JSON.stringify([alert?.alertId, alert?.rowVersion, alert?.status, alert?.requireAck, alert?.expiresAt, alert?.ackPolicy, alert?.notificationType, alert?.incidentId, alert?.recipients]);
+  const fields = [alert?.alertId, alert?.rowVersion, alert?.status, alert?.requireAck, alert?.expiresAt, alert?.ackPolicy, alert?.notificationType, alert?.incidentId, alert?.recipients];
+  if (alert?.notificationType === restrictedAlertType) fields.push(alert.dataJson?.detection_event_id, alert.dataJson?.routing_status);
+  return JSON.stringify(fields);
 }
 export function auditActors(previous, rows, account) {
   const choices = new Map(previous.map(item => [item.accountId, item]));

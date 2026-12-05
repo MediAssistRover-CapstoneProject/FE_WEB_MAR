@@ -54,7 +54,7 @@
 
 .be-dashboard .be-dashboard-metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 20px;
 }
@@ -77,6 +77,16 @@
   font-size: 13px;
   font-weight: 500;
 }
+
+.be-dashboard .be-dashboard-restricted {
+  color: var(--dashboard-blue);
+  text-decoration: none;
+}
+.be-dashboard-restricted.has-alerts { background: #fff9ee; border-color: #ecd29e; }
+.be-dashboard-restricted.has-alerts .be-dashboard-metric-top { color: #7b4b12; }
+.be-dashboard-restricted:hover { border-color: #7196c8; }
+.be-dashboard-restricted:focus-visible { outline: 3px solid var(--dashboard-blue); outline-offset: 2px; }
+.be-dashboard-count-status { display: block; margin-top: 16px; color: #637384; font-size: 13px; }
 
 .be-dashboard-metric-symbol {
   display: grid;
@@ -273,6 +283,10 @@
 }
 
 @media (max-width: 1120px) {
+  .be-dashboard .be-dashboard-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .be-dashboard-restricted { grid-column: 1 / -1; display: flex; align-items: center; gap: 18px; min-height: 0; }
+  .be-dashboard-restricted .be-dashboard-metric-top { align-items: center; gap: 10px; }
+  .be-dashboard-restricted strong, .be-dashboard-restricted .be-dashboard-count-status { margin: 0 0 0 auto; }
   .be-dashboard .be-dashboard-grid {
     grid-template-columns: 1fr;
     grid-template-areas: 'robots' 'jobs' 'alerts';
@@ -300,6 +314,7 @@
     min-height: 122px;
     padding: 14px;
   }
+  .be-dashboard .be-dashboard-restricted { min-height: 0; }
 
   .be-dashboard-metric-top {
     font-size: 12px;

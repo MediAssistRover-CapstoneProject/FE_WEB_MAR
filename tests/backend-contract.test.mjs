@@ -6,7 +6,7 @@ import { resources, resourceFor, managedOperations } from '../src/features/admin
 const id = '11111111-1111-4111-8111-111111111111';
 
 test('supported human APIs have a workspace or dedicated flow; removed screens and device APIs stay separate', () => {
-  assert.equal(Object.keys(operations).length, 200); // Includes the staff restore lifecycle endpoint.
+  assert.equal(Object.keys(operations).length, 201); // Includes staff restore and restricted-alert false alarm.
   assert.equal(snapshot.excluded.length, 37);
   for (const op of Object.values(operations)) {
     if (/^\/api\/v1\/admin\/monitoring\/(crowd-density|heatmaps)(\/|$)/.test(op.path)) {
@@ -29,6 +29,10 @@ test('request builder encodes paths, whitelists filters and requires idempotency
   assert.throws(() => buildRequest('GET /api/v1/jobs/{id}'), /Chưa chọn/);
   assert.equal(buildRequest('POST /api/v1/navigation-requests', { idempotencyKey: 'retry-1' }).headers['Idempotency-Key'], 'retry-1');
   assert.equal(buildRequest('GET /api/v1/public/floors').skipAuth, true);
+  const falseAlarm = 'POST /api/v1/alerts/{id}/false-alarm';
+  assert.deepEqual(operations[falseAlarm].roles, ['ADMIN', 'STAFF']);
+  assert.deepEqual(requestSchema(falseAlarm).properties.reason, { type: 'string', maxLength: 500, minLength: 5 });
+  assert.deepEqual(requestSchema(falseAlarm).required, ['reason']);
 });
 test('role boundaries match backend, not UI assumptions', () => {
   assert.equal(canUse(operations['POST /api/v1/admin/staff'], 'STAFF'), false);

@@ -11,6 +11,18 @@ export const monitoringApi = {
   listDetections: (params) => apiRequest(query('/api/v1/admin/monitoring/detections', params)),
 };
 
+export async function applyAlertAction(id, action, reason) {
+  if (!['acknowledge', 'resolve', 'close', 'false-alarm'].includes(action)) throw Error('Thao tác cảnh báo không hợp lệ.');
+  const path = { id };
+  const key = `POST /api/v1/alerts/{id}/${action}`;
+  if (action === 'false-alarm') {
+    const text = typeof reason === 'string' ? reason.trim() : '';
+    if (text.length < 5 || text.length > 500) throw Error('Vui lòng nhập lý do báo động giả từ 5 đến 500 ký tự.');
+    return callBackend(key, { path, body: { reason: text } }, { retry: false });
+  }
+  return callBackend(key, { path });
+}
+
 export async function readAlertPage(key, input, options) {
   const { robotId, ...query } = input.query;
   const grouped = query.type === 'BATTERY';

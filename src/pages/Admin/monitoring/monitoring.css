@@ -53,6 +53,11 @@
 .mw-notice-error { border-color: #f1d9db; color: #a75962; background: #fff7f8; }
 .mw-split { display: grid; grid-template-columns: minmax(280px, .8fr) minmax(0, 1.5fr); gap: 20px; align-items: start; }
 .mw-list { min-height: 200px; }
+.mw-alert-shortcuts { padding: 13px 13px 0; }
+.mw-alert-shortcuts .mw-button[aria-pressed="true"] { border-color: #5984be; background: #e9f2ff; color: #275893; }
+.mw-alert-row .mw-row-bottom { flex-wrap: wrap; }
+.mw-alert-row .mw-row-bottom > span { overflow-wrap: anywhere; }
+.mw-dialog .mw-field textarea { min-height: 78px; width: 100%; resize: vertical; }
 .mw-alert-list { display: grid; align-content: start; gap: 11px; padding: 13px; max-height: 640px; overflow: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
 .mw-page .mw-alert-row { display: block; width: 100%; padding: 16px; border: 1px solid #e3eaf3; border-radius: 11px; background: #fff; color: #294b70; text-align: left; }
 .mw-page .mw-alert-row:hover { border-color: #b6ceee; background: #fbfdff; }

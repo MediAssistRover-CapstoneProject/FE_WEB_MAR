@@ -5,13 +5,14 @@ import { useEffect, useRef, useState } from 'react';
 import { getSession } from '../../../shared/session/session.js';
 import { callBackend } from '../../../shared/api/contractRequest.js';
 import { vi } from '../../../shared/i18n/vi.js';
-import { alertSignature, alertStates, availableAlertActions, batteryAlertTypes, dateQuery, newerAlert, notificationLabels, severityLabels } from '../../../features/monitoring/monitoringModel.js';
-import { readAlertPage } from '../../../features/monitoring/monitoringApi.js';
+import { alertSignature, alertStates, availableAlertActions, batteryAlertTypes, dateQuery, newerAlert, notificationLabels, restrictedAlertType, severityLabels } from '../../../features/monitoring/monitoringModel.js';
+import { applyAlertAction, readAlertPage } from '../../../features/monitoring/monitoringApi.js';
 import { batteryDetailsUrl } from '../../../features/robotOperations/batteryPolicy.js';
 import { useMonitoringData } from '../../../features/monitoring/useMonitoringData.js';
 import { Badge, DateFields, Empty, Facts, FeedError, FeedStatus, Field, Filters, Frame, Metrics, Modal, Notice, Pager, RefreshButton, revealDetail, RelatedJob, SelectField, Tabs, Technical, number, stamp } from './shared.jsx';
+import RestrictedAlertDetails, { restrictedReviewInfo } from './RestrictedAlertDetails.jsx';
 
-const actionLabels = { acknowledge: 'Tiếp nhận', resolve: 'Xử lý xong', close: 'Đóng cảnh báo' };
+const actionLabels = { acknowledge: 'Tiếp nhận', resolve: 'Xử lý xong', 'false-alarm': 'Báo nhầm', close: 'Đóng cảnh báo' };
 const titleFor = alert => notificationLabels[alert?.notificationType] || vi(alert?.notificationType || 'Cảnh báo hệ thống');
 const typeFilters = { BATTERY: 'Pin robot', ...notificationLabels };
 const batteryRobot = alert => batteryAlertTypes.includes(alert?.notificationType) ? alert.dataJson?.robot_id : null;
@@ -69,6 +70,7 @@ function AlertsWorkspace({ initial, status, selectedId, selectAlert, update, aut
   const scopeMismatch = candidate && (!typeMatches || (initial.robotId && batteryRobot(candidate) !== initial.robotId));
   const alert = scopeMismatch ? null : candidate;
   useMarkAdminNotificationRead('alert', alert?.alertId);
+  const isRestricted = alert?.notificationType === restrictedAlertType;
   const batteryRobotId = batteryRobot(alert);
   const incident = useMonitoringData('GET /api/v1/emergency-incidents/{id}', {}, { path: { id: alert?.incidentId }, enabled: !!alert?.incidentId, auto });
   const incidentData = incident.value?.incidentId === alert?.incidentId && !incident.stale ? incident.value : null;
@@ -105,16 +107,24 @@ function AlertsWorkspace({ initial, status, selectedId, selectAlert, update, aut
     <FeedStatus feed={list} auto={auto} /><FeedError feed={list} />
     {message && <Notice>{message}</Notice>}
     <div className="mw-split"><section className="mw-card mw-list" aria-label="Danh sách cảnh báo">
+      <div className="mw-alert-shortcuts">
+        <button type="button" className="mw-button" aria-pressed={initial.type === restrictedAlertType} onClick={() => {
+          update({ ...initial, type: initial.type === restrictedAlertType ? undefined : restrictedAlertType, robotId: undefined }, status);
+          setPage(0);
+        }}>Vùng cấm</button>
+      </div>
       {!rows.length && !list.loading && <Empty title="Chưa có cảnh báo phù hợp">Thay đổi trạng thái hoặc bộ lọc để tra cứu các thông báo khác.</Empty>}
       <div className="mw-alert-list">{rows.map(item => {
         const robotId = batteryRobot(item);
+        const review = item.notificationType === restrictedAlertType ? restrictedReviewInfo(item, session?.account) : null;
         return <div className="mw-alert-entry" key={item.alertId}>
           <button type="button" className={`mw-alert-row${item.alertId === selectedId ? ' is-selected' : ''}`} aria-pressed={item.alertId === selectedId}
             onClick={() => item.alertId === selectedId ? revealDetail('mw-alert-detail', true) : selectAlert(item.alertId)}>
-            <div className="mw-row-top"><Badge value={item.severity} severity /><time>{stamp(item.createdAt)}</time></div>
-            <strong>{titleFor(item)}</strong><p>{item.message || 'Chưa có mô tả'}</p>
+            <div className="mw-row-top"><Badge value={item.severity} severity /><time>{stamp(review?.detectedAt || item.createdAt)}</time></div>
+            <strong>{titleFor(item)}</strong>
+            {review ? <p>Vùng {review.zone} · Robot {review.robot}</p> : <p>{item.message || 'Chưa có mô tả'}</p>}
             <div className="mw-row-bottom"><Badge value={item.status} />
-              {!robotId && <span>{item.incidentId ? 'Có sự cố liên quan' : item.jobStepId ? 'Liên quan công việc' : 'Thông báo hệ thống'}</span>}
+              {review ? <span>Phụ trách · {review.assigned}</span> : !robotId && <span>{item.incidentId ? 'Có sự cố liên quan' : item.jobStepId ? 'Liên quan công việc' : 'Thông báo hệ thống'}</span>}
             </div>
           </button>
           {robotId && <Link className="mw-link" to={batteryDetailsUrl(robotId)} aria-label={`Xem robot ${item.dataJson.robot_code || robotId}`}>Xem robot →</Link>}
@@ -125,6 +135,7 @@ function AlertsWorkspace({ initial, status, selectedId, selectAlert, update, aut
       {!selectedId ? <Empty title="Chọn một cảnh báo">Nội dung, đối tượng liên quan và thao tác phù hợp sẽ hiển thị tại đây.</Empty> : <><FeedError feed={detail} />{!alert ? (scopeMismatch ? <Notice>Cảnh báo trong liên kết thuộc bộ lọc khác.</Notice>
         : !detail.error ? <p role="status">Đang tải chi tiết…</p> : null) : <>
         <div className="mw-detail-top"><Badge value={alert.severity} severity /><Badge value={alert.status} /></div><h3>{titleFor(alert)}</h3><p className="mw-message">{alert.message || 'Chưa có mô tả'}</p>
+        {isRestricted && <RestrictedAlertDetails alert={alert} account={session?.account}/>}
         <FeedStatus feed={detail} auto={auto} />
         {alert.notificationType === 'WORKFLOW_FAILURE' && <Notice>Tiếp nhận và phục hồi tại công việc liên quan. Cảnh báo này được đóng theo kết quả đối soát công việc.</Notice>}
         {!alert.requireAck && alert.status === 'OPEN' && <Notice>Thông báo này không yêu cầu xác nhận tiếp nhận.</Notice>}
@@ -138,29 +149,63 @@ function AlertsWorkspace({ initial, status, selectedId, selectAlert, update, aut
         <Technical value={alert} />
       </>}</>}
     </section></div>
-    {alert && intent?.alert.alertId === alert.alertId && <AlertAction intent={intent} onClose={() => setIntent(null)} onFresh={value => detail.accept(value)} onSaved={value => { detail.accept(value); setIntent(null); setMessage(`Máy chủ đã ghi nhận thao tác. Trạng thái hiện tại: ${alertStates[value.status] || vi(value.status)}.`); refresh(); }} />}
+    {alert && intent?.alert.alertId === alert.alertId && <AlertAction intent={intent} onRefresh={refresh} onClose={() => setIntent(null)} onFresh={value => detail.accept(value)} onSaved={value => { detail.accept(value); setIntent(null); setMessage(`Máy chủ đã ghi nhận thao tác. Trạng thái hiện tại: ${alertStates[value.status] || vi(value.status)}.`); refresh(); }} />}
   </Frame>;
 }
 
-function AlertAction({ intent, onClose, onFresh, onSaved }) {
+function AlertAction({ intent, onClose, onFresh, onSaved, onRefresh }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [changed, setChanged] = useState(false), [checked, setChecked] = useState(false);
+  const [reason, setReason] = useState('');
+  const falseAlarm = intent.action === 'false-alarm';
+  const validReason = reason.trim().length >= 5 && reason.trim().length <= 500;
+  const restricted = intent.alert.notificationType === restrictedAlertType;
   const lock = useRef(false);
   const submit = async event => {
     event.preventDefault(); if (lock.current || changed) return;
     if (!checked) { setError('Vui lòng kiểm tra và xác nhận trước khi gửi.'); return; }
+    if (falseAlarm && !validReason) { setError('Nhập lý do báo nhầm từ 5 đến 500 ký tự.'); return; }
     lock.current = true; setBusy(true); setError('');
+    let submitted = false;
     try {
       const fresh = await callBackend('GET /api/v1/alerts/{id}', { path: { id: intent.alert.alertId } });
+      const current = getSession();
+      if (current?.account?.accountId !== intent.accountId || current?.account?.role !== intent.role || fresh?.alertId !== intent.alert.alertId) {
+        setChanged(true); throw Error('Tài khoản hoặc cảnh báo đã thay đổi. Vui lòng mở lại thao tác.');
+      }
       onFresh(fresh);
       if (alertSignature(fresh) !== alertSignature(intent.alert)) { setChanged(true); throw Error('Cảnh báo đã thay đổi. Đóng biểu mẫu, kiểm tra trạng thái mới và mở lại thao tác.'); }
       const incident = fresh.incidentId ? await callBackend('GET /api/v1/emergency-incidents/{id}', { path: { id: fresh.incidentId } }) : null;
-      const current = getSession();
-      if (current?.account?.accountId !== intent.accountId || current?.account?.role !== intent.role || !availableAlertActions(fresh, current, incident).includes(intent.action)) { setChanged(true); throw Error('Điều kiện hoặc quyền xử lý đã thay đổi. Vui lòng kiểm tra lại cảnh báo.'); }
-      const result = await callBackend(`POST /api/v1/alerts/{id}/${intent.action}`, { path: { id: fresh.alertId } });
+      const latestSession = getSession();
+      if (latestSession?.account?.accountId !== intent.accountId || latestSession?.account?.role !== intent.role || !availableAlertActions(fresh, latestSession, incident).includes(intent.action)) { setChanged(true); throw Error('Điều kiện hoặc quyền xử lý đã thay đổi. Vui lòng kiểm tra lại cảnh báo.'); }
+      submitted = true;
+      const result = await applyAlertAction(fresh.alertId, intent.action, falseAlarm ? reason.trim() : undefined);
       if (result?.alertId !== fresh.alertId || !result.status) throw Error('Chưa nhận được trạng thái xác nhận từ máy chủ. Tải lại cảnh báo trước khi thử lại.');
       onSaved(result);
-    } catch (cause) { setError(vi(cause.message)); }
+    } catch (cause) {
+      setError(vi(cause.message));
+      if (submitted) { setChanged(true); onRefresh(); }
+    }
     finally { lock.current = false; setBusy(false); }
   };
-  return <Modal title={actionLabels[intent.action]} onClose={onClose} busy={busy}><form onSubmit={submit}><p>{titleFor(intent.alert)}</p><p className="mw-message">{intent.alert.message}</p><p className="mw-muted">{intent.action === 'acknowledge' ? 'Xác nhận tiếp nhận có thể hoàn tất bước thông báo đang chờ trong quy trình.' : 'Máy chủ sẽ kiểm tra trạng thái cảnh báo và sự cố liên quan trước khi ghi nhận.'}</p><label className="mw-confirm"><input type="checkbox" checked={checked} disabled={busy || changed} onChange={event => setChecked(event.target.checked)} />Tôi đã kiểm tra nội dung và xác nhận thao tác này</label>{error && <p className="mw-form-error" role="alert">{error}</p>}<footer className="mw-actions"><button className="mw-button" type="button" disabled={busy} onClick={onClose}>Đóng biểu mẫu</button><button className="mw-button mw-primary" disabled={busy || changed} type="submit">{busy ? 'Đang gửi…' : 'Xác nhận'}</button></footer></form></Modal>;
+  const description = falseAlarm ? 'Ghi nhận lý do báo nhầm và kết thúc rà soát cảnh báo này.'
+    : restricted && intent.action === 'acknowledge' ? 'Tiếp nhận để tiếp tục kiểm tra tình huống tại vùng cấm.'
+    : intent.action === 'acknowledge' ? 'Xác nhận tiếp nhận có thể hoàn tất bước thông báo đang chờ trong quy trình.'
+    : 'Máy chủ sẽ kiểm tra trạng thái cảnh báo và sự cố liên quan trước khi ghi nhận.';
+  return <Modal title={actionLabels[intent.action]} onClose={onClose} busy={busy}>
+    <form onSubmit={submit}>
+      <p>{titleFor(intent.alert)}</p><p className="mw-message">{intent.alert.message}</p>
+      <p className="mw-muted">{description}</p>
+      {falseAlarm && <Field label="Lý do báo nhầm">
+        <textarea rows={3} required minLength={5} maxLength={500} aria-describedby="false-alarm-reason-help"
+          value={reason} disabled={busy || changed} onChange={event => setReason(event.target.value)}/>
+        <small id="false-alarm-reason-help">Từ 5 đến 500 ký tự.</small>
+      </Field>}
+      <label className="mw-confirm"><input type="checkbox" checked={checked} disabled={busy || changed} onChange={event => setChecked(event.target.checked)} />Tôi đã kiểm tra nội dung và xác nhận thao tác này</label>
+      {error && <p className="mw-form-error" role="alert">{error}</p>}
+      <footer className="mw-actions">
+        <button className="mw-button" type="button" disabled={busy} onClick={onClose}>Đóng biểu mẫu</button>
+        <button className="mw-button mw-primary" disabled={busy || changed || (falseAlarm && (!checked || !validReason))} type="submit">{busy ? 'Đang gửi…' : 'Xác nhận'}</button>
+      </footer>
+    </form>
+  </Modal>;
 }

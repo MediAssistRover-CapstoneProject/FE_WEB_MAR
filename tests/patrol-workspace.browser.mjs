@@ -628,10 +628,18 @@ try {
   assert.equal(writes.filter(write => write.path.endsWith('/cancel')).length, 0, 'Suspend never invokes cancellation');
 
   jobs[0] = { ...jobs[0], status: 'SUSPENDED', rowVersion: jobs[0].rowVersion + 1 };
-  holds.push({ source: 'VOICE', sourceId: id(80), createdAt: new Date().toISOString() }, { source: 'INCIDENT', sourceId: id(81), createdAt: new Date().toISOString() });
+  const heldAt = new Date().toISOString();
+  holds.push(
+    { source: 'VOICE', sourceId: id(80), createdAt: heldAt },
+    { source: 'INCIDENT', sourceId: id(81), createdAt: heldAt },
+    { source: 'RESTRICTED_ALERT', sourceId: id(82), createdAt: heldAt },
+  );
   round = 2;
   await page.getByRole('button', { name: 'Làm mới', exact: true }).click();
   await expect(page.locator('.pt-job-detail')).toContainText('Đang giao tiếp với bệnh nhân');
+  await expect(page.locator('.pt-job-detail').getByRole('link', { name: 'Mở cảnh báo' })).toHaveAttribute(
+    'href', `/admin/alerts?type=PATROL_RESTRICTED_INTRUSION&status=ALL&alertId=${id(82)}`,
+  );
   await expect(page.locator('.pt-job-detail')).toContainText('Đang xử lý SOS');
   await page.locator('.pt-job-detail').getByRole('button', { name: 'Tiếp tục', exact: true }).click();
   action = page.getByRole('dialog');
@@ -641,7 +649,7 @@ try {
   assert.equal(jobs[0].jobId, jobId, 'Resume keeps the same patrol job');
   assert.equal(jobs[0].status, 'SUSPENDED', 'External holds keep the patrol suspended');
   assert.ok(holds.every(hold => hold.source !== 'MANUAL'));
-  assert.equal(holds.length, 2, 'Resume never clears SOS or voice holds');
+  assert.equal(holds.length, 3, 'Resume preserves SOS, voice and restricted alert holds');
   await expect(page.locator('.pt-job-detail')).toContainText('Đang xử lý SOS');
   await page.screenshot({ path: `${output}/suspended.png`, fullPage: true });
 

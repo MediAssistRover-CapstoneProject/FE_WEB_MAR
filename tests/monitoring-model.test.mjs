@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { alertSignature, auditActors, availableAlertActions, breakdownTarget, dateQuery, evidenceUrl, localDay, newerAlert, presetRange } from '../src/features/monitoring/monitoringModel.js';
+import { alertSignature, auditActors, availableAlertActions, breakdownTarget, dateQuery, evidenceUrl, localDay, newerAlert, notificationLabels, presetRange, restrictedAlertType, restrictedAlertsUrl } from '../src/features/monitoring/monitoringModel.js';
+import { applyAlertAction } from '../src/features/monitoring/monitoringApi.js';
 
 const admin = { account: { accountId: 'admin', role: 'ADMIN' }, tokens: { accessToken: 'fixture' } };
 const staff = { account: { accountId: 'staff', role: 'STAFF' }, tokens: { accessToken: 'fixture' } };
@@ -57,6 +58,65 @@ test('unassigned routed SOS preserves the explicit admin triage exception', () =
   const sos = { ...alert, incidentId: 'incident', recipients: [], expiresAt: '2026-01-01T00:00:00Z' };
   assert.deepEqual(availableAlertActions(sos, admin, { incidentId: 'incident', sosRoutingStatus: 'NO_ACTIVE_SHIFT', sosResponderAccountId: null }), ['acknowledge']);
   assert.deepEqual(availableAlertActions(sos, admin, { incidentId: 'incident', sosRoutingStatus: 'ASSIGNED', sosResponderAccountId: 'staff' }), []);
+});
+
+test('restricted-zone review actions respect the assigned staff member, unassigned admin and review state', () => {
+  const restricted = {
+    ...alert, notificationType: restrictedAlertType, recipients: [{ accountId: 'staff', channel: 'WEB' }],
+    dataJson: { detection_event_id: 'event', routing_status: 'ASSIGNED' },
+  };
+  assert.deepEqual(availableAlertActions(restricted, staff), ['acknowledge', 'false-alarm']);
+  assert.deepEqual(availableAlertActions(restricted, admin), ['false-alarm']);
+  assert.deepEqual(availableAlertActions({ ...restricted, recipients: [{ accountId: 'other' }] }, staff), []);
+  assert.deepEqual(availableAlertActions({ ...restricted, status: 'ACKNOWLEDGED', recipients: [] }, staff), []);
+  assert.deepEqual(availableAlertActions({ ...restricted, status: 'RESOLVED', recipients: [] }, staff), []);
+  const unassigned = { ...restricted, recipients: [], dataJson: { ...restricted.dataJson, routing_status: 'NO_ACTIVE_SHIFT' } };
+  assert.deepEqual(availableAlertActions(unassigned, admin), ['acknowledge', 'false-alarm']);
+  assert.deepEqual(availableAlertActions(unassigned, staff), []);
+  assert.notEqual(alertSignature(unassigned), alertSignature({ ...unassigned, dataJson: { ...unassigned.dataJson, routing_status: 'ASSIGNED' } }));
+  assert.deepEqual(availableAlertActions({ ...unassigned, expiresAt: '2020-01-01T00:00:00Z' }, admin), ['false-alarm']);
+  for (const session of [admin, staff]) {
+    assert.deepEqual(availableAlertActions({ ...restricted, status: 'ACKNOWLEDGED' }, session), ['resolve', 'false-alarm']);
+    assert.deepEqual(availableAlertActions({ ...restricted, status: 'RESOLVED' }, session), ['close']);
+    assert.deepEqual(availableAlertActions({ ...restricted, status: 'CLOSED' }, session), []);
+    assert.deepEqual(availableAlertActions({ ...restricted, archivedAt: '2026-12-01' }, session), []);
+  }
+  assert.equal(notificationLabels[restrictedAlertType], 'Xâm nhập khu vực hạn chế');
+  assert.equal(restrictedAlertsUrl(), '/admin/alerts?type=PATROL_RESTRICTED_INTRUSION&status=OPEN');
+  const link = new URL(restrictedAlertsUrl('ACKNOWLEDGED', 'alert/1'), 'https://example.test');
+  assert.equal(link.searchParams.get('status'), 'ACKNOWLEDGED');
+  assert.equal(link.searchParams.get('alertId'), 'alert/1');
+});
+
+test('a workflow notification using the restricted code keeps the generic alert lifecycle', () => {
+  const generic = { ...alert, notificationType: restrictedAlertType, dataJson: { routing_status: 'NO_ACTIVE_SHIFT' } };
+  assert.deepEqual(availableAlertActions(generic, admin), ['acknowledge']);
+  assert.deepEqual(availableAlertActions({ ...generic, recipients: [] }, admin), []);
+  assert.deepEqual(availableAlertActions({ ...generic, recipients: [] }, staff), ['acknowledge']);
+  for (const session of [admin, staff]) {
+    assert.deepEqual(availableAlertActions({ ...generic, status: 'ACKNOWLEDGED', requireAck: false }, session), ['resolve']);
+    assert.deepEqual(availableAlertActions({ ...generic, status: 'RESOLVED' }, session), ['close']);
+    assert.deepEqual(availableAlertActions({ ...generic, archivedAt: '2026-12-01' }, session), []);
+  }
+});
+
+test('false alarm sends exactly a trimmed reason while acknowledgement and resolution send no body', async t => {
+  globalThis.localStorage = globalThis.sessionStorage = { getItem: () => null };
+  t.after(() => { delete globalThis.localStorage; delete globalThis.sessionStorage; });
+  const writes = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    writes.push([new URL(url, 'http://localhost').pathname, options.method, options.body]);
+    return Response.json({ alertId: 'a', status: 'RESOLVED' });
+  });
+  for (const reason of ['', ' abc ', 'a'.repeat(501)]) await assert.rejects(applyAlertAction('a', 'false-alarm', reason), /5 đến 500/);
+  await applyAlertAction('a', 'acknowledge');
+  await applyAlertAction('a', 'resolve');
+  await applyAlertAction('a', 'false-alarm', '  Nhân viên được phép vào khu vực  ');
+  assert.deepEqual(writes, [
+    ['/api/v1/alerts/a/acknowledge', 'POST', undefined],
+    ['/api/v1/alerts/a/resolve', 'POST', undefined],
+    ['/api/v1/alerts/a/false-alarm', 'POST', JSON.stringify({ reason: 'Nhân viên được phép vào khu vực' })],
+  ]);
 });
 test('newer alert versions and frozen intent protect against stale reads and changed recipients', () => {
   const newer = { ...alert, rowVersion: 3, status: 'ACKNOWLEDGED' };

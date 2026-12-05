@@ -1,4 +1,6 @@
 import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { restrictedAlertsUrl } from '../../../features/monitoring/monitoringModel.js';
 import { patrolApi } from '../../../features/patrol/patrolApi.js';
 import { HOLD_LABELS, OPEN_PATROL_STATUSES, jobStatus, jobStopPending, patrolHoldSummary, patrolJobCheckpoints } from '../../../features/patrol/patrolModel.js';
 import { Button, Empty, Icon, Modal } from '../../../shared/ui/WorkspaceControls.jsx';
@@ -93,6 +95,7 @@ function HoldDetails({ job, patrol, holds }) {
       <div className="pt-hold-list">{patrol.holds.map((hold, index) =>
         <span className="pt-hold-chip" key={`${hold.source}-${hold.sourceId || index}`} title={hold.createdAt ? `Ghi nhận ${timeLabel(hold.createdAt)}` : undefined}>
           <Icon name={hold.source === 'MANUAL' ? 'pause' : 'shield'}/>{HOLD_LABELS[hold.source] || hold.source || 'Chưa rõ nguồn tạm dừng'}
+          {hold.source === 'RESTRICTED_ALERT' && hold.sourceId && <Link to={restrictedAlertsUrl('ALL', hold.sourceId)}>Mở cảnh báo</Link>}
         </span>
       )}</div>
     </div>}

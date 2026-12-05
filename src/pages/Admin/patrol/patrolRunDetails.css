@@ -44,3 +44,10 @@
   margin: 0.75rem 0 0;
   padding-inline-start: 1.5rem;
 }
+
+.pt-hold-chip a {
+  color: #624210;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
