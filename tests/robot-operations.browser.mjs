@@ -7,7 +7,7 @@ const browser = await chromium.launch({ headless: true, executablePath: process.
 const base = process.env.TEST_BASE_URL || 'http://127.0.0.1:5175';
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
 await context.addInitScript(() => { if (!localStorage.getItem('mediassist-rover.session')) localStorage.setItem('mediassist-rover.session', JSON.stringify({ account: { accountId: '22222222-2222-4222-8222-222222222222', role: 'ADMIN', username: 'test' }, tokens: { accessToken: 'test-only' } })); });
-let job = null, speechJob = null, receipt = null, mappingOpen = false, ready = true, failPoll = false, camera = false, pendingTts = 0, ttsFailure = false, emptyCatalog = false, rejectMotion = false, forbidCatalog = false, saveFailure = true, accountRole = 'ADMIN';
+let job = null, speechJob = null, receipt = null, mappingOpen = false, ready = true, failPoll = false, camera = false, pendingTts = 0, ttsFailure = false, emptyCatalog = false, forbidCatalog = false, saveFailure = true, accountRole = 'ADMIN';
 const writes = [], errors = [];
 const workflow = (id, type) => ({ workflow: { workflowId: id, workflowName: type === 'MAPPING' ? 'Quét và lưu' : 'Thông báo chung', serviceType: type, schemaVersion: 3, status: 'PUBLISHED', acceptsNewJobs: true, definitionHash: 'fixture', versionNo: 1 }, steps: [{ enabled: true, stepTypeCode: 'INTERACT', paramsJson: { action: 'SPEAK' } }] });
 const robot = () => ({ robotId: 'robot-1', robotName: 'Robot thử nghiệm', status: job && ['RUNNING', 'QUEUED', 'RECOVERY_REQUIRED'].includes(job.status) ? 'BUSY' : 'IDLE' });
@@ -15,7 +15,7 @@ const detail = () => ({ job, tasks: [{ jobTaskId: 'task', taskNameSnapshot: 'Qu�
 await context.route('**/api/v1/**', async route => {
   const req = route.request(), path = new URL(req.url()).pathname, method = req.method();
   const json = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
-  if (method === 'POST') writes.push({ path, body: req.postDataJSON(), at: Date.now(), headers: req.headers() });
+  if (method === 'POST') writes.push({ path, body: req.postDataJSON(), headers: req.headers() });
   if (path === '/api/v1/auth/me') return json({ accountId: '22222222-2222-4222-8222-222222222222', role: accountRole, username: 'test' });
   if (path === '/api/v1/robots') return forbidCatalog ? json({ message: 'Forbidden' }, 403) : json({ content: emptyCatalog ? [] : [robot()], last: true });
   if (path === '/api/v1/floors') return json({ content: emptyCatalog ? [] : [{ floorId: 'floor-1', floorName: 'Tầng 1', active: true }], last: true });
@@ -29,7 +29,7 @@ await context.route('**/api/v1/**', async route => {
   if (path === '/api/v1/jobs/map-job') return json(detail());
   if (path.endsWith('/mapping-session')) return mappingOpen ? json({ mapping_session_id: 'session-1', state: job.status === 'SUCCEEDED' ? 'CLOSED' : 'MAPPING', job_status: job.status, potentially_open: job.status !== 'SUCCEEDED' }) : json({ message: 'Job has no mapping session' }, 404);
   if (path.endsWith('/mapping-control')) {
-    if (method === 'POST') { receipt = { commandId: `command-${writes.length}`, status: rejectMotion && req.postDataJSON().linearX ? 'PI_REJECTED' : 'PI_ACCEPTED' }; return json(receipt, 202); }
+    if (method === 'POST') { receipt = { commandId: `command-${writes.length}`, status: 'PI_ACCEPTED' }; return json(receipt, 202); }
     return receipt ? json(receipt) : route.fulfill({ status: 204 });
   }
   if (path.endsWith('/events') && method === 'POST') { if (saveFailure) { saveFailure = false; return json({ message: 'Temporary failure' }, 503); } return json({ accepted: true }); }
@@ -45,7 +45,7 @@ await context.route('**/api/v1/**', async route => {
 const page = await context.newPage(); page.on('pageerror', e => errors.push(e.message));
 const btn = name => page.getByRole('button', { name, exact: true });
 const waitUntil = async check => { for (let i = 0; i < 60; i++) { if (await check()) return; await page.waitForTimeout(100); } throw Error('Condition timed out'); };
-const hold = async (name, ms = 720) => { await btn(name).hover(); await page.mouse.down(); await page.waitForTimeout(ms); await page.mouse.up(); await page.waitForTimeout(100); };
+const save = btn('Lưu bản đồ và kết thúc');
 try {
   await mkdir('.workstation-build/robot-operations', { recursive: true });
   await page.goto(`${base}/admin/system-settings`);
@@ -56,6 +56,7 @@ try {
   await page.goto(`${base}/admin/map?stage=scan`);
   assert.equal(await btn('Robot thật').count(), 0);
   await page.getByText('Thiết lập phiên quét', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('heading', { name: 'Di chuyển khi quét', exact: true }).count(), 0);
   const setup=page.locator('.ro-setup'),setupSummary=setup.locator(':scope>summary');
   assert.equal(await setup.evaluate(node=>node.open),false,'Setup starts collapsed');
   await page.screenshot({path:'.workstation-build/robot-operations/mapping-compact.png',fullPage:true});
@@ -84,11 +85,11 @@ try {
   assert.equal(await taskStatus.locator('.ro-status').isVisible(), true);
   await taskStatus.locator(':scope > summary').click();
   assert.equal(await taskStatus.locator('.ro-status').isVisible(), false);
-  assert.equal(await btn('↑ Tiến').isDisabled(), true);
+  assert.equal(await save.isDisabled(), true);
   assert.equal(writes.filter(w => w.path.endsWith('/mapping-jobs')).length, 1);
   assert.deepEqual(writes[0].body, { workflowId: 'map-workflow', robotId: 'robot-1', floorId: 'floor-1', mapName: 'Bản đồ kiểm thử' });
   job.status = 'RUNNING'; mappingOpen = true;
-  await waitUntil(async () => !(await btn('↑ Tiến').isDisabled()));
+  await waitUntil(async () => !(await save.isDisabled()));
   await page.getByText('Chưa có ảnh mới hoặc ảnh đã quá 10 giây.').first().waitFor();
   camera = true;
   await page.getByAltText('Bản đồ đang quét từ robot').waitFor();
@@ -107,26 +108,26 @@ try {
     await btn('Thoát toàn màn hình').click();
     await page.waitForFunction(()=>!document.fullscreenElement);
   }
-  await hold('↑ Tiến');
-  const commands = writes.filter(w => w.path.endsWith('/mapping-control'));
-  assert.ok(commands.length >= 3); assert.equal(commands.at(-1).body.linearX, 0);
-  for (const c of commands) { assert.equal(c.body.durationMs, 900); assert.ok(c.body.controlSessionId); assert.ok(c.body.requestedAt); assert.ok(c.headers.authorization === 'Bearer test-only'); }
-  for (let i = 1; i < commands.length; i++) { assert.ok(commands[i].body.controlSequence > commands[i-1].body.controlSequence); if (commands[i].body.linearX) assert.ok(commands[i].at - commands[i-1].at >= 250); }
+  assert.equal(await btn('↑ Tiến').count(), 0);
+  assert.equal(await btn('Dừng di chuyển').count(), 0);
+  assert.equal(writes.filter(w => w.path.endsWith('/mapping-control')).length, 0);
   await page.screenshot({ path: '.workstation-build/robot-operations/mapping-desktop.png', fullPage: true });
-  // Focus loss and disconnected polling both stop renewal.
-  await btn('↑ Tiến').hover(); await page.mouse.down(); await page.waitForTimeout(350); await page.evaluate(() => window.dispatchEvent(new Event('blur'))); await page.mouse.up();
-  await waitUntil(() => writes.at(-1).body.linearX === 0);
-  await btn('↑ Tiến').hover(); await page.mouse.down(); failPoll = true; await waitUntil(async () => await btn('↑ Tiến').isDisabled()); await page.mouse.up();
-  await waitUntil(() => writes.at(-1).body.linearX === 0);
-  failPoll = false; ready = false; await btn('Tải lại trạng thái').click(); await page.waitForTimeout(1200); assert.equal(await btn('↑ Tiến').isDisabled(), true);
-  ready = true; await waitUntil(async () => !(await btn('↑ Tiến').isDisabled()));
-  rejectMotion = true; await hold('↑ Tiến', 400); await page.waitForTimeout(350); assert.equal(writes.at(-1).body.linearX, 0); rejectMotion = false;
-  job.status = 'RECOVERY_REQUIRED'; await waitUntil(async () => await btn('↑ Tiến').isDisabled()); await page.locator('.ro-map-state').getByText('Cần khôi phục', { exact: true }).waitFor();
-  job.status = 'RUNNING'; await waitUntil(async () => !(await btn('↑ Tiến').isDisabled()));
-  await page.reload(); await waitUntil(async () => !(await btn('↑ Tiến').isDisabled()));
-  await btn('Lưu bản đồ và kết thúc').click(); await page.locator('.ro-map-state').getByText('Đang lưu và kết thúc', { exact: true }).waitFor();
-  assert.equal(await btn('↑ Tiến').isDisabled(), true);
+  // Saving requires a current connection and an active mapping session.
+  failPoll = true; await waitUntil(() => save.isDisabled());
+  failPoll = false; ready = false; await btn('Tải lại trạng thái').click(); await page.waitForTimeout(1200); assert.equal(await save.isDisabled(), true);
+  ready = true; await waitUntil(async () => !await save.isDisabled());
+  job.status = 'RECOVERY_REQUIRED'; await waitUntil(() => save.isDisabled()); await page.locator('.ro-map-state').getByText('Cần khôi phục', { exact: true }).waitFor();
+  job.status = 'RUNNING'; await waitUntil(async () => !await save.isDisabled());
+  await page.reload(); await waitUntil(async () => !await save.isDisabled());
+  await save.click(); await page.locator('.ro-map-state').getByText('Đang lưu và kết thúc', { exact: true }).waitFor();
+  assert.equal(await save.isDisabled(), true);
+  await waitUntil(() => writes.some(w => w.path.endsWith('/events')));
   const saved = writes.find(w => w.path.endsWith('/events')); assert.equal(saved.body.eventType, 'MAPPING_SAVE_REQUESTED'); assert.equal(saved.body.correlationKey, 'session-1');
+  const stop = writes.find(w => w.path.endsWith('/mapping-control'));
+  assert.ok(writes.indexOf(stop) >= 0 && writes.indexOf(stop) < writes.indexOf(saved), 'The stop request precedes saving');
+  assert.equal(stop.body.linearX, 0);
+  assert.equal(stop.body.angularZ, 0);
+  assert.equal(stop.headers.authorization, 'Bearer test-only');
   await waitUntil(async () => !(await btn('Gửi lại yêu cầu lưu đã tạo').isDisabled())); await btn('Gửi lại yêu cầu lưu đã tạo').click();
   await waitUntil(() => writes.filter(w => w.path.endsWith('/events')).length === 2);
   assert.deepEqual(writes.filter(w => w.path.endsWith('/events'))[1].body, saved.body, 'Save retry must preserve event ID AND timestamp');
@@ -161,7 +162,7 @@ try {
   // UI permission guard, then empty catalog and server permission rejection.
   accountRole='STAFF';
   await page.evaluate(() => localStorage.setItem('mediassist-rover.session', JSON.stringify({ account: { username: 'test', role: 'STAFF' }, tokens: { accessToken: 'test-only' } })));
-  await page.reload(); await page.getByText('Chỉ quản trị viên đăng nhập thật được tạo phiên quét và điều khiển robot.', { exact: false }).waitFor();
+  await page.reload(); await page.getByText('Chỉ quản trị viên đăng nhập thật được tạo phiên quét.', { exact: true }).waitFor();
   assert.equal(await btn('Tạo nhiệm vụ quét').count(), 0);
   accountRole='ADMIN';await page.evaluate(() => { sessionStorage.clear();localStorage.removeItem('mediassist-rover.session'); }); emptyCatalog = true;
   await page.reload(); await page.locator('.ro-setup>summary').waitFor();
@@ -170,7 +171,7 @@ try {
   assert.equal(await btn('Tạo nhiệm vụ quét').isDisabled(), true);
   forbidCatalog = true; await btn('Tải lại trạng thái').click(); await page.getByRole('alert').getByText('Tài khoản không có quyền thực hiện thao tác này.').waitFor();
   assert.deepEqual(errors, []);
-  console.log('PASS: mapping lifecycle, payloads, pulse pacing/release, blur, offline, Pi rejection, recovery, reload, save handoff, speech pending/ready/failure, mobile, permissions and empty catalog. All API writes intercepted.');
+  console.log('PASS: mapping without manual controls, offline and recovery save guards, reload, stop before saving, save retry and handoff, speech, mobile, permissions and empty catalog. All API writes intercepted.');
 } catch (error) {
   console.error('PAGE ERRORS', errors, 'URL', page.url(), (await page.locator('body').innerText()).slice(0, 4000));
   await page.screenshot({ path: '.workstation-build/robot-operations/failure.png', fullPage: true });

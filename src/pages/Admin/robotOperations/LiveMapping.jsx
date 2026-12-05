@@ -3,7 +3,7 @@ import { getSession } from '../../../shared/session/session.js';
 import { apiRequest } from '../../../shared/api/client.js';
 import { jobPath, post, readTracking, request, writeTracking } from '../../../features/robotOperations/api.js';
 import { consumeSetupEvents } from '../../../features/robotOperations/robotSetupStream.js';
-import { committedMapId, isOperator, jobLabels, MappingJog, movementBlock, receiptLabels, terminalJobs } from '../../../features/robotOperations/model.js';
+import { committedMapId, isOperator, jobLabels, movementBlock, terminalJobs } from '../../../features/robotOperations/model.js';
 import { ErrorNotice, Field, JobStatus, Picker, useCatalog } from '../../../features/robotOperations/components/RobotOperationControls.jsx';
 import { mapPose } from '../../../features/robotOperations/mapPose.js';
 import SavedMappingImage from './SavedMappingImage.jsx';
@@ -20,7 +20,6 @@ function ScanIcon({ name = 'scan' }) {
     robot: <><rect x="5" y="7" width="14" height="12" rx="4"/><path d="M12 3v4M2 11v4m20-4v4M9 15h6"/><path d="M9 11h.01M15 11h.01"/></>,
     layers: <><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></>,
     refresh: <><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 6a8 8 0 0 1 13 2M5 16a8 8 0 0 0 13 2"/></>,
-    drive: <><path d="m8 6 4-4 4 4M12 2v8m-6 6-4-4 4-4M2 12h8m6 6-4 4-4-4m4 4v-8m6-6 4 4-4 4m4-4h-8"/></>,
   };
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name] || paths.scan}</svg>;
 }
@@ -106,23 +105,6 @@ function SnapshotImage({ jobId, sessionId, sessionState, sessionOpen, kind, enab
 }
 
 
-function MotionStatus({ session }) {
-  let gate;
-  try { gate = JSON.parse(session?.motionTelemetry?.gate?.value ?? 'null'); } catch { /* Await a valid sample. */ }
-  const age = Date.now() - Date.parse(session?.motionObservedAt);
-  const labels = {
-    CLEAR: 'Đường điều khiển cho phép chuyển động', NO_LEASE: 'Robot đang dừng hoặc chờ lệnh',
-    STALE_COMMAND: 'Robot chưa nhận được lệnh mới', SIDE_OBSTACLE: 'Robot dừng: có vật cản bên cạnh',
-    REAR_OBSTACLE: 'Robot dừng: có vật cản phía sau', REVERSE_NOT_ENABLED: 'Pi chưa bật chế độ lùi',
-    STALE_OR_INVALID_US100: 'Robot dừng: dữ liệu siêu âm chưa hợp lệ hoặc đã cũ',
-    REAR_LIDAR_NOT_READY: 'LiDAR phía sau chưa sẵn sàng', REAR_LIDAR_TF_NOT_READY: 'Chưa xác định được hướng LiDAR phía sau',
-    STALE_REAR_LIDAR: 'Dữ liệu LiDAR phía sau đã cũ', NOT_COMMISSIONED: 'Pi chưa bật cấu hình chuyển động',
-  };
-  return <p className="ro-help" role="status">{gate && Number.isFinite(age) && age >= -1000 && age < 10000
-    ? (labels[gate.reason] || `Robot dừng hoặc giới hạn: ${gate.reason || 'chưa rõ nguyên nhân'}`)
-    : 'Chưa có phản hồi chuyển động mới từ Pi.'}</p>;
-}
-
 export default function LiveMapping({ onMapSaved, embedded = false }) {
   const operator = isOperator(getSession());
   const { catalog, loading, error: catalogError, reload } = useCatalog('MAPPING', operator);
@@ -134,9 +116,7 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
   const [checkedAt, setCheckedAt] = useState(0), [error, setError] = useState(null), [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(null);
   const [saving, setSaving] = useState(() => Boolean(readTracking('mapping')?.saving));
-  const [receipt, setReceipt] = useState(null), [jogMessage, setJogMessage] = useState('Chưa gửi lệnh.');
-  const [turnSpeed, setTurnSpeed] = useState('0.20');
-  const [speed, setSpeed] = useState('0.05'), [seconds, setSeconds] = useState('4'), [recent, setRecent] = useState([]), [recentError, setRecentError] = useState(null);
+  const [recent, setRecent] = useState([]), [recentError, setRecentError] = useState(null);
   const [revision, setRevision] = useState(0), [uncertain, setUncertain] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [autoSeconds, setAutoSeconds] = useState('180'), [autoReturn, setAutoReturn] = useState(false), [autoSave, setAutoSave] = useState(false), [autoMessage, setAutoMessage] = useState('Chờ phiên quét và cấu hình tự quét từ Pi.');
@@ -158,23 +138,21 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
     onState: message => { if (mounted.current) setAutoMessage(message); },
     onFinish: scope => { autoSavePending.current = scope; void autonomy.current.stop('Pi đã kết thúc tự quét; đang trả quyền điều khiển trước khi yêu cầu lưu.').catch(() => {}); },
   });
-  const jog = useRef(null);
-  if (!jog.current) jog.current = new MappingJog({
-    allowed: () => autonomy.current.active ? 'Đang tự quét; dừng tự chạy trước khi điều khiển tay.' : movementBlock({ ...current.current, operator: isOperator(getSession()) }),
-    send: (x, z) => {
-      const state = current.current;
-      if (!isOperator(getSession()) || !state.jobId || !state.session?.mapping_session_id) return Promise.reject(Error('Chưa có quyền hoặc phiên quét.'));
-      return post(`${jobPath(state.jobId)}/mapping-control`, { mappingSessionId: state.session.mapping_session_id, linearX: x, angularZ: z, durationMs: 900, controlSessionId: controlSessionId.current, controlSequence: ++controlSequence.current, requestedAt: new Date().toISOString() }, { signal: AbortSignal.timeout(1200), retry: false, keepalive: x === 0 && z === 0 });
-    },
-    onState: (message, value) => { if (mounted.current) { setJogMessage(message); if (value) setReceipt(value); } },
-  });
   useEffect(() => {
     mounted.current = true;
-    const stop = () => { if (jog.current.active) void jog.current.stop('Đã ngừng gia hạn vì rời điều khiển.').catch(() => {}); };
-    const leave = () => { stop(); autoSavePending.current = null; if (autonomy.current.active) void autonomy.current.stop('Trang đã ẩn; đã ngừng gia hạn tự quét.').catch(() => {}); };
+    const leave = () => {
+      autoSavePending.current = null;
+      if (autonomy.current.active) void autonomy.current.stop('Trang đã ẩn; đã ngừng gia hạn tự quét.').catch(() => {});
+    };
     const hidden = () => { if (document.hidden) leave(); };
-    window.addEventListener('blur', stop); window.addEventListener('pagehide', leave); document.addEventListener('visibilitychange', hidden);
-    return () => { leave(); mounted.current = false; window.removeEventListener('blur', stop); window.removeEventListener('pagehide', leave); document.removeEventListener('visibilitychange', hidden); };
+    window.addEventListener('pagehide', leave);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      leave();
+      mounted.current = false;
+      window.removeEventListener('pagehide', leave);
+      document.removeEventListener('visibilitychange', hidden);
+    };
   }, []);
   useEffect(() => {
     if (!operator || !robotId) return;
@@ -197,7 +175,7 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
     return () => controller.abort();
   }, [operator, robotId, catalog.robots]);
   useEffect(() => {
-    setDetail(null); setSession(null); setPreviewSession(null); setSnapshot(null); setCheckedAt(0); setReceipt(null);
+    setDetail(null); setSession(null); setPreviewSession(null); setSnapshot(null); setCheckedAt(0);
     if (!operator || !robotId) return;
     const controller = new AbortController(); let timer;
     const poll = async () => {
@@ -237,17 +215,15 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
         }
         current.current = next;
         setSnapshot(snap); setDetail(info); setSession(state); setCheckedAt(next.checkedAt); setError(null);
-        if (ack) { setReceipt(ack); jog.current.acknowledge(ack); autonomy.current.observeReceipt(ack); }
+        if (ack) autonomy.current.observeReceipt(ack);
         autonomy.current.observe(state?.autonomy, { jobId, sessionId: state?.mapping_session_id });
         if (autonomy.current.active && autonomyBlock(next, Date.now(), autonomy.current.run?.runId)) void autonomy.current.stop('Trạng thái tự quét không còn hợp lệ; đã ngừng gia hạn.').catch(() => {});
         const queued = autoSavePending.current;
         if (queued && (queued.jobId !== jobId || queued.sessionId !== state?.mapping_session_id || terminalJobs.has(info?.job.status))) autoSavePending.current = null;
         else if (queued && !movementBlock({ ...next, manual: false }) && !writeLock.current) { autoSavePending.current = null; void saveAction.current?.(); }
-        if (jog.current.active && movementBlock(next)) void jog.current.stop('Nhiệm vụ không còn cho phép di chuyển.').catch(() => {});
       } catch (e) {
         if (controller.signal.aborted) return;
         current.current.checkedAt = 0; setCheckedAt(0); setSnapshot(null); setError(e);
-        if (jog.current.active) void jog.current.stop('Mất kết nối theo dõi. Đã ngừng gia hạn.').catch(() => {});
         if (autonomy.current.active) void autonomy.current.stop('Mất kết nối theo dõi; đã ngừng gia hạn tự quét.').catch(() => {});
       }
       if (!controller.signal.aborted) timer = setTimeout(poll, 1000);
@@ -261,7 +237,7 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
     if (autonomy.current.active) void autonomy.current.stop('Đã đổi nhiệm vụ; đã ngừng gia hạn tự quét.').catch(() => {});
     if (value?.jobId && value.jobId === tracking?.jobId) value = { ...tracking, ...value };
     current.current.checkedAt = 0;
-    setCheckedAt(0); setDetail(null); setSession(null); setPreviewSession(null); setReceipt(null); setSaving(Boolean(value?.saving));
+    setCheckedAt(0); setDetail(null); setSession(null); setPreviewSession(null); setSaving(Boolean(value?.saving));
     if (value?.floorId) setFloorId(value.floorId);
     if (value?.workflowId) setWorkflowId(value.workflowId);
     if (value?.mapName) setMapName(value.mapName);
@@ -270,8 +246,8 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
     if(value?.jobId)setSetupOpen(false);
   };
   const activeJob = jobId && (!detail || !terminalJobs.has(detail.job.status) || session?.potentially_open);
-  const block = autonomy.current.active ? 'Đang tự quét; dừng tự chạy trước khi điều khiển tay.' : movementBlock(current.current);
-  const saveBlock = autonomy.current.active ? 'Dừng tự quét trước khi lưu bản đồ.' : movementBlock({ ...current.current, manual: false });
+  const autoReport = session?.autonomy, autoOwned = autonomy.current.active || !!autoReport?.control_selected;
+  const saveBlock = autoOwned ? 'Dừng tự quét trước khi lưu bản đồ.' : movementBlock({ ...current.current, manual: false });
   const ready = snapshot?.mqttConnected && snapshot?.heartbeatFresh && snapshot?.dispatchReady;
   const setupSummary=[catalog.robots.find(r=>r.robotId===robotId)?.robotName,catalog.floors.find(f=>f.floorId===floorId)?.floorName,mapName.trim()].filter(Boolean).join(' · ') || 'Chọn robot, tầng và tên bản đồ để bắt đầu';
   const create = async e => {
@@ -285,15 +261,22 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
     finally { writeLock.current = false; setBusy(false); }
   };
   const save = async (retrySave = false) => {
-    if (writeLock.current || autonomy.current.active || movementBlock({ ...current.current, manual: false, saving: retrySave ? false : current.current.saving })) return;
-    writeLock.current = true; setBusy(true); setActionError(null); setSaving(true); current.current.saving = true;
-    const event = tracking?.saveEvent || { eventId: crypto.randomUUID(), eventType: 'MAPPING_SAVE_REQUESTED', correlationKey: session.mapping_session_id, occurredAt: new Date().toISOString(), data: {} };
+    const state = current.current;
+    const sessionId = state.session?.mapping_session_id;
+    if (!isOperator(getSession()) || !state.jobId || !sessionId || writeLock.current || autonomy.current.active || movementBlock({ ...state, manual: false, saving: retrySave ? false : state.saving })) return;
+    writeLock.current = true; setBusy(true); setActionError(null); setSaving(true); state.saving = true;
+    const event = tracking?.saveEvent || { eventId: crypto.randomUUID(), eventType: 'MAPPING_SAVE_REQUESTED', correlationKey: sessionId, occurredAt: new Date().toISOString(), data: {} };
     const next = { ...tracking, saving: true, saveEvent: event }; setTracking(next); writeTracking('mapping', next);
     try {
-      await jog.current.stop();
+      // Keep the stop request ahead of the save event, including for sessions opened by another controller.
+      await post(`${jobPath(state.jobId)}/mapping-control`, {
+        mappingSessionId: sessionId, linearX: 0, angularZ: 0, durationMs: 900,
+        controlSessionId: controlSessionId.current, controlSequence: ++controlSequence.current,
+        requestedAt: new Date().toISOString(),
+      }, { signal: AbortSignal.timeout(1200), retry: false, keepalive: true });
       // An explicit retry reuses the entire event, including occurredAt, as BE
       // checks payload equality before accepting a duplicate eventId.
-      await post(`${jobPath(jobId)}/events`, event, { retry: false });
+      await post(`${jobPath(state.jobId)}/events`, event, { retry: false });
     } catch (e) { setActionError(e); /* Keep controls locked until the server outcome is known. */ }
     finally { writeLock.current = false; if (mounted.current) { setBusy(false); setRevision(v => v + 1); } }
   };
@@ -310,7 +293,7 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
     finally { writeLock.current = false; if (mounted.current) setBusy(false); }
   };
   const startAutonomy = () => {
-    if (busy || writeLock.current || jog.current.active || session?.autonomy?.control_selected) return;
+    if (busy || writeLock.current || autoOwned) return;
     autoSavePending.current = null;
     try {
       const seconds = Number(autoSeconds), maximum = Math.min(600, Number(session?.autonomy?.profile_max_duration_sec) || 600);
@@ -326,19 +309,8 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
         autonomy.current.run = { action: 'STOP', runId: session?.autonomy?.run_id || crypto.randomUUID(), maxDurationSec: 10, stopOnReturn: false, saveOnComplete: false };
       }
       await autonomy.current.stop();
-      if (jog.current.active) await jog.current.stop();
     } catch (e) { setAutoMessage('Đã ngừng gia hạn; chưa xác nhận Pi dừng: ' + e.message); }
   };
-  const handlers = (x, z) => ({
-    onPointerDown: e => { if (e.button !== 0 || block || busy) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); try { jog.current.start(x, z, Number(seconds)); } catch (error) { setJogMessage(error.message); } },
-    onPointerUp: () => { if (jog.current.active) void jog.current.stop().catch(() => {}); },
-    onPointerCancel: () => { if (jog.current.active) void jog.current.stop().catch(() => {}); },
-    onLostPointerCapture: () => { if (jog.current.active) void jog.current.stop().catch(() => {}); },
-    onKeyDown: e => { if (![' ', 'Enter'].includes(e.key) || e.repeat || block || busy) return; e.preventDefault(); try { jog.current.start(x, z, Number(seconds)); } catch (error) { setJogMessage(error.message); } },
-    onKeyUp: e => { if ([' ', 'Enter'].includes(e.key) && jog.current.active) void jog.current.stop().catch(() => {}); },
-    onBlur: () => { if (jog.current.active) void jog.current.stop().catch(() => {}); },
-    onContextMenu: e => e.preventDefault(),
-  });
   const mapId = committedMapId(detail);
   const mapTitle = 'Bản đồ vật cản LiDAR' + (mapId ? ' · đã lưu' : terminalJobs.has(detail?.job.status) ? ' · phiên đã kết thúc' : session?.state === 'MAPPING' ? ' · đang quét' : jobId ? ' · đang chờ phiên quét' : '');
   const savedMapAction = detail?.job.status === 'SUCCEEDED' && mapId && onMapSaved ? <section className="ro-card ro-saved-map-action" role="status">
@@ -347,35 +319,32 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
     <p>Dùng map vừa quét để vẽ vùng hoạt động, sau đó đặt các điểm đích cho robot.</p>
     <button className="primary" onClick={() => onMapSaved(mapId)}>Vẽ Zone trên map này →</button>
   </section> : null;
-  const autoReport = session?.autonomy, autoOwned = autonomy.current.active || !!autoReport?.control_selected;
   const autoBlock = autonomyBlock(current.current);
   const autonomyPanel = <section className="ro-card ro-autonomy-card" aria-label="Tự động quét bản đồ"><div className="ro-section-heading"><div className="ro-panel-title"><span className="ro-panel-icon"><ScanIcon /></span><div><span className="ro-eyebrow">CHẾ ĐỘ TỰ ĐỘNG</span><h3>Tự động quét bản đồ</h3></div></div><span className="ro-badge">{autoReport?.exploration_mode === 'frontier' ? 'Tìm vùng chưa quét' : 'Tránh vật cản'}</span></div>
     <p>Pi tự tìm đường theo cấu hình và LiDAR. Hết thời gian không có nghĩa đã quét hết bản đồ.</p>
     <Field label="Giới hạn tự quét (giây)"><input type="number" min="10" max={Math.min(600, Number(autoReport?.profile_max_duration_sec) || 600)} step="1" value={autoSeconds} disabled={autoOwned || busy} onChange={e => setAutoSeconds(e.target.value)} /></Field>
     <label className="ro-check"><input type="checkbox" checked={autoReport?.exploration_mode === 'frontier' ? false : autoReturn} disabled={autoOwned || busy || autoReport?.exploration_mode === 'frontier'} onChange={e => setAutoReturn(e.target.checked)} />Dừng khi quay về gần điểm đầu sau khi đã đi đủ quãng đường</label>
     <label className="ro-check"><input type="checkbox" checked={autoSave} disabled={autoOwned || busy} onChange={e => setAutoSave(e.target.checked)} />Lưu và kết thúc khi hoàn tất, hết thời gian hoặc quay về điểm đầu</label>
-    <div className="ro-actions"><button type="button" className="primary" disabled={!!autoBlock || autoOwned || busy || jog.current.active} onClick={startAutonomy}>Bắt đầu tự quét</button><button type="button" disabled={!session?.potentially_open || busy} onClick={() => void stopAutonomy()}>Dừng tự quét</button></div>
+    <div className="ro-actions"><button type="button" className="primary" disabled={!!autoBlock || autoOwned || busy} onClick={startAutonomy}>Bắt đầu tự quét</button><button type="button" disabled={!session?.potentially_open || busy} onClick={() => void stopAutonomy()}>Dừng tự quét</button></div>
     {autoBlock && <p className="ro-help">{autoBlock}</p>}<p role="status">{autoMessage}</p>
     {autoReport && <div className="ro-auto-report"><span>Trạng thái <strong>{({ IDLE: 'Chờ', RUNNING: 'Đang chạy', STOPPED: 'Đã dừng', COMPLETED: 'Hoàn tất', FAILED: 'Lỗi' })[autoReport.state] || autoReport.state || 'Đang cập nhật'}</strong></span><span>Thời gian <strong>{Number.isFinite(autoReport.elapsed_sec) ? Math.round(autoReport.elapsed_sec) + ' giây' : '—'}</strong></span><span>Quãng đường <strong>{Number.isFinite(autoReport.travel_m) ? autoReport.travel_m.toFixed(2) + ' m' : '—'}</strong></span><span>Độ phủ <strong>{autoReport.coverage_complete ? 'Đã xác nhận vùng tiếp cận được' : 'Chưa xác nhận hoàn tất'}</strong></span></div>}
-    {autoReport?.control_selected && !autonomy.current.active && <p className="ro-help">Pi vẫn giữ quyền tự quét. Bấm Dừng tự quét và chờ phản hồi trước khi điều khiển tay.</p>}
+    {autoReport?.control_selected && !autonomy.current.active && <p className="ro-help">Pi vẫn giữ quyền tự quét. Bấm Dừng tự quét và chờ phản hồi trước khi lưu bản đồ.</p>}
     {autoReport && <details className="ro-details"><summary>Thông tin tự quét từ Pi</summary><pre>{JSON.stringify({ observedAt: session.motionObservedAt, ...autoReport }, null, 2)}</pre></details>}
   </section>;
-  const drivePanel = <section className="ro-card ro-drive-card"><div className="ro-panel-title"><span className="ro-panel-icon"><ScanIcon name="drive" /></span><div><span className="ro-eyebrow">ĐIỀU KHIỂN TAY</span><h3>Di chuyển khi quét</h3></div></div><p>Giữ nút để di chuyển, nhả để dừng. Tự dừng khi hết thời gian đã chọn.</p><div className="ro-fields"><Field label="Tốc độ tiến"><select value={speed} disabled={jog.current.active} onChange={e => setSpeed(e.target.value)}><option value="0.05">0,05 m/s</option><option value="0.08">0,08 m/s</option><option value="0.10">0,10 m/s</option><option value="0.15">0,15 m/s</option><option value="0.20">0,20 m/s</option><option value="0.25">0,25 m/s</option><option value="0.30">0,30 m/s</option></select></Field><Field label="Thời gian tối đa (giây)"><input type="number" min="0.4" max="10" step="0.2" value={seconds} disabled={jog.current.active} onChange={e => setSeconds(e.target.value)} /></Field></div>
-    <Field label="Tốc độ quay"><select value={turnSpeed} disabled={jog.current.active} onChange={e => setTurnSpeed(e.target.value)}>{[0.20, 0.35, 0.45, 0.50, 0.80, 1.00].map(value => <option key={value} value={value.toFixed(2)}>{value.toFixed(2).replace('.', ',')} rad/s</option>)}</select></Field>
-    <div className="ro-drive ro-drive-pad" aria-label="Điều khiển robot quét bản đồ">
-      <button className="ro-forward" disabled={!!block || busy} {...handlers(Number(speed), 0)}>↑ Tiến</button>
-      <button className="ro-left" disabled={!!block || busy} {...handlers(0, Number(turnSpeed))}>↶ Quay trái</button>
-      <button className="stop" disabled={!session?.potentially_open} onClick={() => void jog.current.stop().catch(() => {})}>Dừng di chuyển</button>
-      <button className="ro-right" disabled={!!block || busy} {...handlers(0, -Number(turnSpeed))}>Quay phải ↷</button>
-      <button className="ro-backward" disabled={!!block || busy} {...handlers(-Number(speed), 0)}>↓ Lùi</button>
+  const savePanel = <section className="ro-card ro-save-card" aria-label="Lưu bản đồ">
+    <h3>Lưu bản đồ</h3>
+    <div className="ro-actions">
+      <button type="button" className="primary" disabled={!!saveBlock || busy} onClick={() => save()}>Lưu bản đồ và kết thúc</button>
+      {saving && tracking?.saveEvent && <button type="button" disabled={busy || autoOwned || !!movementBlock({ ...current.current, manual: false, saving: false })} onClick={() => save(true)}>Gửi lại yêu cầu lưu đã tạo</button>}
     </div>
-    {block && <p className="ro-help">{block}</p>}<MotionStatus session={session}/><p role="status">{jogMessage}</p>{receipt && <p className="ro-status">{receiptLabels[receipt.status] || 'Đang cập nhật phản hồi'}</p>}<small>Quan sát camera khi di chuyển. Lùi cần profile Pi cho phép và LiDAR phía sau sẵn sàng. Tốc độ thực tế được giới hạn theo cấu hình Pi.</small>
-    {receipt?.errorCode && <details><summary>Chi tiết phản hồi</summary><p>{receipt.errorCode}</p></details>}
-    <div className="ro-actions"><button className="primary" disabled={!!saveBlock || busy || jog.current.active} onClick={() => save()}>Lưu bản đồ và kết thúc</button>{saving && tracking?.saveEvent && <button disabled={busy || !!movementBlock({ ...current.current, manual: false, saving: false })} onClick={() => save(true)}>Gửi lại yêu cầu lưu đã tạo</button>}</div>{saving && actionError && <p className="ro-help">Chưa xác nhận được yêu cầu lưu. Tải lại trạng thái; nếu phiên vẫn đang quét, có thể gửi lại cùng yêu cầu ở trên.</p>}<p className="ro-muted">Chờ máy chủ xác nhận hoàn tất. Pi cần được cấu hình tải bản đồ lên máy chủ.</p>
+    {activeJob && !saving && saveBlock && <p className="ro-help">{saveBlock}</p>}
+    {saving && <p className="ro-muted" role="status">{actionError
+      ? 'Chưa xác nhận được yêu cầu lưu. Có thể gửi lại cùng yêu cầu khi phiên vẫn đang quét.'
+      : 'Đang chờ máy chủ xác nhận lưu bản đồ.'}</p>}
   </section>;
   return <section className={'ro-workspace' + (embedded ? ' ro-embedded' : '')} aria-label="Quét bằng robot thật">
-    {!embedded && <header className="ro-card ro-hero"><div><span className="ro-badge">Robot thật · Dữ liệu máy chủ</span><h2>Quét bản đồ</h2><p>Chọn robot, theo dõi camera và điều khiển trong phiên quét.</p></div></header>}
-    {!operator ? <p className="ro-help">Chỉ quản trị viên đăng nhập thật được tạo phiên quét và điều khiển robot.</p> : <>
+    {!embedded && <header className="ro-card ro-hero"><div><span className="ro-badge">Robot thật · Dữ liệu máy chủ</span><h2>Quét bản đồ</h2><p>Chọn robot và theo dõi camera, bản đồ trong phiên quét.</p></div></header>}
+    {!operator ? <p className="ro-help">Chỉ quản trị viên đăng nhập thật được tạo phiên quét.</p> : <>
       <ErrorNotice error={catalogError} />
       <details className="ro-card ro-setup" open={setupOpen} onToggle={event=>setSetupOpen(event.currentTarget.open)}>
         <summary className="ro-setup-summary"><span className="ro-panel-icon"><ScanIcon /></span><span className="ro-setup-copy"><strong>Thiết lập phiên quét</strong><small title={setupSummary}>{setupSummary}</small></span><span className="ro-setup-toggle"><span>{setupOpen?'Ẩn chi tiết':'Hiện chi tiết'}</span><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m5 7.5 5 5 5-5" strokeLinecap="round" strokeLinejoin="round"/></svg></span></summary>
@@ -389,14 +358,14 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
         {!loading && (!catalog.robots.length || !catalog.floors.length || !catalog.workflows.length) && <p className="ro-help">Cần robot đã đăng ký, tầng đang hoạt động và quy trình quét đã phát hành. Kiểm tra mục Trạng thái robot, Danh mục bệnh viện và Quản lý quy trình.</p>}
         <div className="ro-actions"><button type="button" disabled={busy || !!activeJob} onClick={prepare}>Chuẩn bị quy trình quét và lưu</button></div>{prepareMessage && <p role="status">{prepareMessage}</p>}
         {uncertain && <p className="ro-error">Chưa xác nhận được việc tạo nhiệm vụ. Tải lại danh sách bên dưới và chọn nhiệm vụ đã tạo; không gửi lặp lại.</p>}
-        <details className="ro-details"><summary>Tiếp tục phiên quét trước</summary><div className="ro-actions"><Field label="Tiếp tục theo dõi phiên quét"><select value={jobId} disabled={busy || jog.current.active || autoOwned} onChange={e => { const value = recent.find(j => j.jobId === e.target.value); if (value) track({ jobId: value.jobId, robotId, floorId: value.inputJson.floor_id, mapName: value.inputJson.map_name, workflowId: value.workflowId }); }}><option value="">Chọn phiên quét gần đây</option>{jobId && !recent.some(j => j.jobId === jobId) && <option value={jobId}>Phiên đang theo dõi</option>}{recent.map(j => <option key={j.jobId} value={j.jobId}>{j.inputJson.map_name} · {new Date(j.queuedAt).toLocaleString('vi-VN')}</option>)}</select></Field></div><ErrorNotice error={recentError} /></details>
+        <details className="ro-details"><summary>Tiếp tục phiên quét trước</summary><div className="ro-actions"><Field label="Tiếp tục theo dõi phiên quét"><select value={jobId} disabled={busy || autoOwned} onChange={e => { const value = recent.find(j => j.jobId === e.target.value); if (value) track({ jobId: value.jobId, robotId, floorId: value.inputJson.floor_id, mapName: value.inputJson.map_name, workflowId: value.workflowId }); }}><option value="">Chọn phiên quét gần đây</option>{jobId && !recent.some(j => j.jobId === jobId) && <option value={jobId}>Phiên đang theo dõi</option>}{recent.map(j => <option key={j.jobId} value={j.jobId}>{j.inputJson.map_name} · {new Date(j.queuedAt).toLocaleString('vi-VN')}</option>)}</select></Field></div><ErrorNotice error={recentError} /></details>
         </div>
        </details>
       <ErrorNotice error={error} />
       <ErrorNotice error={actionError} />
       <div className="ro-session-bar">
         <div className="ro-session-meta"><span><ScanIcon name="robot" /><strong>{catalog.robots.find(r => r.robotId === robotId)?.robotName || 'Chưa chọn robot'}</strong></span><span><ScanIcon name="layers" />{catalog.floors.find(f => f.floorId === floorId)?.floorName || 'Chưa chọn tầng'}</span><span className={'ro-connection ' + (ready && !error ? 'is-ready' : '')}><i />{ready && !error ? 'Robot đã kết nối' : robotId ? 'Chờ kết nối robot' : 'Chưa có kết nối'}</span></div>
-        <div className="ro-actions ro-session-actions"><button disabled={busy || jog.current.active || autonomy.current.active} onClick={() => { reload(); setRevision(v => v + 1); }}><ScanIcon name="refresh" />Tải lại trạng thái</button>{jobId && !activeJob && <button disabled={busy} onClick={() => {track(null);setSetupOpen(true);}}>Thiết lập phiên mới</button>}</div>
+        <div className="ro-actions ro-session-actions"><button disabled={busy || autonomy.current.active} onClick={() => { reload(); setRevision(v => v + 1); }}><ScanIcon name="refresh" />Tải lại trạng thái</button>{jobId && !activeJob && <button disabled={busy} onClick={() => {track(null);setSetupOpen(true);}}>Thiết lập phiên mới</button>}</div>
       </div>
       <div className="ro-columns">
         <div className="ro-stack ro-map-column">
@@ -405,12 +374,12 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
             <p className="ro-muted">Bản đồ LiDAR từ robot · Phóng to để kiểm tra chi tiết không gian quét.</p>
           </MappingMapPanel>
           {jobId && <JobStatus detail={detail} session={session} saving={saving} collapsible />}
-          <MappingRecoveryPanel jobId={jobId} required={detail?.job.status === 'RECOVERY_REQUIRED'} busy={busy} stop={async () => { if (autonomy.current.active) await autonomy.current.stop(); if (jog.current.active) await jog.current.stop(); }} onRecovered={() => { autoSavePending.current = null; setSaving(false); setRevision(v => v + 1); }} />
+          <MappingRecoveryPanel jobId={jobId} required={detail?.job.status === 'RECOVERY_REQUIRED'} busy={busy} stop={async () => { if (autonomy.current.active) await autonomy.current.stop(); }} onRecovered={() => { autoSavePending.current = null; setSaving(false); setRevision(v => v + 1); }} />
           {autonomyPanel}
         </div>
         <aside className="ro-stack ro-control-column">
           <RobotCamera key={robotId} robotId={robotId} variant="mapping" fallback={<SnapshotImage jobId={jobId} kind="camera" enabled={detail?.job?.robotId === robotId && !!session && !!checkedAt && !error} />} />
-          {savedMapAction}{drivePanel}
+          {savedMapAction || savePanel}
         </aside>
       </div>
     </>}

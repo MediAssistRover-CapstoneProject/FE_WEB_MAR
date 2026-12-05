@@ -1,7 +1,7 @@
 import WorkflowFailurePanel from './WorkflowFailurePanel.jsx';
 import PatrolCheckpointProgress from '../../../features/patrol/components/PatrolCheckpointProgress.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { callBackend, readCatalog } from '../../../shared/api/contractRequest.js';
 import { canUse, operations } from '../../../shared/api/contract.js';
 import { getSession } from '../../../shared/session/session.js';
@@ -24,7 +24,6 @@ const jobResource = resources.find(resource => resource.id === 'jobs');
 const PAGE_SIZE = 12;
 const emptyCatalogs = { robots: [], workflows: [], requests: [], endpoints: [] };
 const stamp = value => value && Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : 'Chưa ghi nhận';
-const clock = value => value ? new Date(value).toLocaleTimeString('vi-VN') : '—';
 const label = value => vi(value || 'Chưa ghi nhận');
 const stepTitle = step => label(step.stepTypeSnapshot || step.stepCodeSnapshot);
 const eventTitles = { JOB_CREATED: 'Công việc được tạo', JOB_QUEUED: 'Đưa vào hàng đợi', JOB_STARTED: 'Bắt đầu công việc', JOB_SUCCEEDED: 'Công việc hoàn tất', JOB_FAILED: 'Công việc thất bại', JOB_CANCELLED: 'Công việc đã hủy', CANCEL_REQUESTED: 'Đã yêu cầu hủy', STEP_STARTED: 'Bắt đầu bước', STEP_SUCCEEDED: 'Bước hoàn tất', STEP_FAILED: 'Bước thất bại', STEP_SELECTED: 'Chọn bước thực thi', JOB_RECONCILED: 'Đã đối soát công việc', RECOVERY_REQUIRED: 'Cần đối soát phục hồi' };
@@ -51,10 +50,9 @@ function useRefreshTick(auto, revision) {
 }
 
 function Freshness({ receivedAt, failed, auto, title }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(timer); }, []);
+  const now = useNow();
   const { ageSeconds, stale } = dataFreshness(receivedAt, now, failed);
-  return <div className={`lo-data-age ${stale || !auto ? 'is-stale' : ''}`} role="status"><i /><span>{title} · {stale ? 'Dữ liệu chưa cập nhật' : 'Đã nhận từ máy chủ'}{ageSeconds != null && ` · ${ageSeconds < 60 ? `${ageSeconds} giây` : `${Math.floor(ageSeconds / 60)} phút`} trước`}{!auto && ' · Tự cập nhật đang tắt'}</span></div>;
+  return <div className={`lo-data-age ${stale || !auto ? 'is-stale' : ''}`} role="status"><i /><span>{title && `${title} · `}{stale ? 'Dữ liệu chưa cập nhật' : 'Đã nhận từ máy chủ'}{ageSeconds != null && ` · ${ageSeconds < 60 ? `${ageSeconds} giây` : `${Math.floor(ageSeconds / 60)} phút`} trước`}{!auto && ' · Tự cập nhật đang tắt'}</span></div>;
 }
 
 function RobotContact({ robotId, refreshTick }) {
@@ -72,21 +70,66 @@ function RobotContact({ robotId, refreshTick }) {
   return <p className="lo-robot-contact">{failed ? 'Chưa cập nhật được thông tin kết nối robot.' : robot?.status ? `Robot theo máy chủ: ${vi(robot.status)}.` : 'Chưa có trạng thái kết nối robot.'} {robot?.lastHeartbeatAt ? `Heartbeat cuối: ${stamp(robot.lastHeartbeatAt)}.` : 'Chưa có thời điểm heartbeat.'} Mất cập nhật không xác nhận robot đã dừng.</p>;
 }
 
+const emptyFilters = { search: '', robotId: '', workflowId: '', from: '', to: '' };
+
+function groupForJob(job) {
+  return JOB_GROUPS.find(group => group.statuses.includes(job?.status))?.id;
+}
+
+function operationsView(params, { view, group, status, jobId }) {
+  const search = new URLSearchParams(params);
+  for (const key of ['view', 'group', 'status', 'jobId']) search.delete(key);
+  if (view === 'jobs') search.set('view', 'jobs');
+  if (group) search.set('group', group);
+  if (status) search.set('status', status);
+  if (jobId) search.set('jobId', jobId);
+  const query = search.toString();
+  return { search: query ? `?${query}` : '', hash: '' };
+}
+
 export default function LiveOperationsPage() {
   const role = getSession()?.account?.role;
-  const [routeParams] = useSearchParams(), linkedJobId = routeParams.get('jobId');
-  const [explore, setExplore] = useState(!!linkedJobId);
+  const [routeParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { hash } = useLocation();
+  const linkedJobId = routeParams.get('jobId');
+  const view = linkedJobId ? 'detail' : routeParams.get('view') === 'jobs' ? 'jobs' : 'monitor';
+  const viewKey = linkedJobId ? `detail:${linkedJobId}` : view;
+  const requestedGroup = JOB_GROUPS.find(item => item.id === routeParams.get('group'));
+  const group = requestedGroup || JOB_GROUPS[0];
+  const requestedStatus = routeParams.get('status');
+  const status = group.statuses.includes(requestedStatus) ? requestedStatus : '';
+  const [monitorVisited, setMonitorVisited] = useState(view === 'monitor');
+  const activeView = useRef(null);
+  const lastView = useRef(null);
+  const [openedId, setOpenedId] = useState(linkedJobId);
   const [jobs, setJobs] = useState([]), [catalogs, setCatalogs] = useState(emptyCatalogs);
   const [loading, setLoading] = useState(true), [loadError, setLoadError] = useState(''), [catalogWarning, setCatalogWarning] = useState('');
   const [updatedAt, setUpdatedAt] = useState(null), [auto, setAuto] = useState(true), [revision, setRevision] = useState(0);
-  const [group, setGroup] = useState(linkedJobId ? 'attention' : 'active'), [search, setSearch] = useState(''), [status, setStatus] = useState(''), [robotId, setRobotId] = useState(''), [page, setPage] = useState(0);
-  const [workflowId, setWorkflowId] = useState(''), [from, setFrom] = useState(''), [to, setTo] = useState('');
-  const [selectedId, setSelectedId] = useState(linkedJobId), [toast, setToast] = useState('');
+  const [filters, setFilters] = useState(emptyFilters), [page, setPage] = useState(0), [toast, setToast] = useState('');
   const [cancelJobId, setCancelJobId] = useState(null);
   const [catalogRevision, setCatalogRevision] = useState(0);
   const knownJobs = useRef(jobs), lastFullLoad = useRef(0);
   knownJobs.current = jobs;
   const [historyUpdatedAt, setHistoryUpdatedAt] = useState(null);
+
+  useEffect(() => {
+    if (view === 'monitor') setMonitorVisited(true);
+    if (linkedJobId) setOpenedId(linkedJobId);
+    setCancelJobId(pending => pending === linkedJobId ? pending : null);
+    setToast('');
+  }, [view, linkedJobId]);
+
+  useEffect(() => {
+    const changedView = lastView.current !== viewKey;
+    lastView.current = viewKey;
+    if (view === 'monitor' && hash === '#live-map') {
+      document.getElementById('live-map')?.scrollIntoView({ block: 'start' });
+    } else if (changedView) {
+      window.scrollTo(0, 0);
+      activeView.current?.focus({ preventScroll: true });
+    }
+  }, [view, viewKey, hash]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -129,74 +172,141 @@ export default function LiveOperationsPage() {
     if (!detail?.job?.jobId) return;
     setJobs(previous => previous.map(job => job.jobId === detail.job.jobId ? newerJob(job, detail.job) : job));
   }, []);
-  const filtered = useMemo(() => filterJobs(jobs, { group, search, status, robotId, workflowId, from, to }, catalogs), [jobs, group, search, status, robotId, workflowId, from, to, catalogs]);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages - 1);
-  const visible = filtered.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
-  const selectionContext = JSON.stringify({ group, search, status, robotId, workflowId, from, to, page });
-  const lastSelectionContext = useRef(selectionContext);
-  const requestedSelection = useRef(null);
-  useEffect(() => {
-    if (requestedSelection.current) {
-      lastSelectionContext.current = selectionContext;
-      setSelectedId(requestedSelection.current); requestedSelection.current = null;
-    } else if (lastSelectionContext.current !== selectionContext) {
-      lastSelectionContext.current = selectionContext; setSelectedId(visible[0]?.jobId || null);
-    } else if (!selectedId && visible.length) setSelectedId(visible[0].jobId);
-  }, [filtered, selectionContext, selectedId]);
-  const selected = jobs.find(job => job.jobId === selectedId);
-  const retained = selected && !visible.some(job => job.jobId === selectedId);
-  const chooseGroup = (next, nextStatus = '') => { setGroup(next); setStatus(nextStatus); setPage(0); setToast(''); };
-  const showJob = job => {
-    const target = JOB_GROUPS.find(item => item.statuses.includes(job.status));
-    if (!target) return;
-    const targetJobs = filterJobs(jobs, { group: target.id }, catalogs);
-    requestedSelection.current = job.jobId;
-    setGroup(target.id); setSearch(''); setStatus(''); setRobotId(''); setWorkflowId(''); setFrom(''); setTo('');
-    setPage(Math.max(0, Math.floor(targetJobs.findIndex(item => item.jobId === job.jobId) / PAGE_SIZE)));
-    setSelectedId(job.jobId); setToast('');
-  };
+  const filtered = useMemo(() => filterJobs(jobs, { ...filters, group: group.id, status }, catalogs), [jobs, group, filters, status, catalogs]);
   const counts = Object.fromEntries(JOB_GROUPS.map(item => [item.id, jobs.filter(job => item.statuses.includes(job.status)).length]));
   const metrics = [
-    { label: 'Đang hoạt động', detail: 'Các công việc chưa kết thúc', count: counts.active, icon: 'activity', tone: 'blue', group: 'active' },
-    { label: 'Chờ điều phối', detail: 'Đang trong hàng đợi thực hiện', count: jobs.filter(job => job.status === 'QUEUED').length, icon: 'time', tone: 'amber', group: 'active', status: 'QUEUED' },
-    { label: 'Cần xử lý', detail: 'Đối soát và phục hồi công việc', count: counts.attention, icon: 'alert', tone: 'red', group: 'attention' },
-    { label: 'Đã kết thúc', detail: 'Tra cứu kết quả và lịch sử', count: counts.history, icon: 'check', tone: 'green', group: 'history' },
+    { label: 'Đang hoạt động', count: counts.active, icon: 'activity', tone: 'blue', group: 'active' },
+    { label: 'Chờ điều phối', count: jobs.filter(job => job.status === 'QUEUED').length, icon: 'time', tone: 'amber', group: 'active', status: 'QUEUED' },
+    { label: 'Cần xử lý', count: counts.attention, icon: 'alert', tone: 'red', group: 'attention' },
+    { label: 'Đã kết thúc', count: counts.history, icon: 'check', tone: 'green', group: 'history' },
   ];
-  const resetFilters = () => { setSearch(''); setStatus(''); setRobotId(''); setWorkflowId(''); setFrom(''); setTo(''); setPage(0); };
-  const hasFilters = !!(search || status || robotId || workflowId || from || to);
-  const refresh = () => { setRevision(value => value + 1); setCatalogRevision(value => value + 1); };
-  const recent = filterJobs(jobs, { group: 'history' }, catalogs).slice(0, 3);
-  const openExplorer = (nextGroup = group, nextStatus = '') => {
-    chooseGroup(nextGroup, nextStatus); setExplore(true);
-    requestAnimationFrame(() => document.getElementById('lo-explorer')?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
+  const selected = linkedJobId && (jobs.find(job => job.jobId === linkedJobId) || { jobId: linkedJobId });
+  const hasFilters = Boolean(status || Object.values(filters).some(Boolean));
+  const listAddress = operationsView(routeParams, { view: 'jobs', group: requestedGroup?.id, status });
+  const monitorAddress = operationsView(routeParams, { view: 'monitor', group: requestedGroup?.id, status });
+  const jobAddress = (jobId, groupId = group.id) => operationsView(routeParams, { view: 'detail', group: groupId, status: groupId === group.id ? status : '', jobId });
+  const chooseGroup = (nextGroup, nextStatus = '') => {
+    setPage(0);
+    navigate(operationsView(routeParams, { view: 'jobs', group: nextGroup, status: nextStatus }), { replace: view === 'jobs' });
   };
+  const setFilter = (key, value) => {
+    setFilters(previous => ({ ...previous, [key]: value }));
+    setPage(0);
+  };
+  const resetFilters = () => { setFilters(emptyFilters); chooseGroup(group.id); };
+  const showJob = (job, nextView, cancel = false) => {
+    const nextGroup = groupForJob(job);
+    const currentJobs = jobs.map(item => item.jobId === job.jobId ? job : item);
+    const index = filterJobs(currentJobs, { group: nextGroup }, catalogs).findIndex(item => item.jobId === job.jobId);
+    setFilters(emptyFilters);
+    setPage(Math.max(0, Math.floor(index / PAGE_SIZE)));
+    if (cancel) setCancelJobId(job.jobId);
+    navigate(operationsView(routeParams, { view: nextView, group: nextGroup, jobId: nextView === 'detail' ? job.jobId : null }));
+  };
+  const refresh = () => { setRevision(value => value + 1); setCatalogRevision(value => value + 1); };
+  const receivedAt = view === 'jobs' && group.id === 'history' ? historyUpdatedAt : updatedAt;
+  const recent = view === 'jobs' && group.id !== 'history' && !hasFilters && !filtered.length
+    ? filterJobs(jobs, { group: 'history' }, catalogs).slice(0, 3) : [];
 
   return <section className="lo-page" aria-label="Theo dõi công việc robot">
-    <header className="lo-header"><div className="lo-page-title"><span className="lo-kicker"><Icon name="activity" />TRUNG TÂM VẬN HÀNH</span><h2>Theo dõi công việc</h2><p>Mọi chuyển động, nhiệm vụ và kết quả trong một góc nhìn.</p></div><div className="lo-header-actions"><label className="lo-auto"><input type="checkbox" checked={auto} onChange={event => setAuto(event.target.checked)} /><span>Tự cập nhật</span></label><button className="lo-button" onClick={refresh} disabled={loading}><Icon name="refresh" className={loading ? 'lo-spin' : ''} />Làm mới</button></div></header>
-    <div className="lo-statusline"><div className="lo-sync" role="status"><span className={`lo-connection ${loadError || !auto ? 'lo-offline' : ''}`} />{loadError ? 'Chưa cập nhật được dữ liệu' : loading && !updatedAt ? 'Đang kết nối…' : auto ? 'Đồng bộ tự động đang bật' : 'Đã tạm dừng tự cập nhật'}{updatedAt && <span>Cập nhật lúc {clock(updatedAt)}</span>}{group === 'history' && historyUpdatedAt && <span>Lịch sử tải lúc {clock(historyUpdatedAt)}</span>}</div><Freshness receivedAt={updatedAt} failed={!!loadError} auto={auto} title="Danh sách công việc" /></div>
-    <div className="lo-metrics" aria-label="Tổng quan công việc">{metrics.map(metric => <button key={metric.label} className={`lo-metric lo-metric-${metric.tone}`} aria-controls="lo-explorer" onClick={() => openExplorer(metric.group, metric.status || '')}><span><span className="lo-metric-label">{metric.label}</span><strong>{updatedAt ? metric.count : '—'}</strong><small>{metric.detail}</small></span><span className="lo-metric-side"><span className="lo-metric-icon"><Icon name={metric.icon} /></span><Icon name="arrow" className="lo-metric-arrow" /></span></button>)}</div>
-    {loadError && <div className="lo-notice lo-notice-error" role="alert"><Icon name="alert" /><div><strong>Không thể làm mới công việc</strong><p>{loadError}{updatedAt ? ' Dữ liệu bên dưới là lần tải thành công gần nhất.' : ''}</p></div><button className="lo-button" onClick={refresh}>Thử lại</button></div>}
-    {catalogWarning && <div className="lo-notice lo-notice-warning"><Icon name="alert" /><p>{catalogWarning}</p><button className="lo-text-button" onClick={() => setCatalogRevision(value => value + 1)}>Tải lại tên</button></div>}
-    {toast && <div className="lo-notice lo-notice-success" role="status"><Icon name="check" /><p>{toast}</p><button className="lo-text-button" onClick={() => setToast('')}>Đóng</button></div>}
-    <RobotMonitor role={role} onCancel={job => { setCancelJobId(job.jobId); showJob(job); setExplore(true); requestAnimationFrame(() => document.getElementById('lo-explorer')?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }} jobs={jobs} catalogs={catalogs} auto={auto} revision={revision} onOpen={job => { showJob(job); setExplore(true); requestAnimationFrame(() => document.getElementById("lo-explorer")?.scrollIntoView({ block: "start", behavior: "smooth" })); }} />
-    <details className="lo-explorer" id="lo-explorer" open={explore} onToggle={event => setExplore(event.currentTarget.open)}><summary><span className="lo-explorer-icon"><Icon name="list" /></span><span className="lo-explorer-title"><strong>Chi tiết công việc, lịch sử và xử lý</strong><small>Tra cứu tiến trình và thực hiện các thao tác cần thiết</small></span>{counts.attention > 0 && <span className="lo-explorer-attention">{counts.attention} cần xử lý</span>}<span className="lo-explorer-toggle">{explore ? 'Thu gọn' : 'Mở chi tiết'}<Icon name="chevron" /></span></summary>
-    <div className="lo-board">
-      <div className="lo-board-controls">
-      <div className="lo-board-toolbar"><nav className="lo-groups" aria-label="Nhóm công việc">{JOB_GROUPS.map(item => <button key={item.id} aria-pressed={group === item.id} className={group === item.id ? 'is-active' : ''} onClick={() => chooseGroup(item.id)}>{item.label}<span>{counts[item.id]}</span></button>)}</nav><span className="lo-total">{jobs.length} công việc</span></div>
-      <div className="lo-filters"><label className="lo-search"><Icon name="search" /><input aria-label="Tìm công việc" placeholder="Tìm nhiệm vụ, mã công việc, robot…" value={search} onChange={event => { setSearch(event.target.value); setPage(0); }} /></label><select aria-label="Lọc trạng thái công việc" value={status} onChange={event => { setStatus(event.target.value); setPage(0); }}><option value="">Tất cả trạng thái</option>{JOB_GROUPS.find(item => item.id === group).statuses.map(value => <option key={value} value={value}>{statusInfo(value).label}</option>)}</select><select aria-label="Lọc robot" value={robotId} onChange={event => { setRobotId(event.target.value); setPage(0); }}><option value="">Tất cả robot</option>{catalogs.robots.map(robot => <option key={robot.robotId} value={robot.robotId}>{robot.robotName || robot.robotCode || robot.robotId}</option>)}</select>{hasFilters && <button className="lo-text-button" onClick={resetFilters}>Xóa bộ lọc</button>}</div>
-      <details className="lo-advanced-filters"><summary>Lọc thêm theo quy trình và ngày{(workflowId || from || to) && <span>Đang áp dụng</span>}</summary><div><label>Quy trình<select value={workflowId} onChange={event => { setWorkflowId(event.target.value); setPage(0); }}><option value="">Tất cả quy trình</option>{catalogs.workflows.map(workflow => <option key={workflow.workflowId} value={workflow.workflowId}>{workflow.workflowName || workflow.workflowCode || workflow.workflowId}</option>)}</select></label><label>Từ ngày<input type="date" value={from} max={to || undefined} onChange={event => { setFrom(event.target.value); setPage(0); }} /></label><label>Đến ngày<input type="date" value={to} min={from || undefined} onChange={event => { setTo(event.target.value); setPage(0); }} /></label></div>{from && to && from > to && <p role="alert">Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.</p>}</details>
+    <header className="lo-workspace-bar">
+      <nav className="lo-views" aria-label="Màn hình vận hành">
+        <Link to={monitorAddress} aria-current={view === 'monitor' ? 'page' : undefined}><Icon name="map" />Giám sát robot</Link>
+        <Link to={listAddress} aria-label="Công việc" aria-description={counts.attention ? `${counts.attention} công việc cần xử lý` : undefined} aria-current={view !== 'monitor' ? 'page' : undefined}>
+          <Icon name="list" />Công việc{counts.attention > 0 && <span className="lo-view-count" aria-hidden="true">{counts.attention}</span>}
+        </Link>
+      </nav>
+      <div className="lo-header-actions">
+        {view !== 'detail' && <Freshness receivedAt={receivedAt} failed={!!loadError} auto={auto} title={view === 'jobs' && group.id === 'history' ? 'Lịch sử' : 'Công việc'} />}
+        <label className="lo-auto"><input type="checkbox" checked={auto} onChange={event => setAuto(event.target.checked)} /><span>Tự cập nhật</span></label>
+        <button type="button" className="lo-button" onClick={refresh} disabled={loading}><Icon name="refresh" className={loading ? 'lo-spin' : ''} />Làm mới</button>
       </div>
-      {loadError && !updatedAt ? <div className="lo-empty"><span className="lo-empty-icon"><Icon name="alert" /></span><h3>Chưa tải được danh sách công việc</h3><p>Kiểm tra kết nối và thử lại để xem trạng thái thực tế.</p></div> : loading && !updatedAt ? <div className="lo-loading" role="status"><span className="lo-spinner" />Đang tải công việc…</div> : !filtered.length && !selected ? <div className="lo-empty-board"><div className="lo-empty"><span className="lo-empty-icon"><Icon name={group === 'attention' ? 'check' : 'list'} /></span><h3>{hasFilters ? 'Không có công việc phù hợp' : group === 'active' ? 'Hiện không có công việc đang hoạt động' : group === 'attention' ? 'Không có công việc cần xử lý' : 'Chưa có lịch sử công việc'}</h3><p>{hasFilters ? 'Thử đổi điều kiện tìm kiếm hoặc xóa bộ lọc.' : group === 'active' ? 'Các công việc mới sẽ xuất hiện khi yêu cầu được gửi xử lý hoặc lịch tự động được kích hoạt.' : group === 'attention' ? 'Các công việc cần đối soát sau gián đoạn sẽ xuất hiện tại đây.' : 'Các công việc thành công, thất bại và đã hủy sẽ được lưu tại đây.'}</p>{hasFilters && <button className="lo-button" onClick={resetFilters}>Xóa bộ lọc</button>}</div>{group !== 'history' && recent.length > 0 && !hasFilters && <section className="lo-recent"><header><h3>Lần thực thi gần đây</h3><button className="lo-text-button" onClick={() => chooseGroup('history')}>Xem lịch sử <Icon name="arrow" /></button></header><div>{recent.map(job => <button className="lo-recent-item" key={job.jobId} onClick={() => showJob(job)}><strong>{jobPresentation(job, catalogs).title}</strong><Badge status={job.status} /><small>{stamp(job.queuedAt)} · {job.jobCode?.slice(-6)}</small></button>)}</div></section>}</div> : <div className="lo-layout"><aside className="lo-job-list" aria-label="Danh sách công việc"><header><strong>{filtered.length} công việc</strong><span>Trang {safePage + 1}/{totalPages}</span></header><div className="lo-job-items">{!visible.length && <p className="lo-list-empty">{group === 'active' ? 'Không còn công việc đang hoạt động.' : 'Không có công việc trong nhóm đang chọn.'}</p>}{visible.map(job => {
-        const info = jobPresentation(job, catalogs);
-        return <button key={job.jobId} className={`lo-job-item ${job.jobId === selectedId ? 'is-selected' : ''}`} aria-pressed={job.jobId === selectedId} onClick={() => { setSelectedId(job.jobId); if (window.innerWidth <= 760) requestAnimationFrame(() => document.querySelector('.lo-detail')?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }}><div className="lo-job-item-top"><Badge status={job.status} /><span>{job.jobCode?.slice(-6)}</span></div><strong>{info.title}</strong>{(job.cancelRequestedAt || job.cancelCommandId) && !TERMINAL_STATUSES.includes(job.status) && <span className="lo-card-attention">Đang chờ hủy</span>}<span className="lo-job-robot"><Icon name="robot" />{info.robot}</span>{info.target && <span className="lo-job-target"><Icon name="pin" />{info.target}</span>}<div className="lo-job-item-bottom"><time>{stamp(job.queuedAt)}</time><Icon name="arrow" /></div></button>;
-      })}</div><footer className="lo-pagination"><button className="lo-button" disabled={safePage === 0} onClick={() => setPage(safePage - 1)} aria-label="Trang công việc trước">←</button><span>{filtered.length ? safePage * PAGE_SIZE + 1 : 0}–{Math.min((safePage + 1) * PAGE_SIZE, filtered.length)} / {filtered.length}</span><button className="lo-button" disabled={safePage + 1 >= totalPages} onClick={() => setPage(safePage + 1)} aria-label="Trang công việc sau">→</button></footer></aside>{selected && <JobDetail cancelJobId={cancelJobId} onCancelHandled={() => setCancelJobId(null)} key={selected.jobId} job={selected} catalogs={catalogs} role={role} auto={auto} retained={retained} onShowGroup={() => showJob(selected)} manualRevision={revision} integrate={integrate} onSaved={message => { setToast(message); setRevision(value => value + 1); }} />}</div>}
-    </div>
-    </details>
+    </header>
+    {loadError && <div className="lo-notice lo-notice-error" role="alert"><Icon name="alert" /><div><strong>Không thể làm mới công việc</strong><p>{loadError}{updatedAt ? ' Dữ liệu bên dưới là lần tải thành công gần nhất.' : ''}</p></div><button type="button" className="lo-button" onClick={refresh}>Thử lại</button></div>}
+    {catalogWarning && <div className="lo-notice lo-notice-warning"><Icon name="alert" /><p>{catalogWarning}</p><button type="button" className="lo-text-button" onClick={() => setCatalogRevision(value => value + 1)}>Tải lại tên</button></div>}
+    {toast && <div className="lo-notice lo-notice-success" role="status"><Icon name="check" /><p>{toast}</p><button type="button" className="lo-text-button" onClick={() => setToast('')}>Đóng</button></div>}
+    {(view === 'monitor' || monitorVisited) && <section className="lo-monitor-view" aria-label="Giám sát robot" hidden={view !== 'monitor'} tabIndex={-1} ref={view === 'monitor' ? activeView : null}>
+      <div className="lo-metrics" aria-label="Tổng quan công việc">
+        {metrics.map(metric => <button type="button" key={metric.group + (metric.status || '')} className={`lo-metric lo-metric-${metric.tone}`} onClick={() => { setFilters(emptyFilters); chooseGroup(metric.group, metric.status); }}>
+          <span className="lo-metric-icon"><Icon name={metric.icon} /></span>
+          <span className="lo-metric-value"><span className="lo-metric-label">{metric.label}</span><strong>{updatedAt ? metric.count : '—'}</strong></span>
+          <Icon name="arrow" className="lo-metric-arrow" />
+        </button>)}
+      </div>
+      <RobotMonitor role={role} jobs={jobs} catalogs={catalogs} auto={auto} revision={revision}
+        onOpen={job => showJob(job, 'detail')} onCancel={job => showJob(job, 'detail', true)} />
+    </section>}
+    {view === 'jobs' && <section className="lo-board lo-directory" aria-labelledby="lo-directory-title" tabIndex={-1} ref={activeView}>
+      <JobDirectory filtered={filtered} catalogs={catalogs} counts={counts} group={group} status={status} filters={filters} hasFilters={hasFilters}
+        page={page} setPage={setPage} openedId={openedId} jobAddress={jobAddress} recent={recent} loadError={loadError && !updatedAt}
+        loading={loading && !updatedAt} chooseGroup={chooseGroup} setFilter={setFilter} resetFilters={resetFilters} />
+    </section>}
+    {selected && <div className="lo-detail-view" tabIndex={-1} ref={activeView}>
+      <JobDetail fullPage key={linkedJobId} job={selected} catalogs={catalogs} role={role} auto={auto} originGroup={requestedGroup?.id}
+        backToList={job => operationsView(routeParams, { view: 'jobs', group: requestedGroup?.id || groupForJob(job), status })}
+        onShowGroup={job => showJob(job, 'jobs')} manualRevision={revision} integrate={integrate}
+        cancelJobId={cancelJobId} onCancelHandled={() => setCancelJobId(null)}
+        onSaved={message => { setToast(message); setRevision(value => value + 1); }} />
+    </div>}
   </section>;
 }
 
-export function JobDetail({ job: listJob, catalogs, role, auto, retained, onShowGroup, manualRevision, integrate, onSaved, cancelJobId, onCancelHandled }) {
+function JobDirectory({ filtered, catalogs, counts, group, status, filters, hasFilters, page, setPage, openedId, jobAddress, recent, loadError, loading, chooseGroup, setFilter, resetFilters }) {
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages - 1);
+  const visible = filtered.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+  const emptyTitle = group.id === 'active' ? 'Hiện không có công việc đang hoạt động' : group.id === 'attention' ? 'Không có công việc cần xử lý' : 'Chưa có lịch sử công việc';
+  return <>
+    <h2 id="lo-directory-title">Danh sách công việc</h2>
+    <div className="lo-board-controls">
+      <div className="lo-board-toolbar">
+        <nav className="lo-groups" aria-label="Nhóm công việc">{JOB_GROUPS.map(item => <button type="button" key={item.id} aria-pressed={group.id === item.id} className={group.id === item.id ? 'is-active' : ''} onClick={() => chooseGroup(item.id)}>{item.label}<span>{counts[item.id]}</span></button>)}</nav>
+      </div>
+      <div className="lo-filters">
+        <label className="lo-search"><Icon name="search" /><input aria-label="Tìm công việc" placeholder="Tìm theo tên, mã công việc hoặc robot" value={filters.search} onChange={event => setFilter('search', event.target.value)} /></label>
+        <select aria-label="Lọc trạng thái công việc" value={status} onChange={event => chooseGroup(group.id, event.target.value)}><option value="">Tất cả trạng thái</option>{group.statuses.map(value => <option key={value} value={value}>{statusInfo(value).label}</option>)}</select>
+        <select aria-label="Lọc robot" value={filters.robotId} onChange={event => setFilter('robotId', event.target.value)}><option value="">Tất cả robot</option>{catalogs.robots.map(robot => <option key={robot.robotId} value={robot.robotId}>{robot.robotName || robot.robotCode || robot.robotId}</option>)}</select>
+        {hasFilters && <button type="button" className="lo-text-button" onClick={resetFilters}>Xóa bộ lọc</button>}
+      </div>
+      <details className="lo-advanced-filters">
+        <summary>Lọc thêm theo quy trình và ngày{(filters.workflowId || filters.from || filters.to) && <span>Đang áp dụng</span>}</summary>
+        <div>
+          <label>Quy trình<select value={filters.workflowId} onChange={event => setFilter('workflowId', event.target.value)}><option value="">Tất cả quy trình</option>{catalogs.workflows.map(workflow => <option key={workflow.workflowId} value={workflow.workflowId}>{workflow.workflowName || workflow.workflowCode || workflow.workflowId}</option>)}</select></label>
+          <label>Từ ngày<input type="date" value={filters.from} max={filters.to || undefined} onChange={event => setFilter('from', event.target.value)} /></label>
+          <label>Đến ngày<input type="date" value={filters.to} min={filters.from || undefined} onChange={event => setFilter('to', event.target.value)} /></label>
+        </div>
+        {filters.from && filters.to && filters.from > filters.to && <p role="alert">Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.</p>}
+      </details>
+    </div>
+    {loadError ? <div className="lo-empty-board"><div className="lo-empty"><span className="lo-empty-icon"><Icon name="alert" /></span><h3>Chưa tải được danh sách công việc</h3><p>Dùng nút Thử lại để tải danh sách.</p></div></div> : loading ? <div className="lo-loading" role="status"><span className="lo-spinner" />Đang tải công việc…</div> : !filtered.length ? <div className="lo-empty-board">
+      <div className="lo-empty"><span className="lo-empty-icon"><Icon name={group.id === 'attention' ? 'check' : 'list'} /></span>
+        <h3>{hasFilters ? 'Không có công việc phù hợp' : emptyTitle}</h3>
+        {hasFilters && <p>Thử đổi điều kiện tìm kiếm hoặc xóa bộ lọc.</p>}
+      </div>
+      {recent.length > 0 && <section className="lo-recent">
+        <header><h3>Lần thực thi gần đây</h3><button type="button" className="lo-text-button" onClick={() => chooseGroup('history')}>Xem lịch sử <Icon name="arrow" /></button></header>
+        <div>{recent.map(job => <Link className="lo-recent-item" key={job.jobId} to={jobAddress(job.jobId, 'history')}><strong>{jobPresentation(job, catalogs).title}</strong><Badge status={job.status} /><small>{stamp(job.queuedAt)} · {job.jobCode || job.jobId}</small></Link>)}</div>
+      </section>}
+    </div> : <section className="lo-job-list lo-directory-list" aria-label="Kết quả công việc">
+      <header><strong>{filtered.length} công việc</strong>{totalPages > 1 && <span>Trang {safePage + 1}/{totalPages}</span>}</header>
+      <div className="lo-job-columns" aria-hidden="true"><span>Công việc</span><span>Robot</span><span>Điểm đến</span><span>Trạng thái</span><span>Vào hàng đợi</span></div>
+      <ul className="lo-job-items">{visible.map(job => {
+        const info = jobPresentation(job, catalogs);
+        return <li key={job.jobId}><Link className={`lo-job-item${job.jobId === openedId ? ' is-selected' : ''}`} to={jobAddress(job.jobId)}>
+          <span className="lo-job-name"><strong>{info.title}</strong><small>{job.jobCode || job.jobId}</small></span>
+          <span className="lo-job-robot"><Icon name="robot" />{info.robot}</span>
+          <span className="lo-job-target"><Icon name="pin" />{info.target || '—'}</span>
+          <span className="lo-job-state"><Badge status={job.status} />{(job.cancelRequestedAt || job.cancelCommandId) && !TERMINAL_STATUSES.includes(job.status) && <span className="lo-card-attention">Đang chờ hủy</span>}</span>
+          <time dateTime={job.queuedAt || undefined}>{stamp(job.queuedAt)}</time>
+          <Icon name="arrow" className="lo-job-arrow" />
+        </Link></li>;
+      })}</ul>
+      {totalPages > 1 && <footer className="lo-pagination"><button type="button" className="lo-button" disabled={safePage === 0} onClick={() => setPage(safePage - 1)} aria-label="Trang công việc trước">←</button><span>{safePage * PAGE_SIZE + 1}–{Math.min((safePage + 1) * PAGE_SIZE, filtered.length)} / {filtered.length}</span><button type="button" className="lo-button" disabled={safePage + 1 >= totalPages} onClick={() => setPage(safePage + 1)} aria-label="Trang công việc sau">→</button></footer>}
+    </section>}
+  </>;
+}
+
+export function JobDetail({ job: listJob, catalogs, role, auto, fullPage = false, originGroup, backToList, onShowGroup, manualRevision, integrate, onSaved, cancelJobId, onCancelHandled }) {
   const { detail, error, loading, receivedAt, liveStatus, accept: acceptFeed, refresh: refreshDetail } = useJobFeed(listJob, auto, manualRevision);
   const [tab, setTab] = useState('progress'), [action, setAction] = useState(null);
   const [revealStep, setRevealStep] = useState(null);
@@ -216,7 +326,14 @@ export function JobDetail({ job: listJob, catalogs, role, auto, retained, onShow
   const accept = useCallback(next => {
     const merged = acceptFeed(next); if (merged) current.current = merged; return merged;
   }, [acceptFeed]);
-  const job = newerJob(detail?.job, listJob);
+  const job = listJob.status ? newerJob(detail?.job, listJob) : detail?.job || listJob;
+  const currentGroup = groupForJob(job);
+  const [initialGroup, setInitialGroup] = useState(currentGroup);
+  useEffect(() => {
+    if (!initialGroup && currentGroup) setInitialGroup(currentGroup);
+  }, [initialGroup, currentGroup]);
+  const previousGroup = originGroup || initialGroup;
+  const movedGroup = fullPage && currentGroup && previousGroup && currentGroup !== previousGroup;
   const isTerminal = TERMINAL_STATUSES.includes(job.status);
   const refreshTick = useRefreshTick(auto && !isTerminal, manualRevision);
   const now = useNow();
@@ -269,22 +386,72 @@ export function JobDetail({ job: listJob, catalogs, role, auto, retained, onShow
       assertJobAction(action.op.key, action.snapshot, current.current, role);
     }
   };
-  return <article className="lo-detail" aria-label="Chi tiết công việc">
-    <header className="lo-detail-header"><div><div className="lo-detail-kicker"><Badge status={job.status} /><span>{job.jobCode || job.jobId}</span></div><h3>{info.title}</h3><p><Icon name="robot" />{info.robot}{info.target && <><span className="lo-separator">→</span><Icon name="pin" />{info.target}</>}</p></div>{liveStatus && <span className="lo-live-status" role="status"><i />{liveStatus}</span>}</header>
-    <Freshness receivedAt={receivedAt} failed={!!error} auto={auto} title="Chi tiết công việc" />
-    <RobotContact key={job.robotId || 'unassigned'} robotId={job.robotId} refreshTick={refreshTick} />
-    {retained && <div className="lo-notice lo-notice-success" role="status"><p>Công việc đã đổi trạng thái sang {statusInfo(job.status).label.toLowerCase()}. Đang giữ chi tiết để bạn tiếp tục xem.</p><button className="lo-text-button" onClick={onShowGroup}>{isTerminal ? 'Xem trong lịch sử' : 'Mở nhóm hiện tại'}</button></div>}
+  const canCancel = permissions.cancel && !(job.beOrchestrated && permissions.recover);
+  const hasActions = permissions.confirmStep || permissions.assignRobot || permissions.assignStaff || canCancel;
+  const actionsDisabled = !!error || opening || !!action;
+  const freshness = <Freshness receivedAt={receivedAt} failed={!!error} auto={auto} title={fullPage ? undefined : 'Chi tiết công việc'} />;
+  const live = liveStatus && <span className="lo-live-status" role="status"><i />{liveStatus}</span>;
+  const contact = <RobotContact key={job.robotId || 'unassigned'} robotId={job.robotId} refreshTick={refreshTick} />;
+  const executionStatus = summary && <section className={`lo-execution-status lo-execution-${summary.tone}`}>
+    <strong>{summary.title}</strong><p>{summary.message}</p>
+    {summary.elapsed && <small>Đã chờ / thực hiện: {summary.elapsed}{summary.timeout && ` · Thời gian chờ của bước: ${summary.timeout}`}</small>}
+  </section>;
+  const confirmationNotice = confirmationIssue && !(job.cancelRequestedAt || job.cancelCommandId) && <p className="lo-confirmation-block" role="status">{confirmationIssue}</p>;
+  const facts = <dl className="lo-job-facts">
+    <div><dt>Quy trình</dt><dd>{info.workflow}</dd></div>
+    <div><dt>Yêu cầu liên quan</dt><dd>{info.requestCode || (job.serviceRequestId ? job.serviceRequestId.slice(0, 8) : 'Không có')}</dd></div>
+    <div><dt>Vào hàng đợi</dt><dd>{stamp(job.queuedAt)}</dd></div>
+    <div><dt>{isTerminal ? 'Kết thúc' : 'Bắt đầu'}</dt><dd>{stamp(isTerminal ? job.endedAt : job.startedAt)}</dd></div>
+  </dl>;
+  const instruction = permissions.confirmStep && <div className="lo-instruction">
+    <strong>Bước đang chờ bạn xác nhận</strong>
+    <p>{step.resolvedInputsJson?.message || step.resolvedInputsJson?.text || step.resolvedInputsJson?.prompt_key || step.stepCodeSnapshot}</p>
+    {step.resolvedInputsJson?.items && <RecordDetails value={step.resolvedInputsJson.items} />}
+  </div>;
+  const taskContext = executionStatus || confirmationNotice || instruction;
+  const actions = (hasActions || (isTerminal && !fullPage)) && <div className="lo-detail-actions">
+    {permissions.confirmStep && <button type="button" className="lo-button lo-primary" disabled={actionsDisabled} onClick={() => open(step.stepTypeSnapshot === 'AUTHENTICATE' ? 'POST /api/v1/jobs/{jobId}/auth-verifications' : 'POST /api/v1/job-steps/{id}/responses', 'Xác nhận bước hiện tại', 'Chỉ xác nhận sau khi đã thực hiện và kiểm tra yêu cầu của bước.')}>Xác nhận bước hiện tại</button>}
+    {permissions.assignRobot && <button type="button" className="lo-button" disabled={actionsDisabled} onClick={() => open('POST /api/v1/jobs/{id}/assign-robot', 'Phân robot', 'Chọn robot đang rảnh. Máy chủ sẽ kiểm tra khả năng và điều kiện tiếp nhận quy trình.')}><Icon name="robot" />{job.robotId ? 'Đổi robot' : 'Phân robot'}</button>}
+    {permissions.assignStaff && <button type="button" className="lo-button" disabled={actionsDisabled} onClick={() => open('POST /api/v1/jobs/{id}/assign-staff', 'Phân nhân viên', 'Chọn nhân viên phụ trách công việc này.')}>Phân nhân viên</button>}
+    {canCancel && <button type="button" className="lo-button lo-danger" disabled={actionsDisabled} onClick={() => open('POST /api/v1/jobs/{id}/cancel', 'Hủy job', 'Đây là yêu cầu hủy, không phải xác nhận robot đã dừng. Trạng thái sẽ cập nhật sau khi máy chủ xử lý.')}>Hủy job</button>}
+    {isTerminal && !fullPage && <span className="lo-terminal-note"><Icon name="check" />Công việc đã kết thúc · chỉ xem kết quả và nhật ký</span>}
+  </div>;
+
+  return <article className={`lo-detail${fullPage ? ' lo-detail--full' : ''}`} aria-label="Chi tiết công việc">
+    {fullPage && <nav className="lo-detail-path" aria-label="Vị trí công việc">
+      <Link to={backToList(job)}><Icon name="arrow" />Quay lại danh sách</Link>
+      <span aria-current="page">Chi tiết công việc</span>
+    </nav>}
+    <header className="lo-detail-header">
+      <div className="lo-detail-identity">
+        <div className="lo-detail-kicker">{job.status && <Badge status={job.status} />}<span>{job.jobCode || job.jobId}</span></div>
+        <h3>{job.status ? info.title : 'Chi tiết công việc'}</h3>
+        {job.status && <p><Icon name="robot" />{info.robot}{info.target && <><span className="lo-separator">→</span><Icon name="pin" />{info.target}</>}</p>}
+      </div>
+      {fullPage ? <div className="lo-detail-connection">
+        {freshness}{live}
+        {detail && !loading && !taskContext && actions}
+      </div> : live}
+    </header>
+    {!fullPage && <>{freshness}{contact}</>}
+    {movedGroup && <div className="lo-notice lo-notice-success" role="status"><p>Công việc đã đổi trạng thái sang {statusInfo(job.status).label.toLowerCase()}.</p><button type="button" className="lo-text-button" onClick={() => onShowGroup(job)}>{isTerminal ? 'Xem trong lịch sử' : 'Mở nhóm hiện tại'}</button></div>}
     {opening && <p className="lo-action-check" role="status">Đang kiểm tra trạng thái mới trước khi mở thao tác…</p>}
     {actionError && <div className="lo-notice lo-notice-error" role="alert"><p>{actionError}</p><button className="lo-text-button" onClick={() => setActionError('')}>Đóng</button></div>}
     {error && <div className="lo-notice lo-notice-error" role="alert"><p>Không cập nhật được chi tiết: {error} Các thao tác tạm khóa.</p><button className="lo-text-button" onClick={refreshDetail}>Thử lại</button></div>}
     {loading ? <div className="lo-loading" role="status"><span className="lo-spinner" />Đang tải chi tiết…</div> : detail && <>
       {problem && <section className={`lo-problem ${problem.recovery ? 'lo-problem-attention' : 'lo-problem-compact'}`}><Icon name="alert" /><div><strong>{problem.recovery ? 'Cần xác minh trước khi tiếp tục điều phối' : 'Công việc thất bại'}</strong><p>{problem.stepNumber && <span className="lo-failure-step">Bước {problem.stepNumber} · {problem.stepName}: </span>}<span>{problem.message}</span></p>{problem.recovery && <p>Kiểm tra robot và bằng chứng dừng trước khi đối soát. Đối soát không tự chạy lại công việc.</p>}{problem.stepId && <button className="lo-text-button lo-view-failed-step" onClick={() => { setTab('progress'); setRevealStep({ id: problem.stepId }); }}>Xem bước lỗi <span aria-hidden="true">→</span></button>}</div></section>}
       {job.beOrchestrated && ['RECOVERY_REQUIRED', 'FAILED', 'CANCELLED'].includes(job.status) && <WorkflowFailurePanel key={job.jobId} job={job} refreshTick={refreshTick} disabled={!!error || opening || !!action} onSaved={onSaved} onCancel={permissions.cancel ? () => open('POST /api/v1/jobs/{id}/cancel', 'Hủy job', 'Nhập lý do hủy. Máy chủ sẽ kiểm tra điều kiện hủy và cập nhật trạng thái công việc.') : undefined} onOpenRecovery={permissions.recover ? () => setTab('recovery') : undefined} />}
-      {summary && <section className={`lo-execution-status lo-execution-${summary.tone}`}><strong>{summary.title}</strong><p>{summary.message}</p>{summary.elapsed && <small>Đã chờ / thực hiện: {summary.elapsed}{summary.timeout && ` · Thời gian chờ của bước: ${summary.timeout}`}</small>}</section>}
-      {confirmationIssue && !(job.cancelRequestedAt || job.cancelCommandId) && <p className="lo-confirmation-block" role="status">{confirmationIssue}</p>}
-      <dl className="lo-job-facts"><div><dt>Quy trình</dt><dd>{info.workflow}</dd></div><div><dt>Yêu cầu liên quan</dt><dd>{info.requestCode || (job.serviceRequestId ? job.serviceRequestId.slice(0, 8) : 'Không có')}</dd></div><div><dt>Vào hàng đợi</dt><dd>{stamp(job.queuedAt)}</dd></div><div><dt>{isTerminal ? 'Kết thúc' : 'Bắt đầu'}</dt><dd>{stamp(isTerminal ? job.endedAt : job.startedAt)}</dd></div></dl>
-      <div className="lo-detail-actions">{permissions.confirmStep && <button className="lo-button lo-primary" disabled={!!error} onClick={() => open(step.stepTypeSnapshot === 'AUTHENTICATE' ? 'POST /api/v1/jobs/{jobId}/auth-verifications' : 'POST /api/v1/job-steps/{id}/responses', 'Xác nhận bước hiện tại', 'Chỉ xác nhận sau khi đã thực hiện và kiểm tra yêu cầu của bước.')}>Xác nhận bước hiện tại</button>}{permissions.assignRobot && <button className="lo-button" disabled={!!error} onClick={() => open('POST /api/v1/jobs/{id}/assign-robot', 'Phân robot', 'Chọn robot đang rảnh. Máy chủ sẽ kiểm tra khả năng và điều kiện tiếp nhận quy trình.') }><Icon name="robot" />{job.robotId ? 'Đổi robot' : 'Phân robot'}</button>}{permissions.assignStaff && <button className="lo-button" disabled={!!error} onClick={() => open('POST /api/v1/jobs/{id}/assign-staff', 'Phân nhân viên', 'Chọn nhân viên phụ trách công việc này.')}>Phân nhân viên</button>}{permissions.cancel && !(job.beOrchestrated && permissions.recover) && <button className="lo-button lo-danger" disabled={!!error} onClick={() => open('POST /api/v1/jobs/{id}/cancel', 'Hủy job', 'Đây là yêu cầu hủy, không phải xác nhận robot đã dừng. Trạng thái sẽ cập nhật sau khi máy chủ xử lý.')}>Hủy job</button>}{isTerminal && <span className="lo-terminal-note"><Icon name="check" />Công việc đã kết thúc · chỉ xem kết quả và nhật ký</span>}</div>
-      {permissions.confirmStep && <div className="lo-instruction"><strong>Bước đang chờ bạn xác nhận</strong><p>{step.resolvedInputsJson?.message || step.resolvedInputsJson?.text || step.resolvedInputsJson?.prompt_key || step.stepCodeSnapshot}</p>{step.resolvedInputsJson?.items && <RecordDetails value={step.resolvedInputsJson.items} />}</div>}
+      {fullPage ? taskContext && <section className="lo-detail-task" aria-label="Trạng thái và thao tác">
+        <div className="lo-task-context">{executionStatus}{confirmationNotice}{instruction}</div>
+        {actions}
+      </section> : <>{executionStatus}{confirmationNotice}{facts}{actions}{instruction}</>}
+      <div className="lo-detail-grid">
+        {fullPage && <aside className="lo-detail-context" aria-label="Thông tin công việc">
+          <h4>Thông tin công việc</h4>
+          {facts}
+          {contact}
+        </aside>}
+        <div className="lo-detail-content">
       <nav className="lo-detail-tabs" aria-label="Nội dung công việc">{[['progress', 'Tiến trình'], ['events', 'Nhật ký sự kiện'], ...(permissions.recover ? [['recovery', 'Xử lý phục hồi']] : []), ['technical', 'Thông tin kỹ thuật']].map(([id, title]) => <button key={id} className={activeTab === id ? 'is-active' : ''} aria-pressed={activeTab === id} onClick={() => setTab(id)}>{title}</button>)}</nav>
       {activeTab === 'progress' && <section className="lo-progress"><header><div><h4>Các bước đã ghi nhận</h4><p>{steps.length ? `${completed}/${steps.length} lượt bước thành công${step && !isTerminal ? ` · Hiện tại: ${stepTitle(step)}` : ''}` : 'Chưa có bước thực thi.'}</p></div></header>{steps.length > 0 && <>
         <div className="lo-step-counts" aria-label="Thống kê lượt bước">{[
@@ -298,6 +465,8 @@ export function JobDetail({ job: listJob, catalogs, role, auto, retained, onShow
       {activeTab === 'events' && <JobEvents jobId={job.jobId} steps={steps} revision={isTerminal ? manualRevision : refreshTick} />}
       {activeTab === 'recovery' && permissions.recover && <RecoveryPanel detail={{ ...detail, job }} refreshTick={refreshTick} onDetail={accept} getLatestDetail={() => current.current} onSaved={onSaved} role={role} disabled={!!error} />}
       {activeTab === 'technical' && <JobTechnicalPanel detail={{ ...detail, job }} catalogs={catalogs} />}
+        </div>
+      </div>
     </>}
     {action && <OperationDialog key={action.op.key} {...action} resource={jobResource} row={action.snapshot} role={role} bindings={{ id: job.jobId, jobId: job.jobId }} beforeSubmit={beforeSubmit} onClose={() => setAction(null)} onSaved={() => { const message = action.op.path.endsWith('/cancel') ? 'Đã gửi yêu cầu hủy. Đang chờ máy chủ xử lý.' : `Đã gửi thao tác: ${action.title}.`; setAction(null); onSaved(message); }} />}
   </article>;

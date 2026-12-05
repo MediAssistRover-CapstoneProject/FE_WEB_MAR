@@ -65,6 +65,8 @@ try {
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(f.writes.length, 2, 'double click shares one submission');
   assert.deepEqual(f.writes[1], { path: `/api/v1/jobs/${id(1)}/cancel`, body: { reason: 'Đổi nhiệm vụ theo yêu cầu của quản trị viên.' } });
+  await f.page.locator('.lo-detail').getByText('Đang chờ hủy', { exact: true }).waitFor();
+  await f.page.locator('.lo-views').getByRole('link', { name: 'Giám sát robot', exact: true }).click();
   await f.page.getByText('Đang chờ máy chủ và robot xác nhận hủy', { exact: true }).waitFor();
   assert.equal(await f.page.locator('.rm-current-actions').getByRole('button', { name: 'Hủy job', exact: true }).count(), 0);
   assert.equal(f.state.job.status, 'RUNNING', 'cancellation request does not claim the robot has stopped');

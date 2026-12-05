@@ -65,8 +65,11 @@ try {
   await expect(page.locator('.rm-current ol li')).toHaveCount(1);
   await expect.poll(() => page.evaluate(() => window.monitorStreams.filter(stream => stream.path.includes('/jobs/') && !stream.closed).length)).toBe(1);
   assert.equal(reads.get(detailPath), 1, 'mission card and explorer share their initial detail request');
-  await page.locator('.lo-explorer > summary').click();
+  const missionLink = page.locator('.rm-current').getByRole('button', { name: 'Xem tiến trình và thao tác', exact: true });
+  const monitorLink = page.locator('.lo-views').getByRole('link', { name: 'Giám sát robot', exact: true });
+  await missionLink.click();
   await expect(page.locator('.lo-step')).toHaveCount(1);
+  await monitorLink.click();
   await emit('robot-state', snapshot()); await emit('robot-pose', pose(2));
   await expect(page.locator('.rm-position')).toHaveCount(1);
   const svg = page.locator('.rm-map-canvas > svg');
@@ -93,7 +96,9 @@ try {
   steps = [{ ...steps[0], rowVersion: 2, status: 'SUCCEEDED' }];
   await emit('job-state', detail(), true);
   await expect(page.locator('.rm-current .is-done')).toHaveCount(1);
+  await missionLink.click();
   await expect(page.locator('.lo-step-success')).toHaveCount(1);
+  await monitorLink.click();
   assert.equal(reads.get(detailPath), 1, 'streamed step updates do not cause duplicate REST reads');
   detailDelay = 800; snapshotDelay = 250;
   await page.getByRole('button', { name: 'Làm mới', exact: true }).click();

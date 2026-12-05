@@ -76,7 +76,10 @@ try {
   await expect(page.locator('.rm-position')).toHaveCount(1);
   await expect(page.locator('.rm-current .rm-mission-title')).toContainText('Giao thuốc');
   await expect(page.locator('.lo-metrics')).toBeVisible();
-  await expect(page.locator('.lo-explorer')).not.toHaveAttribute('open', '');
+  const views = page.getByRole('navigation', { name: 'Màn hình vận hành' });
+  const monitorTab = views.getByRole('link', { name: 'Giám sát robot', exact: true });
+  await expect(monitorTab).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.lo-directory, .lo-detail--full')).toHaveCount(0);
   await expect(page.locator('.lo-metric strong')).toHaveText(['3', '2', '1', '1']);
   await expect(page.locator('.rm-robot-battery strong')).toHaveText('76%');
   await expect(page.locator('a.rm-robot-battery')).toHaveAttribute('href', `/admin/robots?tab=battery&robotId=${robotId}`);
@@ -134,9 +137,34 @@ try {
   }
 
   await page.locator('.lo-metric-red').click();
-  await expect(page.locator('.lo-explorer')).toHaveAttribute('open', '');
+  await expect(page.locator('.lo-directory')).toBeVisible();
+  await expect(page.locator('.rm-monitor')).toBeHidden();
   await expect(page.locator('.lo-groups button.is-active')).toContainText('Cần xử lý');
-  await page.locator('.lo-explorer > summary').click();
+  await page.setViewportSize({ width: 1536, height: 1120 });
+  await page.screenshot({ path: `${output}/jobs-desktop.png` });
+  await page.getByRole('textbox', { name: 'Tìm công việc' }).fill('Giao thuốc');
+  await page.locator('.lo-job-item').click();
+  const jobDetail = page.locator('.lo-detail--full');
+  await expect(page).toHaveURL(new RegExp('jobId=' + id(11)));
+  await expect(jobDetail).toBeVisible();
+  await expect(page.locator('.lo-directory')).toHaveCount(0);
+  await expect(jobDetail.locator('.lo-detail-context')).toBeVisible();
+  await expect(jobDetail.locator('.lo-detail-header h3')).toContainText('Giao thuốc');
+  const titleBounds = await jobDetail.locator('.lo-detail-header').boundingBox();
+  const workspaceBounds = await page.locator('.lo-workspace-bar').boundingBox();
+  assert.ok(Math.abs(titleBounds.width - workspaceBounds.width) <= 1, 'job detail uses the full workspace');
+  await page.screenshot({ path: `${output}/job-desktop.png` });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(jobDetail.getByRole('button', { name: 'Xử lý phục hồi', exact: true })).toBeVisible();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'job detail fits the mobile viewport');
+  await page.screenshot({ path: `${output}/job-mobile.png` });
+  await page.goBack();
+  await expect(page.getByRole('textbox', { name: 'Tìm công việc' })).toHaveValue('Giao thuốc');
+  await expect(page.locator('.lo-job-item.is-selected')).toBeVisible();
+  await page.locator('.lo-job-item').click();
+  await jobDetail.getByRole('link', { name: 'Quay lại danh sách', exact: true }).click();
+  await expect(page.locator('.lo-groups button.is-active')).toContainText('Cần xử lý');
+  await monitorTab.click();
   connected = false;
   await page.setViewportSize({ width: 1536, height: 1120 });
   await page.getByRole('button', { name: 'Làm mới', exact: true }).click();

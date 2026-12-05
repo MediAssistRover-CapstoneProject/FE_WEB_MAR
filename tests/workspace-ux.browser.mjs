@@ -55,6 +55,7 @@ try {
   await page.getByRole('heading', { name: 'Danh mục chưa có dữ liệu' }).waitFor();
   empty = false;
   await go('Live Operations');
+  await page.locator('.lo-views').getByRole('link', { name: 'Công việc', exact: true }).click();
   await page.locator('.lo-job-item').first().click();
   await page.getByText('Các bước đã ghi nhận', { exact: true }).waitFor();
   assert.equal(await page.locator('.lo-steps li').count(), 2);

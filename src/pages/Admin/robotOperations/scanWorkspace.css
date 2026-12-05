@@ -101,20 +101,11 @@
 .ro-embedded .rc-camera-card footer small { color: #8c9aae; font-size: 10px; }
 .ro-embedded .rc-camera-card footer button { padding: 5px 7px; font-size: 10px; }
 
-.ro-embedded .ro-drive-card { padding: 18px; }
-.ro-embedded .ro-drive-card > p { margin: 12px 0; color: #6e8097; font-size: 11px; }
-.ro-embedded .ro-drive-card .ro-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.ro-embedded .ro-drive-card > .ro-field { margin-top: 10px; }
-.ro-embedded .ro-drive.ro-drive-pad { gap: 7px; max-width: 260px; margin: 18px auto; padding: 12px; border: 1px solid #e9eff6; border-radius: 18px; background: #f7f9fc; }
-.ro-embedded .ro-drive-pad button { min-height: 49px; border-radius: 10px; padding: 7px 2px; background: #fff; color: #577492; font-size: 10px; box-shadow: 0 2px 3px #18355105; }
-.ro-embedded .ro-drive-pad .stop { background: #fff0f0; border-color: #f8d5d8; color: #d65b67; font-size: 10px; }
-.ro-embedded .ro-drive-pad .stop:hover:not(:disabled) { background: #ffe0e3; border-color: #f0a7af; }
-.ro-embedded .ro-drive-pad button:active:not(:disabled) { background: #2563eb; color: #fff; }
-.ro-embedded .ro-drive-card > small { display: block; color: #96a2b4; font-size: 10px; line-height: 1.7; }
-.ro-embedded .ro-drive-card > .ro-actions { padding-top: 16px; border-top: 1px solid #eaf0f6; margin-top: 16px; }
-.ro-embedded .ro-drive-card > .ro-actions .primary { background: #1b7f77; border-color: #1b7f77; min-height: 42px; }
-.ro-embedded .ro-drive-card > .ro-actions .primary:hover:not(:disabled) { background: #16675f; }
-.ro-embedded .ro-drive-card > .ro-muted { font-size: 10px; }
+.ro-embedded .ro-save-card { padding: 18px; }
+.ro-embedded .ro-save-card h3 { margin: 0; }
+.ro-embedded .ro-save-card .ro-actions { margin-top: 12px; }
+.ro-embedded .ro-save-card .primary { background: #1b7f77; border-color: #1b7f77; min-height: 42px; }
+.ro-embedded .ro-save-card .primary:hover:not(:disabled) { background: #16675f; }
 .ro-embedded .ro-autonomy-card { background: #fff; border-color: #e2e9f2; }
 .ro-embedded .ro-autonomy-card > p { margin: 14px 0; color: #6e8097; font-size: 12px; }
 .ro-embedded .ro-autonomy-card > .ro-field { max-width: 240px; }
@@ -139,9 +130,8 @@
   .ro-embedded .ro-job-status { grid-column: 1 / -1; order: 2; }
   .ro-embedded .ro-recovery { grid-column: 1 / -1; order: 3; }
   .ro-embedded .rc-camera-card { order: 4; }
-  .ro-embedded .ro-drive-card { grid-column: 2; grid-row: span 2; order: 5; }
-  .ro-embedded .ro-saved-map-action { order: 6; }
-  .ro-embedded .ro-autonomy-card { grid-column: 1 / -1; order: 7; }
+  .ro-embedded :is(.ro-save-card, .ro-saved-map-action) { order: 5; }
+  .ro-embedded .ro-autonomy-card { grid-column: 1 / -1; order: 6; }
   .ro-workspace.ro-embedded .ro-map-card .ro-preview.map { height: 420px; }
 }
 @media (max-width: 600px) {
@@ -163,7 +153,6 @@
   .ro-embedded .ro-session-actions { width: 100%; }
   .ro-embedded .ro-session-actions button { flex: 0 1 auto; }
   .ro-embedded .ro-columns { grid-template-columns: minmax(0, 1fr); }
-  .ro-embedded .ro-drive-card { grid-column: auto; grid-row: auto; }
   .ro-embedded .ro-card { border-radius: 13px; }
   .ro-embedded .ro-map-card .ro-map-heading { padding: 14px; gap: 10px; }
   .ro-embedded .ro-map-card .ro-map-heading h3 { font-size: 14px; }

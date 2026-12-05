@@ -39,9 +39,11 @@ chuyển sang chạy bộ test mới. Các fixture minh họa editor cũ bên d�
 
 ## Trang vận hành trực tiếp (03/11/2026)
 
-Trang `/admin/live-operations` dùng UI riêng: nhóm Đang hoạt động / Cần xử lý /
-Lịch sử; danh sách có tên quy trình, robot, điểm đến; tìm kiếm và lọc theo trạng thái,
-robot, quy trình, ngày. Chi tiết đưa lỗi và yêu cầu xác nhận lên trước tiến trình.
+Trang `/admin/live-operations` có hai mục Giám sát robot và Công việc.
+Danh sách chia theo Đang hoạt động, Cần xử lý và Lịch sử, với bộ lọc trạng thái,
+robot, quy trình và ngày. Mỗi công việc mở một màn hình chi tiết riêng, đưa lỗi
+và thao tác xác nhận lên trước tiến trình. Khi quay lại danh sách, bộ lọc và trang
+hiện tại được giữ trong phiên vận hành.
 Nhật ký tải trực tiếp và phân trang; phục hồi có bảng bằng chứng riêng.
 Các thao tác phụ thuộc trạng thái, quyền tài khoản và bước hiện tại.
 SSE đồng bộ cả danh sách và chi tiết; REST tự làm mới mỗi 15 giây, giữ dữ liệu
@@ -75,10 +77,9 @@ kiểm tra lại bước trước khi gửi xác nhận và robot thay đổi kh
 `/admin/map?stage=scan` dùng giao diện React cho các API quét của `mapping.html`:
 tạo mapping-job, theo dõi mapping-session/snapshot, ảnh map/camera, mapping-control
 và sự kiện lưu map. Chọn robot, tầng, quy trình đã phát hành và tên map trong
-“Thiết lập phiên quét”. Giữ nút để di chuyển; nhả, rời trang, đổi mục hoặc mất
-kết nối thì ngừng gia hạn và gửi lệnh dừng. Tay cầm hoặc tự quét đang giữ quyền
-điều khiển sẽ khóa nút di chuyển. Hiển thị phản hồi vật cản từ Pi; camera dùng
-phiên media của robot và có ảnh MQTT dự phòng khi dịch vụ camera không khả dụng.
+“Thiết lập phiên quét”. Trang có chế độ tự quét, camera và mục “Lưu bản đồ”.
+Thao tác lưu gửi yêu cầu dừng trước sự kiện lưu. Camera dùng phiên media của
+robot và có ảnh MQTT dự phòng khi dịch vụ camera không khả dụng.
 
 Workstations chỉ giữ Bản đồ máy chủ, Phát thông báo và Mô phỏng cục bộ; không nhúng
 giao diện quét map. Link cũ `/workstations?mode=mapping` chuyển đến trang quét trong
@@ -109,7 +110,7 @@ dropdown chọn map thứ hai hoặc thông báo tải danh mục BE. Nút “�
 cho phép đổi map; khu vực kích hoạt/công khai nằm dưới form và bản đồ.
 Phần xem trước có chiều cao giới hạn trên desktop/mobile.
 “Quét map mới” mở trực tiếp thiết lập robot/tầng/tên map/quy trình ngay trên
-trang Quét (`/admin/map?stage=scan`), cùng trạng thái, camera, điều khiển và lưu map.
+trang Quét (`/admin/map?stage=scan`), cùng trạng thái, camera, tự quét và lưu map.
 Form mặc định thu gọn, có nút Hiện/Ẩn chi tiết và tóm tắt lựa chọn; giữ dữ liệu
 khi đóng/mở và tự thu gọn sau khi tạo phiên. Cài đặt hệ thống
 giữ cấu hình vận hành, MQTT và lưu trữ; nguồn camera dự phòng đã được gỡ.
@@ -222,9 +223,9 @@ node tests/live-operations-design.browser.mjs
 ```
 
 The design check uses fully mocked APIs on an isolated Vite origin (default
-`http://127.0.0.1:5198`, override with `TEST_BASE_URL`). It checks the always-visible
-overview, opening the correct detail group from a metric, map/mission placement,
-connection loss and layouts at 390/1024/1536px without sending API mutations.
+`http://127.0.0.1:5198`, override with `TEST_BASE_URL`). It checks the monitor,
+opening the matching list from a metric, full-width job detail, returning to the
+filtered list, map/mission placement and layouts at 390/1024/1536px.
 On desktop, the current mission ends level with the map; the job queue spans
 the full monitor width beneath both columns, including when no mission is active.
 It also checks that a 20-step mission scrolls internally, including wheel input

@@ -38,7 +38,7 @@ await page.route('**/api/v1/**', async route => {
   const rows = data[name] || [];
   return reply({ content: rows, totalElements: rows.length, totalPages: 1, last: true });
 });
-const go = async section => { await page.goto(`http://127.0.0.1:5173/admin?screen=${encodeURIComponent(section)}`); await page.locator(section === 'Patrol' ? '.patrol-workspace' : section === 'Emergency Center' ? '.ec-header h2' : section === 'Live Operations' ? '.lo-header h2' : '.be-heading h2').first().waitFor(); };
+const go = async section => { await page.goto(`http://127.0.0.1:5173/admin?screen=${encodeURIComponent(section)}`); await page.locator(section === 'Patrol' ? '.patrol-workspace' : section === 'Emergency Center' ? '.ec-header h2' : section === 'Live Operations' ? '.lo-workspace-bar' : '.be-heading h2').first().waitFor(); };
 try {
   await go('Users & Roles');
   await page.locator('.be-records button').filter({ hasText: 'Nhân viên kiểm thử' }).click();
@@ -53,6 +53,7 @@ try {
   await dialog.getByRole('button', { name: 'Hoàn tất' }).click();
 
   await go('Live Operations');
+  await page.locator('.lo-views').getByRole('link', { name: 'Công việc', exact: true }).click();
   await page.locator('.lo-job-item').first().click();
   await page.getByRole('button', { name: 'Xác nhận bước hiện tại', exact: true }).click();
   await dialog.getByRole('button', { name: 'Xác nhận', exact: true }).click();

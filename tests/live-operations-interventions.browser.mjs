@@ -41,8 +41,17 @@ async function fixture() {
     if (path === '/api/v1/robots') return reply([{ robotId: id(2), robotName: 'MAR-01' }]);
     return reply({ content: [], totalPages: 0, last: true });
   });
-  const start = async () => { await page.goto(`${base}/admin/live-operations`); await page.getByText('Chi tiết công việc, lịch sử và xử lý', { exact: true }).click(); await page.locator('.lo-groups').waitFor(); };
-  const recovery = async () => { await page.locator('.lo-groups').getByRole('button', { name: /Cần xử lý/ }).click(); await page.getByRole('button', { name: 'Xử lý phục hồi', exact: true }).click(); await page.locator('.lo-recovery-actions').waitFor(); };
+  const start = async () => {
+    await page.goto(`${base}/admin/live-operations`);
+    await page.locator('.lo-views').getByRole('link', { name: 'Công việc', exact: true }).click();
+    await page.locator('.lo-groups').waitFor();
+  };
+  const recovery = async () => {
+    await page.locator('.lo-groups').getByRole('button', { name: /Cần xử lý/ }).click();
+    await page.locator('.lo-job-item').first().click();
+    await page.getByRole('button', { name: 'Xử lý phục hồi', exact: true }).click();
+    await page.locator('.lo-detail-content .lo-recovery-actions').waitFor();
+  };
   return { context, page, state, writes, reads, errors, start, recovery };
 }
 try {
@@ -90,8 +99,7 @@ try {
   assert.equal(await f.page.getByRole('button', { name: 'Xử lý phục hồi', exact: true }).count(), 0);
   await f.page.getByRole('button', { name: 'Xem trong lịch sử', exact: true }).click();
   await f.page.getByText('Trang 2/2', { exact: true }).waitFor();
-  assert.match(await f.page.locator('.lo-detail-kicker').innerText(), /JOB-UNDER-REVIEW/);
-  assert.equal(await f.page.locator('.lo-job-item.is-selected').count(), 1);
+  assert.match(await f.page.locator('.lo-job-item.is-selected').innerText(), /JOB-UNDER-REVIEW/);
   assert.deepEqual(f.errors, []); await f.context.close();
 
   // No MQTT operation: BE-orchestrated recovery must use the generic API,
@@ -119,7 +127,9 @@ try {
   const h = await fixture();
   h.state.job = { ...h.state.job, status: 'RUNNING' };
   h.state.steps = [{ ...h.state.steps[0], status: 'RUNNING', stepTypeSnapshot: 'HANDLE_PAYLOAD', startedAt: new Date().toISOString(), timeoutSecSnapshot: 180, resolvedInputsJson: { items: [{ itemCode: 'A', quantity: 1 }] } }];
-  await h.start(); await h.page.getByRole('button', { name: 'Xác nhận bước hiện tại', exact: true }).waitFor();
+  await h.start();
+  await h.page.locator('.lo-job-item').first().click();
+  await h.page.getByRole('button', { name: 'Xác nhận bước hiện tại', exact: true }).waitFor();
   await h.page.getByRole('button', { name: 'Xác nhận bước hiện tại', exact: true }).click();
   const confirm = h.page.getByRole('dialog'); await confirm.getByLabel('Tôi đã kiểm tra hàng đúng danh sách').check();
   h.state.job = { ...h.state.job, cancelCommandId: id(70), cancelRequestedAt: new Date().toISOString(), rowVersion: 2 };

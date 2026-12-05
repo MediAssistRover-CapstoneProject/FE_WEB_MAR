@@ -43,7 +43,8 @@ const fixture = async () => {
   });
   const start = async () => {
     await page.goto(`${base}/admin/live-operations`);
-    await page.locator('.lo-explorer > summary').click();
+    await page.locator('.lo-views').getByRole('link', { name: 'Công việc', exact: true }).click();
+    await page.locator('.lo-job-item').first().click();
     await page.locator('.lo-step').waitFor();
   };
   return { context, page, state, writes, reads, errors, start };
@@ -65,7 +66,7 @@ try {
   await f.page.getByRole('button', { name: 'Làm mới', exact: true }).click();
   await f.page.getByRole('button', { name: 'Xem trong lịch sử', exact: true }).waitFor();
   assert.equal(await f.page.locator('.lo-detail').count(), 1);
-  assert.match(await f.page.locator('.lo-groups .is-active').innerText(), /Đang hoạt động/);
+  assert.equal(await f.page.locator('.lo-directory').count(), 0);
   assert.match(await f.page.locator('.lo-detail-kicker').innerText(), /Thành công/);
   assert.equal(await f.page.getByRole('button', { name: 'Yêu cầu hủy', exact: true }).count(), 0);
   await f.page.getByRole('button', { name: 'Xem trong lịch sử', exact: true }).click();

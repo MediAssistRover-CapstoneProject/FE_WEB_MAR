@@ -52,8 +52,25 @@ await page.route('**/api/v1/**', async route => {
 
 try {
   await page.goto(`${base}/admin/live-operations`);
-  await page.locator('.lo-explorer > summary').click();
   const screen = page.getByRole('region', { name: 'Theo dõi công việc robot', exact: true });
+  const groups = screen.getByRole('navigation', { name: 'Nhóm công việc' });
+  const back = screen.getByRole('link', { name: 'Quay lại danh sách', exact: true });
+  const rows = screen.locator('.lo-job-item');
+  const openList = async () => {
+    if (await back.isVisible()) await back.click();
+    else if (!await groups.isVisible()) await screen.locator('.lo-views').getByRole('link', { name: 'Công việc', exact: true }).click();
+    await groups.waitFor();
+  };
+  const openGroup = async name => {
+    await openList();
+    await groups.getByRole('button', { name }).click();
+    await groups.getByRole('button', { name, pressed: true }).waitFor();
+  };
+  const openJob = async row => {
+    await openList();
+    await row.click();
+  };
+  await openJob(rows.filter({ hasText: 'JOB-RUNNING' }));
   await screen.getByRole('heading', { name: 'Giao thuốc đến phòng 305', exact: true }).waitFor();
   assert.equal(await screen.getByLabel('Tự cập nhật', { exact: true }).isChecked(), true);
   await page.waitForFunction(() => document.querySelector('.lo-live-status')?.textContent?.includes('theo dõi') || document.querySelector('.lo-live-status')?.textContent?.includes('gián đoạn'));
@@ -75,7 +92,7 @@ try {
   assert.ok(writes[0].key);
 
   // Queued assignment lists only available robots, and opening the form writes nothing.
-  await screen.locator('.lo-job-item').filter({ hasText: 'QUEUED' }).click();
+  await openJob(rows.filter({ hasText: 'JOB-QUEUED' }));
   await screen.getByRole('button', { name: 'Phân robot', exact: true }).click();
   await dialog.getByRole('combobox').waitFor();
   assert.equal(await dialog.getByRole('option', { name: 'MAR-01', exact: true }).count(), 0);
@@ -86,7 +103,7 @@ try {
   // A cancellation receipt is not displayed as a completed cancellation.
   running.cancelCommandId = id(900); running.cancelRequestedAt = '2026-11-03T03:05:00Z'; running.rowVersion = 2;
   await screen.getByRole('button', { name: 'Làm mới', exact: true }).click();
-  await screen.locator('.lo-job-item').filter({ hasText: 'UNNING' }).click();
+  await openJob(rows.filter({ hasText: 'JOB-RUNNING' }));
   await screen.getByText(/Đã gửi yêu cầu hủy. Chờ kết quả từ máy chủ và robot/).waitFor();
   assert.equal(await screen.getByRole('button', { name: 'Xác nhận bước hiện tại', exact: true }).count(), 0);
   assert.equal(await screen.getByRole('button', { name: 'Yêu cầu hủy', exact: true }).count(), 0);
@@ -94,7 +111,8 @@ try {
   delete running.cancelCommandId; delete running.cancelRequestedAt; running.rowVersion = 3;
 
   // Completed jobs show useful failures, no cancellation or assignment.
-  await screen.getByRole('navigation', { name: 'Nhóm công việc' }).getByRole('button', { name: /Lịch sử/ }).click();
+  await openGroup(/Lịch sử/);
+  await openJob(rows.first());
   await screen.locator('.lo-problem').getByText('Robot báo lệch khỏi điểm đích trong lúc căn chỉnh vị trí.', { exact: true }).waitFor();
   assert.equal(await screen.getByRole('button', { name: 'Yêu cầu hủy', exact: true }).count(), 0);
   assert.equal(await screen.getByRole('button', { name: 'Phân nhân viên', exact: true }).count(), 0);
@@ -133,18 +151,19 @@ try {
   assert.equal(await screen.locator('.lo-steps').getByText('Thứ tự thực hiện', { exact: true }).count(), 0);
   assert.ok(!(await screen.locator('.lo-steps').innerText()).includes('INTERNAL_DIAGNOSTIC_ONLY'));
   await page.screenshot({ path: `${output}/desktop-failed.png`, fullPage: true });
-  await screen.locator('.lo-job-item').nth(1).click();
+  await openJob(rows.nth(1));
   await screen.getByText('JOB-HISTORY-1', { exact: true }).waitFor();
   await screen.locator('.lo-steps').getByText('Thông tin bước', { exact: true }).click();
   await screen.locator('.lo-readable-facts').getByText('Robot báo đã đến điểm đích', { exact: true }).waitFor();
   assert.equal(await screen.locator('.lo-readable-facts').getByText('Nguyên nhân lỗi', { exact: true }).count(), 0);
   assert.equal(await screen.locator('.lo-readable-facts').getByText('Số lần thử', { exact: true }).count(), 0);
   assert.ok(!(await screen.locator('.lo-steps').innerText()).includes('INTERNAL_DIAGNOSTIC_ONLY'));
-  await screen.locator('.lo-job-item').first().click();
-  await screen.getByText('JOB-HISTORY-0', { exact: true }).waitFor();
+  await openList();
   await screen.getByRole('button', { name: 'Trang công việc sau', exact: true }).click();
   await screen.getByText('Trang 2/2', { exact: true }).waitFor();
   await screen.getByRole('button', { name: 'Trang công việc trước', exact: true }).click();
+  await openJob(rows.first());
+  await screen.getByText('JOB-HISTORY-0', { exact: true }).waitFor();
 
   // Journals load directly, paginate in human-facing page numbers and recover from errors.
   await screen.getByRole('button', { name: 'Nhật ký sự kiện', exact: true }).click();
@@ -200,7 +219,8 @@ try {
   await screen.locator('.lo-event-list > li').first().waitFor();
 
   // Recovery is separated from finished failure history.
-  await screen.getByRole('navigation', { name: 'Nhóm công việc' }).getByRole('button', { name: /Cần xử lý/ }).click();
+  await openGroup(/Cần xử lý/);
+  await openJob(rows.first());
   await screen.getByRole('button', { name: 'Xử lý phục hồi', exact: true }).click();
   await screen.getByRole('button', { name: 'Đối soát công việc', exact: true }).waitFor();
   assert.equal(await screen.getByRole('button', { name: 'Yêu cầu hủy', exact: true }).count(), 0);
@@ -208,10 +228,12 @@ try {
   await page.screenshot({ path: `${output}/desktop-recovery.png`, fullPage: true });
 
   // Late responses from a previous selection cannot replace the current job.
-  await screen.getByRole('navigation', { name: 'Nhóm công việc' }).getByRole('button', { name: /Đang hoạt động/ }).click();
+  await openGroup(/Đang hoạt động/);
   slowDetail = true;
-  await screen.locator('.lo-job-item').filter({ hasText: 'QUEUED' }).click();
-  await screen.locator('.lo-job-item').filter({ hasText: 'UNNING' }).click();
+  const queuedRequest = page.waitForRequest(request => new URL(request.url()).pathname === `/api/v1/jobs/${queued.jobId}`);
+  await openJob(rows.filter({ hasText: 'JOB-QUEUED' }));
+  await queuedRequest;
+  await openJob(rows.filter({ hasText: 'JOB-RUNNING' }));
   await page.waitForTimeout(800);
   assert.match(await screen.locator('.lo-detail-kicker').textContent(), /JOB-RUNNING/);
   slowDetail = false;
@@ -220,9 +242,9 @@ try {
   streamed = { ...running, status: 'RECOVERY_REQUIRED', rowVersion: 9 };
   await screen.getByLabel('Tự cập nhật', { exact: true }).uncheck();
   await screen.getByLabel('Tự cập nhật', { exact: true }).check();
-  await page.waitForFunction(() => ![...document.querySelectorAll('.lo-job-item')].some(item => item.textContent.includes('UNNING')));
-  await screen.getByRole('navigation', { name: 'Nhóm công việc' }).getByRole('button', { name: /Cần xử lý/ }).click();
-  await screen.locator('.lo-job-item').filter({ hasText: 'UNNING' }).click();
+  await screen.getByRole('button', { name: 'Mở nhóm hiện tại', exact: true }).click();
+  await groups.getByRole('button', { name: /Cần xử lý/ }).waitFor();
+  await openJob(rows.filter({ hasText: 'JOB-RUNNING' }));
   await screen.getByRole('button', { name: 'Xử lý phục hồi', exact: true }).waitFor();
 
   // Read failures keep the last successful list and explicitly mark it as stale.
@@ -234,7 +256,8 @@ try {
   await screen.getByText('Không thể làm mới công việc', { exact: true }).waitFor({ state: 'hidden' });
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await screen.getByRole('navigation', { name: 'Nhóm công việc' }).getByRole('button', { name: /Lịch sử/ }).click();
+  await openGroup(/Lịch sử/);
+  await openJob(rows.filter({ hasText: 'JOB-HISTORY-0' }));
   await screen.locator('.lo-problem').getByText('Robot báo lệch khỏi điểm đích trong lúc căn chỉnh vị trí.', { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, 'mobile layout must not overflow horizontally');
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -249,7 +272,7 @@ try {
   jobs = [...history]; streamed = null;
   await page.setViewportSize({ width: 1440, height: 1000 });
   await screen.getByRole('button', { name: 'Làm mới', exact: true }).click();
-  await screen.getByRole('navigation', { name: 'Nhóm công việc' }).getByRole('button', { name: /Đang hoạt động/ }).click();
+  await openGroup(/Đang hoạt động/);
   await screen.getByRole('heading', { name: 'Hiện không có công việc đang hoạt động', exact: true }).waitFor();
   await screen.getByRole('button', { name: 'Xem lịch sử', exact: true }).waitFor();
   await page.screenshot({ path: `${output}/desktop-empty-active.png`, fullPage: true });
@@ -263,14 +286,15 @@ try {
   running.rowVersion = 10;
   jobs = [running, queued];
   await screen.getByRole('button', { name: 'Làm mới', exact: true }).click();
+  await openJob(rows.filter({ hasText: 'JOB-RUNNING' }));
   await screen.getByRole('button', { name: 'Xác nhận bước hiện tại', exact: true }).waitFor();
   assert.equal(await screen.getByRole('button', { name: 'Phân nhân viên', exact: true }).count(), 0);
-  await screen.locator('.lo-job-item').filter({ hasText: 'QUEUED' }).click();
+  await openJob(rows.filter({ hasText: 'JOB-QUEUED' }));
   await screen.locator('.lo-detail-kicker').filter({ hasText: 'JOB-QUEUED' }).waitFor();
   assert.equal(await screen.getByRole('button', { name: 'Phân robot', exact: true }).count(), 0);
   failList = true;
   await page.reload();
-  await page.locator('.lo-explorer > summary').click();
+  await openList();
   await screen.getByRole('heading', { name: 'Chưa tải được danh sách công việc', exact: true }).waitFor();
   assert.equal(await screen.getByRole('heading', { name: 'Hiện không có công việc đang hoạt động', exact: true }).count(), 0);
   failList = false;
