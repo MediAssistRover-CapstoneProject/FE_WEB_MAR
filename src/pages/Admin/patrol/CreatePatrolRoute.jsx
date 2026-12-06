@@ -32,12 +32,14 @@ export default function CreatePatrolRoute({
     const count = inputs?.checkpoints?.length ?? initialCount ?? templates.find(item => templateId && item.workflowId === templateId)?.checkpointCount
       ?? templates.find(item => item.available && item.workflowId)?.checkpointCount ?? templates[0]?.checkpointCount ?? 0;
     const previous = attempt?.draft;
+    const defaultRobot = catalog.robots.find(robot => robot.robotCode?.trim().toLowerCase() === 'mar-v1');
     return {
       mapId: inputs?.map_id || fixedRoute?.mapId || catalog.maps.find(map => map.status === 'ACTIVE')?.mapId || '',
-      robotId: initialRobotId, checkpointCount: count, checkpoints: inputs?.checkpoints?.map(newPatrolPoint) ?? resizePatrolPoints([], count),
+      checkpointCount: count, checkpoints: inputs?.checkpoints?.map(newPatrolPoint) ?? resizePatrolPoints([], count),
       repeatCount: inputs?.patrol_repeat_count ?? 1, maxSpeedMps: inputs?.max_speed_mps ?? .25, timing: fixedRoute ? 'ONCE' : initialTiming,
       endsAt: '', intervalSec: 3600, cronExpression: '0 0 8 * * *',
       scheduleName: sourceRoute?.name || '', misfirePolicy: 'FIRE_ONCE', ...previous,
+      robotId: previous?.robotId ?? attempt?.body?.robotId ?? (initialRobotId || defaultRobot?.robotId || ''),
       startsAt: vietnamClock(attempt?.body?.startsAt ? Date.parse(attempt.body.startsAt) : Date.now() + 3600000),
       ...(attempt?.body?.endsAt && { endsAt: vietnamClock(Date.parse(attempt.body.endsAt)) }),
       priority: previous?.priority ?? attempt?.body?.priority ?? 5,
