@@ -103,7 +103,7 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
   const viewHeight = publishedView?.height ?? (maxY - minY + pad * 2) / zoom;
   const unit = Math.max(viewWidth / viewport.width, viewHeight / viewport.height);
   const pointRadius = geometry ? endpointRadius(Math.max(geometry.widthM, geometry.heightM)) : 0;
-  const stopRadius = Math.max(pointRadius, unit * 13);
+  const stopRadius = unit * 13;
   const pose = current?.loaded && !error ? patrolMapPose(snapshot, current.metadata, geometry, now) : null;
   const fit = () => { setZoom(1); setPan({ x: 0, y: 0 }); };
   const changeZoom = value => { setZoom(value); if (value === 1) setPan({ x: 0, y: 0 }); };
@@ -142,12 +142,16 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
           })}
           {route.slice(1).map((point, index) => visible(point) && visible(route[index]) && <line key={`leg-${index}`} data-patrol-leg={index + 1} x1={route[index].xM} y1={-route[index].yM} x2={point.xM} y2={-point.yM} stroke="#2f7df6" strokeWidth={unit * 2.5} strokeDasharray={`${unit * 5} ${unit * 5}`} strokeLinecap="round" opacity=".8" />)}
           {otherEndpoints.map(point => <g key={point.endpointId} transform={`translate(${point.xM} ${-point.yM})`} role={onEndpoint ? 'button' : undefined} tabIndex={onEndpoint ? 0 : undefined} aria-label={`Thêm ${label(point)} vào tuyến`} onClick={event => select(event, point)} onKeyDown={event => select(event, point)} className={onEndpoint ? 'pt-map-point-button' : undefined}>
-            <circle r={Math.max(pointRadius, unit * 8)} fill="transparent" /><circle r={pointRadius} fill="#fff" stroke="#8297b6" strokeWidth={1.8} vectorEffect="non-scaling-stroke" /><circle r={pointRadius * .3} fill="#8297b6" /><title>{label(point)}</title>
+            <circle r={Math.max(pointRadius, unit * 8)} fill="transparent" />
+            <circle className="pt-map-point-disc" r={pointRadius} fill="#fff" stroke="#8297b6" strokeWidth={1.8} vectorEffect="non-scaling-stroke" />
+            <circle r={pointRadius * .3} fill="#8297b6" /><title>{label(point)}</title>
           </g>)}
   </> : null;
   const routeMarkers = current?.loaded ? <>
           {route.filter(visible).map(point => <g key={`stop-${point.routeNumber}`} transform={`translate(${point.xM} ${-point.yM})`} role={onEndpoint ? 'button' : undefined} tabIndex={onEndpoint ? 0 : undefined} aria-label={`Điểm ${point.routeNumber}: ${label(point)}`} onClick={event => select(event, point)} onKeyDown={event => select(event, point)} className={onEndpoint ? 'pt-map-point-button' : undefined}>
-            <circle r={stopRadius * 1.6} fill={point.endpointId === targetEndpointId ? '#10b981' : '#2f7df6'} opacity=".14" /><circle r={stopRadius} fill={point.endpointId === targetEndpointId ? '#159577' : '#2f7df6'} stroke="#fff" strokeWidth={1.8} vectorEffect="non-scaling-stroke" /><text y={unit * .5} transform={published ? `rotate(${-geometry.originYawRad * 180 / Math.PI - (published.document.rotationDegrees || 0)})` : undefined} textAnchor="middle" dominantBaseline="central" fontFamily="inherit" fontWeight="700" fontSize={Math.max(unit * 12, stopRadius * .9)} fill="#fff" pointerEvents="none">{point.routeNumber}</text><title>{point.routeNumber}. {label(point)}</title>
+            <circle r={stopRadius * 1.6} fill={point.endpointId === targetEndpointId ? '#10b981' : '#2f7df6'} opacity=".14" />
+            <circle className="pt-map-point-disc" r={stopRadius} fill={point.endpointId === targetEndpointId ? '#159577' : '#2f7df6'} stroke="#fff" strokeWidth={1.8} vectorEffect="non-scaling-stroke" />
+            <text y={unit * .5} transform={published ? `rotate(${-geometry.originYawRad * 180 / Math.PI - (published.document.rotationDegrees || 0)})` : undefined} textAnchor="middle" dominantBaseline="central" fontFamily="inherit" fontWeight="700" fontSize={unit * 12} fill="#fff" pointerEvents="none">{point.routeNumber}</text><title>{point.routeNumber}. {label(point)}</title>
           </g>)}
           {pose && <g data-patrol-robot="" transform={`translate(${pose.xM} ${-pose.yM}) rotate(${-pose.yawRad * 180 / Math.PI})`}><MapRobotMarker length={unit * 32} live={pose.live}/><title>{robotName || 'Robot'} · {pose.live ? 'Vị trí trực tiếp' : 'Vị trí gần nhất, chưa cập nhật'}</title></g>}
 

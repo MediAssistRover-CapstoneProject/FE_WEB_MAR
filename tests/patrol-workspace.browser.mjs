@@ -421,6 +421,14 @@ try {
   await create.getByLabel('Tên tuyến', { exact: true }).fill('Tuần tra kiểm thử theo thứ tự');
   await create.getByRole('button', { name: 'Thêm Sảnh tiếp đón vào tuyến', exact: true }).click();
   await expect(create.getByLabel('Điểm đến 1')).toHaveValue(endpoints[0].endpointId);
+  const stopMarker = create.getByRole('button', { name: 'Điểm 1: Sảnh tiếp đón', exact: true });
+  const marker = await stopMarker.evaluate(node => {
+    const disc = node.querySelector('.pt-map-point-disc');
+    const matrix = disc.getScreenCTM();
+    return { diameter: 2 * disc.r.baseVal.value * Math.hypot(matrix.a, matrix.b), filter: getComputedStyle(node).filter };
+  });
+  assert.ok(marker.diameter >= 24 && marker.diameter <= 28, 'Selecting a stop keeps its marker near 26 CSS pixels');
+  assert.equal(marker.filter, 'none', 'The hovered marker does not apply a filter to its SVG group');
   const layerOrder = await create.locator('.pt-map-svg').evaluate(svg => {
     const available = svg.querySelector('[aria-label="Thêm Phòng chờ vào tuyến"]');
     const room = [...svg.querySelectorAll('text')].find(node => node.textContent === 'Phòng tiếp đón');
