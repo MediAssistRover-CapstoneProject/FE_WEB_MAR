@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { getSession } from '../../../shared/session/session.js';
 import { callBackend } from '../../../features/facility/operationalCatalog.js';
 import { watchJob } from '../../../features/operations/jobStream.js';
@@ -11,16 +11,17 @@ import SchemaFields from './SchemaFields.jsx';
 import RecordDetails, { displayValue } from './RecordDetails.jsx';
 import ListFilters from './ListFilters.jsx';
 import OperationsReport from '../monitoring/OperationsReport.jsx';
+import RobotList from '../robotOperations/RobotList.jsx';
 import { DataSource, EmptyRecords, JobSteps, RecordSummary, WorkspaceIntro, enhancedSection, resourceHints } from './WorkspaceOverview.jsx';
 import { OperationDialog } from './OperationDialog.jsx';
 import { unwrap, paths, paramsSchema, sensitiveAction, write } from './resourceFields.js';
 import './resources.css';
 import './presentation.css';
 import './workspaceOverview.css';
-import '../robotOperations/robotSetup.css';
 
 const filters = op => op.parameters.filter(p => p.in === 'query' && !['page', 'size'].includes(p.name));
 const keyFor = (r, row) => unwrap(row)?.[r.idField];
+const robotDetailActions = new Set(['PUT /api/v1/robots/{id}', 'GET /api/v1/robots/{id}/status-history']);
 
 export default function ResourceWorkspace({ section }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -102,9 +103,31 @@ function ResourcePanel({ resource, role }) {
   const open = op => setAction({ op, row: selectedData || selected, bindings: rowPaths(resource, selectedData || selected, parent) });
   const resetFilters = () => { setQuery({}); setApplied({}); setPage(0); setError(''); };
   const hasFilters = Object.values(applied).some(value => value != null && value !== '');
+  const dialog = action && <OperationDialog key={action.op.key} {...action} resource={resource} role={role} onClose={() => setAction(null)} onSaved={() => setRevision(v => v + 1)} />;
+  if (resource.id === 'robots') {
+    const create = globalOps.find(op => op.method === 'POST' && op.path === resource.root);
+    const hasNext = data?.totalPages != null ? page + 1 < data.totalPages : rows?.length === 20;
+    return <>
+      <RobotList robots={rows} loading={loading} error={error} role={role}
+        statuses={filters(listOp).find(param => param.name === 'status').schema.enum}
+        status={applied.status || ''} onStatusChange={status => { setApplied(status ? { status } : {}); setPage(0); }}
+        onReload={() => setRevision(v => v + 1)} onCreate={create && (() => setAction({ op: create, row: null, bindings: {} }))}
+        selectedId={selectedId} onSelect={setSelected}
+        page={page} totalPages={data?.totalPages} hasNext={hasNext} onPageChange={setPage}>
+        {detailError ? <p role="alert" className="be-error">{detailError}</p>
+          : detail && detail.robotId === selectedId ? <>
+            <details className="robot-info"><summary>Thông tin thiết bị</summary><RecordDetails value={detail} /></details>
+            <div className="be-actions" role="group" aria-label="Thao tác với robot">
+              {itemOps.filter(op => robotDetailActions.has(op.key)).map(op =>
+                <button key={op.key} type="button" onClick={() => open(op)}>{actionLabel(op)}</button>)}
+            </div>
+          </> : <p role="status">Đang tải chi tiết…</p>}
+      </RobotList>
+      {dialog}
+    </>;
+  }
   return <>
     <header className="be-heading"><div><h2>{resource.title}</h2><p>{resourceHints[resource.id] || resource.description || (resource.id === 'retention' ? 'Mỗi mục là một chính sách lưu trữ cho một nhóm dữ liệu, không phải số bản ghi đang lưu.' : `Quản lý dữ liệu và thao tác của ${resource.title.toLowerCase()}.`)}</p></div><div className="be-actions"><button type="button" disabled={loading || !parentReady} onClick={() => setRevision(v => v + 1)}>Tải lại</button>{globalOps.map(op => <button type="button" key={op.key} disabled={!parentReady} className={write(op) ? 'primary' : ''} onClick={() => open(op)}>{actionLabel(op)}</button>)}</div></header>
-    {resource.id === 'robots' && role === 'ADMIN' && <div className="rsu-entry"><p>Chọn bản đồ và xác nhận vị trí robot trước khi đưa vào vận hành.</p><Link className="rsu-entry-link" to={`/admin/robot-setup${selectedId ? `?robotId=${encodeURIComponent(selectedId)}` : ''}`}>Thiết lập vận hành ↗</Link></div>}
     {enhanced && <DataSource loading={loading} error={error} loadedAt={loadedAt} total={data?.totalElements ?? rows?.length} parentReady={parentReady} />}
     {listPaths.length > 0 && <div className="be-card"><SchemaFields schema={paramsSchema(listPaths)} value={parent} onChange={next => { setParent(next); setPage(0); }} context={{ role }} /></div>}
     {filters(listOp).length > 0 && <ListFilters resource={resource} schema={paramsSchema(filters(listOp))} value={query} applied={applied} onChange={setQuery} role={role} onApply={() => { try { setApplied(prepareValue(query, paramsSchema(filters(listOp)))); setPage(0); setError(''); } catch (e) { setError(e.message); } }} onReset={() => { setQuery({}); setApplied({}); setPage(0); setError(''); }} />}
@@ -125,7 +148,7 @@ function ResourcePanel({ resource, role }) {
       {enhanced ? <><RecordSummary row={row} resource={resource} />{resource.id === 'jobs' && <JobSteps detail={selectedData} />}<details className="be-full-record"><summary>Toàn bộ thông tin bản ghi</summary><RecordDetails value={selectedData} /></details></> : <RecordDetails value={selectedData} />}
     </> : <div className="be-empty"><h3>Chọn một mục trong danh sách</h3><p>Thông tin và các thao tác phù hợp sẽ xuất hiện tại đây.</p></div>}</section></div>}
     {singleton && <section className={resource.id === 'reports' ? '' : 'be-card'}><div className="be-actions">{itemOps.filter(eligible).map(op => <button key={op.key} onClick={() => open(op)}>{actionLabel(op)}</button>)}</div>{resource.id === 'reports' ? <OperationsReport value={data} /> : <RecordDetails value={data} />}</section>}
-    {action && <OperationDialog key={action.op.key} {...action} resource={resource} role={role} onClose={() => setAction(null)} onSaved={() => setRevision(v => v + 1)} />}
+    {dialog}
   </>;
 }
 

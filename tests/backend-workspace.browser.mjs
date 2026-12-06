@@ -69,6 +69,10 @@ try {
   // Smoke each role-appropriate resource, including empty collections.
   for (const section of new Set(resources.filter(r => !r.staffOnly).map(r => r.section))) {
     await go(section);
+    if (section === 'Robot Status') {
+      await page.getByRole('combobox', { name: 'Lọc theo trạng thái robot' }).waitFor();
+      continue;
+    }
     // Patrol is now a local route designer, covered by patrol.browser.mjs.
     if (section === 'Patrol' || section === 'Live Operations' || section === 'Emergency Center') {
       await page.locator(section === 'Patrol' ? '.patrol-workspace' : section === 'Emergency Center' ? '.ec-page' : '.lo-page').waitFor();

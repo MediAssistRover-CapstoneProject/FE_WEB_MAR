@@ -51,7 +51,11 @@ await page.route('**/*', async route => {
   const sessionJson = () => json({ ...session, observedAt: new Date().toISOString() });
   const rows = content => json({ content, totalPages: 1, last: true });
   if (method === 'GET') {
-    if (path === '/api/v1/robots') return rows([{ robotId, robotName: 'MAR-01', robotCode: 'MAR-01', status: 'IDLE', batteryPercent: 86 }, { robotId: id(9), robotName: 'MAR-02', status: 'IDLE' }]);
+    if (path === '/api/v1/robots') {
+      const robots = [{ robotId, robotName: 'MAR-01', robotCode: 'MAR-01', status: 'IDLE', batteryPercent: 86 }, { robotId: id(9), robotName: 'MAR-02', status: 'IDLE' }];
+      const status = url.searchParams.get('status');
+      return rows(robots.filter(robot => !status || robot.status === status));
+    }
     if (path === `/api/v1/robots/${robotId}`) return json({ robotId, robotName: 'MAR-01', robotCode: 'MAR-01', status: 'IDLE', batteryPercent: 86 });
     if (path === '/api/v1/maps') return rows(maps);
     if (path === '/api/v1/endpoints') return rows([endpoint]);
@@ -109,9 +113,36 @@ async function chooseSeed() {
 await mkdir('.workstation-build/robot-setup', { recursive: true });
 try {
   await page.goto(`${base}/admin/robots`);
-  await page.locator('.be-records button').first().click();
-  await expect(page.getByRole('link', { name: 'Thiết lập vận hành ↗', exact: true })).toHaveAttribute('href', `/admin/robot-setup?robotId=${robotId}`);
-  await page.getByRole('link', { name: 'Thiết lập vận hành ↗', exact: true }).click();
+  const robotRow = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'MAR-01', exact: true }) });
+  const details = robotRow.getByRole('button', { name: 'Chi tiết MAR-01' });
+  const actions = robotRow.getByRole('group', { name: 'Thao tác với robot' });
+  await expect(robotRow.getByText('86%')).toBeVisible();
+  await expect(details).toHaveAttribute('aria-expanded', 'false');
+  await expect(actions).toHaveCount(0);
+  await expect(button('Trang sau')).toHaveCount(0);
+  await details.click();
+  await expect(actions.getByRole('button')).toHaveText(['Chỉnh sửa thông tin', 'Lịch sử trạng thái']);
+  await actions.getByRole('button', { name: 'Chỉnh sửa thông tin' }).click();
+  await expect(page.getByRole('dialog', { name: 'Chỉnh sửa thông tin' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await actions.getByRole('button', { name: 'Lịch sử trạng thái' }).click();
+  await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === `/api/v1/robots/${robotId}/status-history` && response.ok()),
+    button('Xem kết quả').click(),
+  ]);
+  await button('Hoàn tất').click();
+  await expect(robotRow.getByText('Mã robot', { exact: true })).toBeHidden();
+  await robotRow.getByText('Thông tin thiết bị').click();
+  await expect(robotRow.getByText('Mã robot', { exact: true })).toBeVisible();
+  await details.click();
+  await expect(actions).toHaveCount(0);
+  const filter = page.getByRole('combobox', { name: 'Lọc theo trạng thái robot' });
+  await filter.selectOption('OFFLINE');
+  await expect(page.getByText('Không có robot ở trạng thái này.')).toBeVisible();
+  await filter.selectOption('');
+  const setupLink = robotRow.getByRole('link', { name: 'Thiết lập vận hành ↗', exact: true });
+  await expect(setupLink).toHaveAttribute('href', `/admin/robot-setup?robotId=${robotId}`);
+  await setupLink.click();
   await expect(page.getByRole('heading', { name: 'Thiết lập vận hành', exact: true, level: 2 })).toBeVisible();
   await expect(page.locator('.sidebar .nav-item').filter({ hasText: 'Thiết lập vận hành' })).toHaveAttribute('aria-current', 'page');
   await expect(button('Mở phiên vận hành')).toBeEnabled();
@@ -424,6 +455,8 @@ try {
   await page.goto(`${base}/admin/robot-setup`);
   await page.waitForURL('**/admin/robots');
   await expect(page.getByRole('link', { name: /Thiết lập vận hành/ })).toHaveCount(0);
+  await details.click();
+  await expect(actions.getByRole('button')).toHaveText(['Lịch sử trạng thái']);
   await page.getByRole('button', { name: 'Mở menu', exact: true }).click();
   await page.locator('.sidebar-group-toggle').filter({ hasText: 'Robot' }).click();
   await expect(page.locator('.sidebar .nav-item').filter({ hasText: 'Thiết lập vận hành' })).toHaveCount(0);
