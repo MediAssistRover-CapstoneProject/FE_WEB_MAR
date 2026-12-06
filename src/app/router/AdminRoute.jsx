@@ -14,6 +14,7 @@ export default function AdminRoute() {
   const legacy = screenSlug ? null : requested;
   const role = getSession()?.account?.role;
 
+  if (screenSlug === 'notifications' || legacy === 'Notifications') return <Navigate to="/admin" replace />;
   if (screenSlug === 'ai-test' || legacy === 'AI Test') return <Navigate to="/admin/voice-scripts" replace />;
   if (screenSlug === 'missions' || legacy === 'Missions') return <Navigate to="/admin/live-operations" replace />;
   if (screenSlug === 'workflow-catalog' || legacy === 'Workflow Management') {

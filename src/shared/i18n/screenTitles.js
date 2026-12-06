@@ -1,5 +1,4 @@
 export const screenTitles = {
-  Notifications: 'Thông báo',
   'History & Replay': 'Lịch sử giám sát',
   'Robot Setup': 'Thiết lập vận hành',
   'Facility Management': 'Thông tin bệnh viện', 'Workflow Management': 'Quản lý quy trình', 'Workflow Dispatch': 'Điều phối quy trình', 'Staff Shifts': 'Ca trực',

@@ -9,5 +9,5 @@ export const navigationGroups = [
 ];
 
 export function isAdminScreen(screen) {
-  return screen === 'Notifications' || navigationGroups.some(([, items]) => items.includes(screen));
+  return navigationGroups.some(([, items]) => items.includes(screen));
 }

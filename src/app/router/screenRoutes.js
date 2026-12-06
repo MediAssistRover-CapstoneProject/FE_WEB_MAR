@@ -8,7 +8,6 @@ const screenRoutes = {
   'Staff Shifts': '/admin/staff-shifts',
   'Robot Status': '/admin/robots',
   'Robot Setup': '/admin/robot-setup',
-  Notifications: '/admin/notifications',
   Alerts: '/admin/alerts',
   'History & Replay': '/admin/history-replay',
   Analytics: '/admin/analytics',
@@ -27,6 +26,12 @@ const slugToScreen = Object.fromEntries(Object.entries(screenRoutes)
 export function pathForScreen(screen) {
   const canonicalScreen = screen === 'Public Catalog' ? 'Facility Management' : screen === 'Workflow Management' ? 'Workflows' : screen;
   return canonicalScreen === 'Workflows' ? '/workflow' : screenRoutes[canonicalScreen] || '/admin';
+}
+
+export function notificationDetailPath({ kind, id }) {
+  const incident = kind === 'incident';
+  const query = new URLSearchParams(incident ? { incidentId: id } : { status: 'ALL', alertId: id });
+  return pathForScreen(incident ? 'Emergency Center' : 'Alerts') + '?' + query;
 }
 
 export function screenForSlug(slug) {

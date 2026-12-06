@@ -52,7 +52,7 @@ export default function AdminSidebar({ active }) {
   const groups = navigationGroups
     .map(([group, items]) => [group, items.filter(item => item !== 'My Account' && (role === 'ADMIN' || !adminOnly.has(item)))])
     .filter(([, items]) => items.length);
-  const activeGroup = ['My Account', 'Notifications'].includes(active) ? null : groups.find(([, items]) => items.includes(active))?.[0] ?? groups[0]?.[0];
+  const activeGroup = active === 'My Account' ? null : groups.find(([, items]) => items.includes(active))?.[0] ?? groups[0]?.[0];
   const [expanded, setExpanded] = useState(activeGroup);
   const [mobileOpen, setMobileOpen] = useState(false);
 
