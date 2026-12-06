@@ -9,6 +9,17 @@
   border: 1px solid #e1eaf5;
   border-radius: 11px;
 }
+.um-patrol-robots {
+  min-width: 0;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--um-line);
+  border-radius: 9px;
+}
+.um-patrol-robots legend { padding: 0 4px; font-size: 13px; font-weight: 600; }
+.um-patrol-robots p { margin: 4px 0; color: #586e87; }
+.um-patrol-options { max-height: 180px; overflow: auto; }
+.um-patrol-options label { display: flex; align-items: center; gap: 9px; min-height: 36px; cursor: pointer; overflow-wrap: anywhere; }
 .um-face-review-heading,
 .um-face-review-actions {
   display: flex;

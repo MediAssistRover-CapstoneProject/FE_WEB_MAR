@@ -31,7 +31,7 @@ export function filterStaff(members, { search = '', status = '', department = ''
 
 export function staffFingerprint(member) {
   const a = member.account || {};
-  return JSON.stringify([member.staffProfileId, member.active, member.staffCode, member.departmentCode, member.jobTitle, member.contactExtension, member.url, a.accountId, a.role, a.status, a.username, a.fullName, a.email, a.phone, a.mustChangePassword, a.updatedAt]);
+  return JSON.stringify([member.staffProfileId, member.active, member.staffCode, member.departmentCode, member.jobTitle, member.contactExtension, member.url, a.accountId, a.role, a.status, a.username, a.fullName, a.email, a.phone, a.mustChangePassword, a.updatedAt, [...(a.patrolScheduleRobotIds || [])].sort()]);
 }
 
 export function passwordError(value) {

@@ -3,6 +3,7 @@ import { callBackend } from '../../../shared/api/contractRequest.js';
 import { prepareBody } from '../../../shared/api/contract.js';
 import { passwordError, staffActions, staffDisplayName, staffError, staffFingerprint } from '../../../features/admin/staff/staffManagement.js';
 import { STAFF_IMAGE_ACCEPT, staffImageError, uploadStaffImage } from '../../../features/admin/staff/staffImages.js';
+import PatrolRobotField from './PatrolRobotField.jsx';
 
 export function Dialog({ title, description, busy, onClose, children }) {
   const ref = useRef(null), titleId = useId();
@@ -21,6 +22,8 @@ function PasswordField({ label, value, onChange, reveal = true, wide = false }) 
 export function StaffForm({ member, actorId, onClose, onSaved, onRefresh }) {
   const [form, setForm] = useState(() => ({ username: '', temporaryPassword: '', fullName: member?.account?.fullName || '', email: member?.account?.email || '', phone: member?.account?.phone || '', staffCode: member?.staffCode || '', departmentCode: member?.departmentCode || '', jobTitle: member?.jobTitle || '', url: member?.url || '' }));
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const originalPatrolIds = member?.account?.patrolScheduleRobotIds || [];
+  const [patrolIds, setPatrolIds] = useState(originalPatrolIds);
   const [imageFile, setImageFile] = useState(null), [imageError, setImageError] = useState(''), [preview, setPreview] = useState(''), [uploading, setUploading] = useState(false);
   const imageInput = useRef(null);
   useEffect(() => {
@@ -47,6 +50,13 @@ export function StaffForm({ member, actorId, onClose, onSaved, onRefresh }) {
       if (member && !staffActions(member, actorId).edit) throw Error('Nhân viên này không còn ở trạng thái cho phép chỉnh sửa.');
       const key = member ? 'PUT /api/v1/admin/staff/{id}' : 'POST /api/v1/admin/staff';
       const input = Object.fromEntries(['fullName', 'email', 'phone', 'staffCode', 'departmentCode', 'jobTitle', 'url'].map(name => [name, form[name].trim()]));
+      if (member) {
+        input.contactExtension = member.contactExtension;
+        if (patrolIds.length !== originalPatrolIds.length || patrolIds.some(id => !originalPatrolIds.includes(id))) {
+          if (patrolIds.length > 100) throw Error('Mỗi nhân viên được chọn tối đa 100 robot tuần tra.');
+          input.patrolScheduleRobotIds = patrolIds;
+        }
+      }
       if (!member) { input.username = form.username.trim(); input.temporaryPassword = form.temporaryPassword; }
       const body = prepareBody(key, input);
       lock.current = true; setBusy(true);
@@ -82,6 +92,7 @@ export function StaffForm({ member, actorId, onClose, onSaved, onRefresh }) {
         <label className="um-field"><span>Số điện thoại</span><input type="tel" maxLength={32} value={form.phone} onChange={e => set('phone', e.target.value)} /></label>
         <label className="um-field"><span>Mã khoa</span><input maxLength={64} value={form.departmentCode} onChange={e => set('departmentCode', e.target.value)} placeholder="Ví dụ: KHOA01" /></label>
         <label className="um-field"><span>Chức danh</span><input maxLength={100} value={form.jobTitle} onChange={e => set('jobTitle', e.target.value)} /></label>
+        {member && <PatrolRobotField originalIds={originalPatrolIds} selectedIds={patrolIds} onChange={setPatrolIds} />}
         <div className="um-image-picker um-wide">
           <div className="um-image-preview">{preview || form.url ? <img src={preview || form.url} alt="Ảnh nhân viên xem trước" /> : <span>Chưa có ảnh</span>}</div>
           <div className="um-image-controls">

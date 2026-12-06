@@ -73,7 +73,12 @@ async function fixture(role = 'ADMIN', options = {}) {
       }
       const row = state.rows.find(row => path.includes(row.staffProfileId) || path.includes(row.account.accountId));
       if (!row) return reply({ message: 'Missing fixture member' }, 404);
-      if (req.method() === 'PUT') { for (const key of ['fullName', 'email', 'phone']) row.account[key] = body[key]; for (const key of ['staffCode', 'departmentCode', 'jobTitle', 'contactExtension', 'url']) row[key] = body[key]; return reply(row); }
+      if (req.method() === 'PUT') {
+        for (const key of ['fullName', 'email', 'phone']) row.account[key] = body[key];
+        for (const key of ['staffCode', 'departmentCode', 'jobTitle', 'contactExtension', 'url']) row[key] = body[key];
+        if (body.patrolScheduleRobotIds) row.account.patrolScheduleRobotIds = body.patrolScheduleRobotIds;
+        return reply(row);
+      }
       if (req.method() === 'DELETE') {
         if (!body?.reason || body.reason.trim().length < 5) return reply({ message: 'Invalid JSON or enum value' }, 400);
         row.active = false; row.account.status = 'INACTIVE'; return reply(row);
@@ -87,6 +92,12 @@ async function fixture(role = 'ADMIN', options = {}) {
     }
     reads.push(path + url.search);
     if (path === '/api/v1/auth/me') return reply(account);
+    if (path === '/api/v1/robots') return state.failRobots ? reply({ message: 'Unavailable' }, 503) : reply({ last: true, content: [
+      { robotId: id(701), robotName: 'mar-v1', robotCode: 'mar-v1', status: 'OFFLINE' },
+      { robotId: id(702), robotName: 'mar-v2', status: 'IDLE' },
+      { robotId: id(703), robotName: 'Robot ảo', model: 'VIRTUAL_AI' },
+      { robotId: id(704), robotName: 'Robot cũ', status: 'RETIRED' },
+    ] });
     if (path === '/api/v1/admin/staff') {
       if (state.failList) return reply({ message: 'Danh sách nhân viên tạm gián đoạn' }, 503);
       const page = Number(url.searchParams.get('page') || 0), size = Number(url.searchParams.get('size') || 20), rows = state.rows.filter(row => row.active || url.searchParams.get('includeDeleted') === 'true').sort((a, b) => a.staffCode.localeCompare(b.staffCode));
@@ -100,6 +111,59 @@ async function fixture(role = 'ADMIN', options = {}) {
   const row = n => page.locator(`[data-staff-id="${id(n)}"]`);
   const select = async n => { await row(n).getByRole('button', { name: /^Xem hồ sơ/ }).click(); await page.locator('.um-profile').waitFor(); };
   return { context, page, reads, writes, errors, uploads, state, start, row, select };
+}
+
+async function verifyPatrolPermissions() {
+  const f = await fixture();
+  const dialog = f.page.getByRole('dialog');
+  const group = dialog.getByRole('group', { name: 'Robot được phép tuần tra' });
+  const robot = group.getByRole('checkbox', { name: 'mar-v1', exact: true });
+  const other = group.getByRole('checkbox', { name: 'mar-v2', exact: true });
+  const edit = () => f.page.getByRole('button', { name: 'Chỉnh sửa hồ sơ', exact: true }).click();
+  async function save() {
+    await dialog.getByRole('button', { name: 'Lưu thay đổi' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    return f.writes.at(-1).body;
+  }
+  try {
+    f.state.rows[0].account.patrolScheduleRobotIds = [id(702)];
+    await f.start();
+    await edit();
+    await robot.waitFor();
+    assert.equal(await group.getByRole('checkbox').count(), 2);
+    assert.equal(await other.isChecked(), true);
+    await robot.check();
+    const granted = await save();
+    assert.deepEqual(granted.patrolScheduleRobotIds, [id(702), id(701)]);
+    assert.equal(granted.contactExtension, '101');
+    assert.ok(!('batteryTestRobotIds' in granted));
+    assert.equal(f.writes.at(-1).path, `/api/v1/admin/staff/${id(1)}`);
+    await edit();
+    assert.equal(await robot.isChecked(), true);
+    await other.uncheck();
+    await robot.uncheck();
+    assert.deepEqual((await save()).patrolScheduleRobotIds, []);
+    await edit();
+    assert.equal(await robot.isChecked(), false);
+    await robot.check();
+    f.state.rows[0].account.patrolScheduleRobotIds = [id(702)];
+    await dialog.getByRole('button', { name: 'Lưu thay đổi' }).click();
+    await dialog.getByRole('alert').filter({ hasText: 'Hồ sơ đã thay đổi' }).waitFor();
+    assert.equal(f.writes.length, 2);
+    await dialog.getByRole('button', { name: 'Đóng biểu mẫu' }).click();
+    f.state.failRobots = true;
+    await edit();
+    await group.getByRole('alert').waitFor();
+    await dialog.getByLabel('Chức danh').fill('Điều dưỡng trưởng');
+    assert.ok(!('patrolScheduleRobotIds' in await save()));
+    assert.deepEqual(f.state.rows[0].account.patrolScheduleRobotIds, [id(702)]);
+    await edit();
+    await group.getByRole('alert').waitFor();
+    f.state.failRobots = false;
+    await group.getByRole('button', { name: 'Thử lại' }).click();
+    assert.equal(await other.isChecked(), true);
+    assert.deepEqual(f.errors, []);
+  } finally { await f.context.close(); }
 }
 
 async function verifyAvatarReview() {
@@ -185,6 +249,7 @@ async function verifyAvatarReview() {
 }
 
 try {
+  await verifyPatrolPermissions();
   await verifyAvatarReview();
   const f = await fixture(); await f.start();
   const detail = f.page.locator('.um-detail');

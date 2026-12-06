@@ -44,7 +44,7 @@ export const requestOverrides = {
   'POST /api/v1/jobs/{jobId}/operations/{jobStepId}/reconcile': object({ commandId: uuid, operationKey: str(150, { minLength: 1 }), transportSessionId: uuid, evidence: enumeration('PI_STOP_CONFIRMED', 'STAFF_INSPECTED_STOP', 'COMMAND_NOT_ACCEPTED'), confirmedStopped: { ...bool, const: true }, outcome: enumeration('RESUME_AS_FAILED', 'CONFIRM_CANCELLED'), note: str(2000, { minLength: 1 }) }, ['commandId', 'operationKey', 'transportSessionId', 'evidence', 'confirmedStopped', 'outcome', 'note']),
   'POST /api/v1/mapping-jobs': object({ workflowId: uuid, robotId: uuid, floorId: uuid, mapName: str(160) }, ['workflowId', 'robotId', 'floorId', 'mapName']),
   'POST /api/v1/admin/staff': object({ username: str(100, { minLength: 4, pattern: '^[a-zA-Z0-9._-]+$' }), temporaryPassword: str(72, { minLength: 8, format: 'password' }), ...staff }, ['username', 'temporaryPassword', 'fullName', 'email', 'staffCode']),
-  'PUT /api/v1/admin/staff/{id}': object(staff, ['fullName', 'email', 'staffCode']),
+  'PUT /api/v1/admin/staff/{id}': object({ ...staff, patrolScheduleRobotIds: { type: 'array', items: uuid, maxItems: 100, uniqueItems: true } }, ['fullName', 'email', 'staffCode']),
   'POST /api/v1/admin/shifts': object({ ...shift, shiftCode: str(64, { pattern: '[A-Z0-9][A-Z0-9_-]*' }) }, [...shiftRequired, 'shiftCode']),
   'PUT /api/v1/admin/shifts/{shiftId}': object(shift, shiftRequired),
   'POST /api/v1/admin/system-settings': object({ settingKey: str(100, { pattern: '[a-z0-9]+(?:[._-][a-z0-9]+)*' }), ...setting }, ['settingKey', 'settingValue', 'dataType', 'category']),
