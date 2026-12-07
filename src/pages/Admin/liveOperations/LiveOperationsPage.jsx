@@ -231,7 +231,7 @@ export default function LiveOperationsPage() {
           <Icon name="arrow" className="lo-metric-arrow" />
         </button>)}
       </div>
-      <RobotMonitor role={role} jobs={jobs} catalogs={catalogs} auto={auto} revision={revision}
+      <RobotMonitor role={role} jobs={jobs} catalogs={catalogs} auto={auto} revision={revision} onJobDetail={integrate}
         onOpen={job => showJob(job, 'detail')} onCancel={job => showJob(job, 'detail', true)} />
     </section>}
     {view === 'jobs' && <section className="lo-board lo-directory" aria-labelledby="lo-directory-title" tabIndex={-1} ref={activeView}>

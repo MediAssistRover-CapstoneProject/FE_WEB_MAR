@@ -11,7 +11,7 @@ export default function LiveMapLabels({ sceneRef, labels, showLabels }) {
   useLayoutEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
-    const { mapRoot, camera, marker, goal } = scene;
+    const { mapRoot, camera, rover, goal } = scene;
     const element = overlay.current;
     const [stationLayer, labelLayer] = element.children;
     const stationRows = stations.map((label, i) => ({ label, node: stationLayer.children[i] }));
@@ -38,7 +38,10 @@ export default function LiveMapLabels({ sceneRef, labels, showLabels }) {
         return { x: (point.x + 1) * w / 2, y: (1 - point.y) * h / 2, radius: radius * pxPerMetre };
       };
       const reserved = [];
-      if (marker.visible) reserved.push(project(marker.position, scene.markerSize));
+      if (rover.chassis.visible) {
+        point.copy(rover.labelBounds.center).applyQuaternion(rover.chassis.quaternion).add(rover.chassis.position);
+        reserved.push(project(point, rover.labelBounds.radius));
+      }
       if (goal.visible) reserved.push(project(goal.position, goal.scale.x));
       if (scene.chargerRing) reserved.push(project(scene.chargerRing.position, scene.chargerRing.geometry.parameters.outerRadius));
       const stationPins = new Map();

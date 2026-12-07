@@ -1,5 +1,12 @@
 import { movementBlock, rejectedReceipts } from './model.js';
 
+const leaseMs = 900;
+const retryHeadroomMs = 150;
+const renewIntervalMs = 300;
+const minCommandGapMs = 250;
+const retryDelayMs = 120;
+const movementRateLimit = 'Wait at least 250 ms between movement commands';
+
 export function autonomyBlock(state, now = Date.now(), ownedRunId = null) {
   const reason = movementBlock({ ...state, manual: false, now, session: { ...state.session, autonomy: { ...state.session?.autonomy, control_selected: false } } });
   if (reason) return reason;
@@ -12,7 +19,7 @@ export function autonomyBlock(state, now = Date.now(), ownedRunId = null) {
 // The lease belongs to one Job/session. A late response can never resume a
 // cancelled lease, and every renewal rechecks the current authenticated scope.
 export class MappingAutonomy {
-  constructor({ send, allowed, onState = () => {}, onFinish = () => {}, clock = () => Date.now() }) {
+  constructor({ send, allowed, onState = () => {}, onFinish = () => {}, clock = () => performance.now() }) {
     Object.assign(this, { send, allowed, onState, onFinish, clock, active: false, generation: 0, commandIds: new Set() });
   }
   start(context, seconds, stopOnReturn, saveAfter) {
@@ -22,38 +29,64 @@ export class MappingAutonomy {
     this.context = { ...context }; this.saveAfter = !!saveAfter;
     this.run = { action: 'START', runId: crypto.randomUUID(), maxDurationSec: seconds, stopOnReturn: !!stopOnReturn, saveOnComplete: !!saveAfter };
     this.active = true; this.confirmed = false; this.commandIds.clear(); this.startedAt = this.clock();
+    this.lastDispatchAt = null;
+    this.receiptTarget = null;
     const generation = ++this.generation;
     this.limit = setTimeout(() => void this.stop('Hết thời gian trên trình duyệt; đã ngừng gia hạn.').catch(() => {}), (seconds + 3) * 1000);
     this.onState('Đã yêu cầu tự quét; đang chờ Pi xác nhận.');
     void this.renew(generation);
   }
-  async renew(generation) {
+  async renew(generation, retryError = null) {
     if (!this.active || generation !== this.generation) return;
     const reason = this.allowed(this.context, this.run.runId);
     if (reason) { await this.stop(reason).catch(() => {}); return; }
     const started = this.clock();
+    const retryDeadline = (this.lastDispatchAt ?? this.startedAt) + leaseMs - retryHeadroomMs;
     try {
+      if (retryError && started >= retryDeadline) throw retryError;
       if (!this.confirmed && started - this.startedAt > 3500) throw Error('Pi chưa xác nhận START. Kiểm tra kết nối và đồng hồ BE/Pi.');
       const receipt = await this.send({ ...this.run, action: this.confirmed ? 'RENEW' : 'START' }, this.context);
       if (!this.active || generation !== this.generation) return;
       if (receipt?.commandId) { this.commandIds.add(receipt.commandId); if (this.commandIds.size > 16) this.commandIds.delete(this.commandIds.values().next().value); }
       this.observeReceipt(receipt);
       if (!this.active || generation !== this.generation) return;
-      this.timer = setTimeout(() => void this.renew(generation), Math.max(0, 300 - (this.clock() - started)));
-    } catch (error) { if (this.active && generation === this.generation) await this.stop('Đã ngừng gia hạn tự quét: ' + error.message).catch(() => {}); }
+      this.lastDispatchAt = started;
+      const elapsed = this.clock() - started;
+      const responseGap = Math.min(minCommandGapMs, leaseMs - retryHeadroomMs - elapsed);
+      this.timer = setTimeout(() => void this.renew(generation), Math.max(0, renewIntervalMs - elapsed, responseGap));
+    } catch (error) {
+      if (!this.active || generation !== this.generation) return;
+      if (error.status === 422 && error.body?.message === movementRateLimit && this.clock() + retryDelayMs < retryDeadline) {
+        this.timer = setTimeout(() => void this.renew(generation, error), retryDelayMs);
+        return;
+      }
+      await this.stop('Đã ngừng gia hạn tự quét: ' + error.message).catch(() => {});
+    }
+  }
+  confirm() {
+    if (this.confirmed) return;
+    this.confirmed = true;
+    this.onState('Pi đã xác nhận lượt tự quét.');
   }
   observeReceipt(receipt) {
     if (!this.active || !this.commandIds.has(receipt?.commandId)) return;
-    if (receipt.status === 'PI_ACCEPTED') this.confirmed = true;
+    if (receipt.status === 'PI_ACCEPTED') this.confirm();
     if (rejectedReceipts.has(receipt.status)) void this.stop('Pi chưa thực hiện tự quét: ' + (receipt.errorCode || receipt.status)).catch(() => {});
     if (receipt.status === 'PI_ACCEPTED' || rejectedReceipts.has(receipt.status)) this.commandIds.delete(receipt.commandId);
   }
-  receiptCommandId() { return [...this.commandIds].at(-4) || [...this.commandIds][0] || ''; }
+  receiptCommandId() {
+    if (!this.active) return null;
+    if (!this.commandIds.has(this.receiptTarget)) {
+      const pending = [...this.commandIds];
+      this.receiptTarget = pending[Math.max(0, pending.length - 4)] ?? null;
+    }
+    return this.receiptTarget;
+  }
   observe(report, context) {
     if (!this.active) return;
     if (context.jobId !== this.context.jobId || context.sessionId !== this.context.sessionId) { void this.stop('Phiên quét đã thay đổi; đã ngừng gia hạn.').catch(() => {}); return; }
     if (report?.run_id !== this.run.runId) return;
-    if (report.state === 'RUNNING') this.confirmed = true;
+    if (report.state === 'RUNNING') this.confirm();
     if (!report.finished) return;
     const covered = report.reason === 'COVERAGE_COMPLETE' && report.coverage_complete === true && report.exploration?.state === 'COMPLETE';
     const save = this.saveAfter && (['TIME_LIMIT', 'RETURNED_TO_START'].includes(report.reason) || covered && report.save_on_complete !== true);

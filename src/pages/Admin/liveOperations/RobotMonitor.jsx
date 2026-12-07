@@ -1,4 +1,5 @@
 import PatrolCheckpointProgress from '../../../features/patrol/components/PatrolCheckpointProgress.jsx';
+import { PATROL_RESUME_BLOCK_LABELS, jobStatus as patrolJobStatus, patrolHoldSummary } from '../../../features/patrol/patrolModel.js';
 import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { readCatalog } from '../../../shared/api/contractRequest.js';
@@ -313,7 +314,30 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
   </section>;
 }
 
-export default function RobotMonitor({ jobs, catalogs, auto, revision, onOpen, onCancel, role }) {
+function useMonitorJobFeed(job, auto, revision, onJobDetail) {
+  const feed = useJobFeed(job, auto, revision);
+  const { detail } = feed;
+  useEffect(() => {
+    if (job && detail?.job?.jobId === job.jobId && detail.job.status !== job.status && newerJob(job, detail.job) === detail.job) {
+      onJobDetail(detail);
+    }
+  }, [job, detail, onJobDetail]);
+  return feed;
+}
+
+function PausedJobReason({ job, auto, revision, onJobDetail }) {
+  const { detail, error } = useMonitorJobFeed(job, auto, revision, onJobDetail);
+  if (error) return 'Chưa cập nhật được lý do tạm dừng.';
+  if (!detail || detail.job.status !== job.status || newerJob(job, detail.job) !== detail.job) return 'Đang cập nhật lý do…';
+  const holds = patrolHoldSummary(detail.patrol);
+  if (holds.labels.length) return holds.labels.join(' · ');
+  if (holds.blockedReason) return PATROL_RESUME_BLOCK_LABELS[holds.blockedReason] || 'Đang chờ điều kiện tiếp tục.';
+  if (job.status === 'SUSPENDING') return 'Chờ robot xác nhận dừng.';
+  if (holds.resumeRequested) return 'Đang chờ robot đủ điều kiện tiếp tục.';
+  return 'Chưa có thông tin về lý do tạm dừng.';
+}
+
+export default function RobotMonitor({ jobs, catalogs, auto, revision, onJobDetail, onOpen, onCancel, role }) {
   const robotId = catalogs.robots[0]?.robotId;
   const { snapshot, livePose, error, receivedAt, serverClockOffsetMs } = useRobotRealtime(robotId, auto, revision);
   const [now, setNow] = useState(Date.now()), [tab, setTab] = useState('queue');
@@ -347,8 +371,8 @@ export default function RobotMonitor({ jobs, catalogs, auto, revision, onOpen, o
   const observedJob = active.find(job => job.jobId === snapshot?.activeJobId) || active[0]
     || jobs.find(job => job.robotId === robotId && job.status === 'RECOVERY_REQUIRED')
     || (previous && (jobs.find(job => job.jobId === previous.jobId) || previous));
-  const { detail, error: detailError, receivedAt: detailReceivedAt } = useJobFeed(observedJob && snapshot?.activeJobId === observedJob.jobId
-    ? { ...observedJob, selectedJobStepId: snapshot.selectedJobStepId || observedJob.selectedJobStepId } : observedJob, auto, revision);
+  const { detail, error: detailError, receivedAt: detailReceivedAt } = useMonitorJobFeed(observedJob && snapshot?.activeJobId === observedJob.jobId
+    ? { ...observedJob, selectedJobStepId: snapshot.selectedJobStepId || observedJob.selectedJobStepId } : observedJob, auto, revision, onJobDetail);
   const current = detail?.job && detail.job.jobId === observedJob?.jobId ? newerJob(observedJob, detail.job) : observedJob;
   rememberedJob.current = current;
   const robot = snapshot?.robot || catalogs.robots[0];
@@ -364,7 +388,14 @@ export default function RobotMonitor({ jobs, catalogs, auto, revision, onOpen, o
     .sort((a, b) => (b.priority || 0) - (a.priority || 0) || Date.parse(a.queuedAt) - Date.parse(b.queuedAt));
   const upcoming = schedules.filter(item => item.status === 'ACTIVE' && (!item.robotId || item.robotId === robotId) && item.nextRunAt && Date.parse(item.nextRunAt) >= now)
     .sort((a, b) => Date.parse(a.nextRunAt) - Date.parse(b.nextRunAt));
-  const rows = tab === 'running' ? active : waiting;
+  const paused = jobs.filter(job => job.robotId === robotId && !!robotId && ['SUSPENDING', 'SUSPENDED'].includes(job.status));
+  const tabs = {
+    running: { title: 'Đang thực hiện', rows: active, caption: 'Công việc đang được robot tiếp nhận hoặc thực hiện.', empty: 'Robot chưa có công việc đang thực hiện.' },
+    queue: { title: 'Chờ thực hiện', rows: waiting, caption: 'Sắp theo ưu tiên và thời điểm vào hàng đợi. Máy chủ quyết định công việc đủ điều kiện chạy tiếp.', empty: 'Chưa có công việc chờ thực hiện.' },
+    paused: { title: 'Tạm dừng', rows: paused, caption: 'Các lượt đang dừng an toàn hoặc chờ tiếp tục.', empty: 'Không có công việc tạm dừng.' },
+    scheduled: { title: 'Theo lịch', rows: upcoming, caption: 'Thời điểm kích hoạt kế tiếp từ lịch trên máy chủ.', empty: 'Chưa có lịch chạy tiếp theo.' },
+  };
+  const { rows, caption, empty } = tabs[tab];
   return <div className="rm-monitor">
     <div className={`rm-robot-bar is-${connection.phase}`}>
       <div className="rm-robot-identity"><span className="rm-robot-avatar"><BrandMark /></span><div><small>Robot đang theo dõi</small><div className="rm-robot-name"><strong>{[robot?.robotName, robot?.robotCode].find(value => value?.trim() && value.trim().toLowerCase() !== 'string') || 'Robot'}</strong><span className={'rm-pill ' + (connection.connected ? 'is-good' : '')}>{connection.connected ? vi(robot?.status) : connection.phase === 'syncing' ? 'Đang đồng bộ' : 'Chưa có kết nối mới'}</span></div></div></div>
@@ -376,12 +407,26 @@ export default function RobotMonitor({ jobs, catalogs, auto, revision, onOpen, o
       <RobotMap snapshot={snapshot} livePose={livePose} job={current} endpoints={catalogs.endpoints} chargerId={chargerId} fresh={connection.connected} revision={revision} auto={auto} serverClockOffsetMs={serverClockOffsetMs}
         stepDetail={<MissionProgress current={current} detail={detail} catalogs={catalogs} stale={dataFreshness(detailReceivedAt, now, !!detailError).stale} connected={!!connected} auto={auto} />} />
     </div><aside className="rm-right"><RobotCamera key={robotId} robotId={robotId} placeholderIcon={<OperationsIcon name="camera" />} /><CurrentMission role={role} onCancel={onCancel} current={current} catalogs={catalogs} detail={detail} error={detailError} onOpen={onOpen} /></aside></div>
-      <section className="rm-card rm-queue"><header><div className="rm-card-title"><span className="rm-card-icon"><OperationsIcon name="list" /></span><div><h3>Công việc của robot</h3></div></div><span className="rm-card-count">{tab === 'scheduled' ? upcoming.length : rows.length} công việc</span></header>
-        <nav aria-label="Hàng đợi của robot">{[['running', 'Đang thực hiện', active.length], ['queue', 'Chờ thực hiện', waiting.length], ['scheduled', 'Theo lịch', upcoming.length]].map(([key, title, count]) => <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{title} <b>{count}</b></button>)}</nav>
-        <p className="rm-caption">{tab === 'queue' ? 'Sắp theo ưu tiên và thời điểm vào hàng đợi. Máy chủ quyết định công việc đủ điều kiện chạy tiếp.' : tab === 'scheduled' ? 'Thời điểm kích hoạt kế tiếp từ lịch trên máy chủ.' : 'Công việc đang được robot tiếp nhận hoặc thực hiện.'}</p>
-        {tab === 'scheduled' ? <>{scheduleError && <p role="alert">{scheduleError}</p>}{!upcoming.length && !scheduleError && <p className="rm-caption">Chưa có lịch chạy tiếp theo.</p>}{upcoming.map(item => <div className="rm-queue-row" key={item.scheduleId}><strong>{item.scheduleName?.trim().toLowerCase() === 'string' ? 'Lịch công việc' : item.scheduleName}</strong><span>{dateTime(item.nextRunAt)}</span><Link to="/admin/patrol">Xem lịch →</Link></div>)}</> : <>
-          {!rows.length && <div className="rm-queue-empty"><span><OperationsIcon name="list" /></span><div><strong>{tab === 'queue' ? 'Chưa có công việc chờ thực hiện.' : 'Robot chưa có công việc đang thực hiện.'}</strong><p>Các công việc mới sẽ xuất hiện tại đây.</p></div></div>}
-          {rows.map((job, index) => { const entry = jobPresentation(job, catalogs); return <button className="rm-queue-row" key={job.jobId} onClick={() => onOpen(job)}><span className="rm-order" title="Thứ tự hiển thị">{index + 1}</span><strong>{entry.title}</strong><span>{entry.target || 'Chưa có điểm đến'}</span><span className="rm-pill">{job.status === 'QUEUED' ? 'Chờ thực hiện' : statusInfo(job.status).label}</span><span aria-hidden="true">›</span></button>; })}
+      <section className="rm-card rm-queue"><header><div className="rm-card-title"><span className="rm-card-icon"><OperationsIcon name="list" /></span><div><h3>Công việc của robot</h3></div></div><span className="rm-card-count">{rows.length} công việc</span></header>
+        <nav aria-label="Hàng đợi của robot">{Object.entries(tabs).map(([key, item]) => <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{item.title} <b>{item.rows.length}</b></button>)}</nav>
+        <p className="rm-caption">{caption}</p>
+        {tab === 'scheduled' ? <>{scheduleError && <p role="alert">{scheduleError}</p>}{!rows.length && !scheduleError && <p className="rm-caption">{empty}</p>}{rows.map(item => <div className="rm-queue-row" key={item.scheduleId}><strong>{item.scheduleName?.trim().toLowerCase() === 'string' ? 'Lịch công việc' : item.scheduleName}</strong><span>{dateTime(item.nextRunAt)}</span><Link to="/admin/patrol">Xem lịch →</Link></div>)}</> : <>
+          {!rows.length && <div className="rm-queue-empty"><span><OperationsIcon name="list" /></span><div><strong>{empty}</strong></div></div>}
+          {rows.map((job, index) => {
+            const entry = jobPresentation(job, catalogs);
+            return <button className="rm-queue-row" key={job.jobId} onClick={() => onOpen(job)}>
+              <span className="rm-order" title="Thứ tự hiển thị">{index + 1}</span>
+              <strong>{entry.title}</strong>
+              {tab === 'paused' ? <>
+                <span><PausedJobReason job={job} auto={auto} revision={revision} onJobDetail={onJobDetail} /></span>
+                <span className="rm-pill is-paused">{patrolJobStatus(job).label}</span>
+              </> : <>
+                <span>{entry.target || 'Chưa có điểm đến'}</span>
+                <span className="rm-pill">{job.status === 'QUEUED' ? 'Chờ thực hiện' : statusInfo(job.status).label}</span>
+              </>}
+              <span aria-hidden="true">›</span>
+            </button>;
+          })}
         </>}
       </section>
   </div>;

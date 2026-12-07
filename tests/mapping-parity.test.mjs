@@ -28,6 +28,73 @@ test('START is confirmed before RENEW and stop retains the original job/session'
   } finally { run.cancel(); }
 });
 
+const rateLimit = () => Object.assign(Error('Movement rate limit'), {
+  status: 422, body: { message: 'Wait at least 250 ms between movement commands' },
+});
+
+test('START and RENEW retry only the movement rate limit on the same run, with room left in the lease', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const attempts = [];
+  const run = new MappingAutonomy({
+    clock: Date.now, allowed: () => '', send: async options => {
+      attempts.push(options);
+      if (attempts.length === 1 || attempts.length === 3) throw rateLimit();
+      return { commandId: String(attempts.length), status: 'PI_ACCEPTED' };
+    },
+  });
+  const advance = async ms => { t.mock.timers.tick(ms); await Promise.resolve(); };
+  try {
+    run.start(scope, 10, false, false);
+    await advance(0);
+    await advance(119); assert.equal(attempts.length, 1);
+    await advance(1); await advance(300); await advance(120);
+    assert.deepEqual(attempts.map(a => a.action), ['START', 'START', 'RENEW', 'RENEW']);
+    assert.equal(new Set(attempts.map(a => a.runId)).size, 1);
+  } finally { run.cancel(); }
+});
+
+test('retry expires with the lease and other 422 responses stop immediately', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  for (const error of [rateLimit(), Object.assign(Error('Invalid session'), { status: 422 })]) {
+    const calls = [];
+    const run = new MappingAutonomy({ clock: Date.now, allowed: () => '', send: async ({ action }) => {
+      calls.push(action);
+      if (action !== 'STOP') throw error;
+    } });
+    run.start(scope, 10, false, false);
+    await Promise.resolve();
+    // Simulate a backgrounded tab waking after the retry window.
+    t.mock.timers.tick(750); await Promise.resolve();
+    assert.deepEqual(calls, ['START', 'STOP']);
+    assert.equal(run.active, false);
+  }
+});
+
+test('slow responses leave a server gap and pending receipt reads stay on one command until resolved', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const calls = [];
+  let respond;
+  const run = new MappingAutonomy({ clock: Date.now, allowed: () => '', send: async ({ action }) => {
+    calls.push(action);
+    if (calls.length === 1) return new Promise(resolve => { respond = resolve; });
+    return { commandId: String(calls.length), status: 'MQTT_PUBLISHED' };
+  } });
+  try {
+    run.start(scope, 10, false, false);
+    t.mock.timers.tick(400);
+    respond({ commandId: 'first', status: 'MQTT_PUBLISHED' });
+    await new Promise(resolve => setImmediate(resolve));
+    const first = run.receiptCommandId();
+    t.mock.timers.tick(249); assert.equal(calls.length, 1);
+    t.mock.timers.tick(1); await Promise.resolve();
+    for (let i = 0; i < 4; i++) { t.mock.timers.tick(300); await Promise.resolve(); }
+    assert.equal(first, 'first'); assert.equal(run.receiptCommandId(), first);
+    run.observeReceipt({ commandId: first, status: 'PI_ACCEPTED' });
+    assert.ok(run.receiptCommandId()); assert.notEqual(run.receiptCommandId(), first);
+    await run.stop(); assert.equal(run.receiptCommandId(), null);
+  } finally { run.cancel(); }
+});
+
 test('late HTTP acceptance cannot restart a stopped autonomy lease', async () => {
   let complete; const actions = [];
   const run = new MappingAutonomy({ allowed: () => '', send: action => { actions.push(action.action); return action.action === 'START' ? new Promise(resolve => { complete = resolve; }) : Promise.resolve({}); } });

@@ -4,7 +4,7 @@ import { callBackend } from '../../../shared/api/contractRequest.js';
 import { restrictedAlertsUrl } from '../../../features/monitoring/monitoringModel.js';
 import { needsRecovery, selectedStep } from '../../../features/operations/liveOperations.js';
 import { patrolApi } from '../../../features/patrol/patrolApi.js';
-import { HOLD_LABELS, OPEN_PATROL_STATUSES, jobStatus, jobStopPending, patrolHoldSummary, patrolJobCheckpoints } from '../../../features/patrol/patrolModel.js';
+import { HOLD_LABELS, OPEN_PATROL_STATUSES, PATROL_RESUME_BLOCK_LABELS, jobStatus, jobStopPending, patrolHoldSummary, patrolJobCheckpoints } from '../../../features/patrol/patrolModel.js';
 import { Button, Empty, Icon, Modal } from '../../../shared/ui/WorkspaceControls.jsx';
 import BrandMark from '../../../shared/ui/BrandMark.jsx';
 import PatrolScheduleDialog from './PatrolScheduleDialog.jsx';
@@ -16,28 +16,6 @@ const phaseLabels = {
   WAIT: 'Đang chờ',
   SPEAK: 'Đang giao tiếp',
   ASK_CONFIRM: 'Đang chờ phản hồi',
-};
-
-const blockedLabels = {
-  NOT_A_PATROL_JOB: 'Nhiệm vụ chưa hỗ trợ tiếp tục tuần tra.',
-  NOT_SUSPENDED: 'Nhiệm vụ chưa ở trạng thái tạm dừng.',
-  RESUME_DISABLED: 'Chưa được phép tự tiếp tục. Kiểm tra yêu cầu tạm dừng hoặc kết thúc.',
-  ACTIVE_SUSPENSION_HOLDS: 'Một hoặc nhiều yêu cầu tạm dừng vẫn còn hiệu lực.',
-  ROBOT_NOT_ASSIGNED: 'Nhiệm vụ chưa được giao robot.',
-  ROBOT_NOT_IDLE: 'Robot chưa trở về trạng thái nghỉ.',
-  VOICE_INTERACTION_ACTIVE: 'Robot đang giao tiếp với bệnh nhân.',
-  MEDIA_ASSIST_ACTIVE: 'Robot đang thực hiện cuộc gọi hỗ trợ.',
-  INCIDENT_ACTIVE: 'Robot đang xử lý một sự cố hoặc SOS.',
-  RESTRICTED_REVIEW_ACTIVE: 'Đang xác minh cảnh báo khu vực hạn chế.',
-  FALL_OBSERVATION_ACTIVE: 'Đang xác minh dấu hiệu ngã.',
-  WAIT_POST_OBSERVATION_HEARTBEAT: 'Đang chờ robot báo lại trạng thái sau khi xác minh dấu hiệu ngã.',
-  FOREGROUND_JOB_PENDING: 'Robot còn nhiệm vụ khác chưa kết thúc.',
-  HIGHER_PRIORITY_JOB_PENDING: 'Đang chờ nhiệm vụ có mức ưu tiên cao hơn.',
-  UNRESOLVED_PI_OPERATION: 'Đang chờ xác nhận thao tác hiện tại của robot.',
-  MQTT_ROBOT_NOT_READY: 'Kết nối robot chưa sẵn sàng để tiếp tục.',
-  PATROL_MAP_CHANGED: 'Bản đồ đã thay đổi. Cần kiểm tra trước khi tiếp tục.',
-  LOCALIZATION_NOT_READY: 'Robot chưa xác nhận định vị trên bản đồ.',
-  NAVIGATION_PROFILE_NOT_READY: 'Cấu hình di chuyển chưa sẵn sàng.',
 };
 
 export function patrolControlState(detail) {
@@ -106,7 +84,7 @@ function HoldDetails({ job, patrol, holds }) {
     {suspended && <div className="pt-monitor-note"><Icon name="info"/><div>
       {holds.manual && <p>Cần người vận hành bỏ tạm dừng thủ công.</p>}
       {holds.external && <p>Máy chủ sẽ kiểm tra lại khi các công việc ưu tiên kết thúc.</p>}
-      {blocked && <p title={blocked}>{blockedLabels[blocked] || `Máy chủ báo điều kiện chặn: ${blocked}`}</p>}
+      {blocked && <p title={blocked}>{PATROL_RESUME_BLOCK_LABELS[blocked] || `Máy chủ báo điều kiện chặn: ${blocked}`}</p>}
       {!holds.manual && !holds.external && <p>{patrol.resumeRequested ? 'Đã yêu cầu tiếp tục. Máy chủ đang kiểm tra điều kiện của robot.' : 'Có thể yêu cầu tiếp tục lượt tuần tra hiện tại.'}</p>}
     </div></div>}
   </>;

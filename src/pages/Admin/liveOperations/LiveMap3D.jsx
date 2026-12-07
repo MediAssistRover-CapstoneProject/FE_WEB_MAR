@@ -12,6 +12,7 @@ import { roomColorsFor } from '../../../features/facility/roomAppearance.js';
 import { zoneFillOpacity } from '../../../features/facility/mapZones.js';
 import { localPoint3D, mapRotation3D, visibleFloorBounds } from '../../../features/operations/liveMap3dView.js';
 import LiveMapLabels from './LiveMapLabels.jsx';
+import { createRoverModel } from './roverModel.js';
 
 const OCCUPIED_SHADE = 89;
 
@@ -266,14 +267,13 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
         setMapSource(hasGeometry ? 'published' : 'original');
       };
 
-      const markerSize = Math.max(.1, span * .015);
-      const marker = new THREE.Mesh(new THREE.ConeGeometry(markerSize, markerSize * 2, 3), new THREE.MeshBasicMaterial({ color: '#2563eb' }));
-      marker.geometry.rotateZ(-Math.PI / 2);
+      const routeHeight = Math.max(.1, span * .015);
+      const rover = createRoverModel(Math.max(.34, floorSpan * .06));
       const goal = new THREE.Mesh(new THREE.SphereGeometry(1), new THREE.MeshBasicMaterial({ color: '#f59e0b' }));
       const route = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#2563eb' }));
-      marker.visible = goal.visible = route.visible = false;
+      rover.chassis.visible = goal.visible = route.visible = false;
       const annotations = new THREE.Group();
-      mapRoot.add(marker, goal, route, annotations, zoneBorders);
+      mapRoot.add(rover.chassis, goal, route, annotations, zoneBorders);
       const frameCorners = [];
       const resize = () => {
         const w = element.clientWidth;
@@ -319,7 +319,7 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
         camera.updateProjectionMatrix();
         draw();
       };
-      sceneRef.current = { marker, goal, route, draw, markerSize, annotations, zoneBorders, align, applyPresentation, camera, mapRoot, zoomBy };
+      sceneRef.current = { rover, goal, route, draw, routeHeight, annotations, zoneBorders, align, applyPresentation, camera, mapRoot, zoomBy };
       align(presentation);
       observer = new ResizeObserver(resize);
       observer.observe(element);
@@ -402,13 +402,13 @@ export default function LiveMap3D({ asset, presentation, position, heading, live
     const layer = sceneRef.current;
     if (status !== 'ready' || !layer) return;
     const { width_px: width, height_px: height, resolution_m_per_pixel: scale } = asset.metadata;
-    const at = point => new THREE.Vector3((point.x - width / 2) * scale, layer.markerSize, (point.y - height / 2) * scale);
-    const { marker, goal, route, draw } = layer;
-    marker.visible = Boolean(position);
+    const at = point => new THREE.Vector3((point.x - width / 2) * scale, layer.routeHeight, (point.y - height / 2) * scale);
+    const { rover, goal, route, draw } = layer;
+    rover.chassis.visible = Boolean(position);
     if (position) {
-      marker.position.copy(at(position));
-      marker.rotation.y = Number.isFinite(heading) ? heading : 0;
-      marker.material.color.set(live ? '#2563eb' : '#94a3b8');
+      rover.chassis.position.set((position.x - width / 2) * scale, .012, (position.y - height / 2) * scale);
+      rover.chassis.rotation.y = Number.isFinite(heading) ? heading : 0;
+      rover.setLive(live);
     }
     goal.visible = Boolean(destination);
     if (destination) {

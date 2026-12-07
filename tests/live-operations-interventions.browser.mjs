@@ -119,6 +119,56 @@ try {
   assert.ok(rejected.writes[0].key);
   await rejected.context.close();
 
+  const monitor = await fixture();
+  const patrol = monitor.state.job;
+  Object.assign(patrol, { workflowId: id(18), workflowName: 'Tuần tra ba điểm', status: 'RUNNING' });
+  monitor.state.history = [{ ...patrol, jobId: id(30), robotId: id(31), status: 'SUSPENDED' }];
+  const refresh = () => monitor.page.getByRole('button', { name: 'Làm mới', exact: true }).click();
+  const queue = monitor.page.locator('.rm-queue');
+  const tab = name => queue.getByRole('button', { name, exact: true });
+  const resume = Promise.withResolvers();
+  await monitor.page.route('**/jobs/' + patrol.jobId + '/stream', async route => {
+    await resume.promise;
+    await route.fulfill({ contentType: 'text/event-stream', body: 'event: job-state\ndata: ' +
+      JSON.stringify({ job: patrol, steps: [], patrol: monitor.state.patrol }) + '\n\n' });
+  });
+  await monitor.page.goto(base + '/admin/live-operations');
+  await tab('Đang thực hiện 1').click();
+  await queue.getByText('Tuần tra ba điểm', { exact: true }).waitFor();
+  await tab('Tạm dừng 0').waitFor();
+  Object.assign(patrol, { status: 'SUSPENDING', rowVersion: 2 });
+  monitor.state.patrol = { holds: [{ source: 'VOICE' }], resumeRequested: true };
+  await refresh();
+  await tab('Tạm dừng 1').click();
+  await tab('Đang thực hiện 0').waitFor();
+  await tab('Chờ thực hiện 0').waitFor();
+  await queue.getByText('Đang dừng an toàn', { exact: true }).waitFor();
+  await queue.getByText('Đang giao tiếp với bệnh nhân', { exact: true }).waitFor();
+  Object.assign(patrol, { status: 'SUSPENDED', rowVersion: 3 });
+  const foreground = { ...patrol, jobId: id(32), workflowId: id(33), workflowName: 'Dẫn đường đến lễ tân', status: 'RUNNING' };
+  monitor.state.history.push(foreground);
+  await refresh();
+  await tab('Đang thực hiện 1').waitFor();
+  await queue.getByText('Đang tạm dừng', { exact: true }).waitFor();
+  assert.equal(await queue.locator('.rm-queue-row').count(), 1);
+  await queue.screenshot({ path: output + '/suspended-patrol.png' });
+  Object.assign(foreground, { status: 'SUCCEEDED', rowVersion: 4 });
+  Object.assign(patrol, { rowVersion: 4 });
+  monitor.state.patrol = { holds: [], resumeRequested: true, resumeBlockedReason: 'LOCALIZATION_NOT_READY' };
+  await refresh();
+  await queue.getByText('Robot chưa xác nhận định vị trên bản đồ.', { exact: true }).waitFor();
+  await tab('Đang thực hiện 0').waitFor();
+  Object.assign(patrol, { status: 'RUNNING', rowVersion: 5 });
+  resume.resolve();
+  await queue.getByText('Không có công việc tạm dừng.', { exact: true }).waitFor();
+  await tab('Tạm dừng 0').waitFor();
+  await tab('Đang thực hiện 1').click();
+  await queue.getByRole('button', { name: /Tuần tra ba điểm/ }).click();
+  assert.equal(new URL(monitor.page.url()).searchParams.get('jobId'), patrol.jobId);
+  assert.deepEqual(monitor.writes, []);
+  assert.deepEqual(monitor.errors, []);
+  await monitor.context.close();
+
   const suspended = await fixture();
   Object.assign(suspended.state.job, { status: 'SUSPENDING' });
   suspended.state.patrol = { holds: [{ source: 'MANUAL' }, { source: 'SOS' }] };

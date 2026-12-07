@@ -19,6 +19,28 @@ export const SENSING_OPTIONS = [
   { value: 'PATROL_FALL', label: 'Phát hiện ngã', description: 'Cần robot hỗ trợ PATROL_FALL; máy chủ kiểm tra khi chạy.' },
 ];
 
+export const PATROL_RESUME_BLOCK_LABELS = {
+  NOT_A_PATROL_JOB: 'Nhiệm vụ chưa hỗ trợ tiếp tục tuần tra.',
+  NOT_SUSPENDED: 'Nhiệm vụ chưa ở trạng thái tạm dừng.',
+  RESUME_DISABLED: 'Chưa được phép tự tiếp tục. Kiểm tra yêu cầu tạm dừng hoặc kết thúc.',
+  ACTIVE_SUSPENSION_HOLDS: 'Một hoặc nhiều yêu cầu tạm dừng vẫn còn hiệu lực.',
+  ROBOT_NOT_ASSIGNED: 'Nhiệm vụ chưa được giao robot.',
+  ROBOT_NOT_IDLE: 'Robot chưa trở về trạng thái nghỉ.',
+  VOICE_INTERACTION_ACTIVE: 'Robot đang giao tiếp với bệnh nhân.',
+  MEDIA_ASSIST_ACTIVE: 'Robot đang thực hiện cuộc gọi hỗ trợ.',
+  INCIDENT_ACTIVE: 'Robot đang xử lý một sự cố hoặc SOS.',
+  RESTRICTED_REVIEW_ACTIVE: 'Đang xác minh cảnh báo khu vực hạn chế.',
+  FALL_OBSERVATION_ACTIVE: 'Đang xác minh dấu hiệu ngã.',
+  WAIT_POST_OBSERVATION_HEARTBEAT: 'Đang chờ robot báo lại trạng thái sau khi xác minh dấu hiệu ngã.',
+  FOREGROUND_JOB_PENDING: 'Robot còn nhiệm vụ khác chưa kết thúc.',
+  HIGHER_PRIORITY_JOB_PENDING: 'Đang chờ nhiệm vụ có mức ưu tiên cao hơn.',
+  UNRESOLVED_PI_OPERATION: 'Đang chờ xác nhận thao tác hiện tại của robot.',
+  MQTT_ROBOT_NOT_READY: 'Kết nối robot chưa sẵn sàng để tiếp tục.',
+  PATROL_MAP_CHANGED: 'Bản đồ đã thay đổi. Cần kiểm tra trước khi tiếp tục.',
+  LOCALIZATION_NOT_READY: 'Robot chưa xác nhận định vị trên bản đồ.',
+  NAVIGATION_PROFILE_NOT_READY: 'Cấu hình di chuyển chưa sẵn sàng.',
+};
+
 export const HOLD_LABELS = {
   MANUAL: 'Người vận hành tạm dừng',
   VOICE: 'Đang giao tiếp với bệnh nhân',

@@ -15,6 +15,8 @@ const drawnRoom = { id: 'drawn-room', type: 'ROOM', label: 'Phòng đã vẽ', c
 const drawnWall = { id: 'drawn-wall', type: 'WALL', label: '', color: '#db2777',
   points: [{ x: 3.3, y: 2.7 }, { x: 3.3, y: 4.1 }, { x: 6.1, y: 4.1 }], lineWidthM: .12, fontSizeM: .18 };
 const robot={robotId:id(2),currentMapId:id(1),mapAssetHash:source.assetHash,robotName:'MAR-01',status:'BUSY'};
+const robotStart = localToWorld({ x: 5.15, y: 2.5 }, source);
+let robotYaw = source.originYawRad;
 const job={jobId:id(3),robotId:id(2),status:'RUNNING',jobCode:'3D-TEST',schemaVersion:3,beOrchestrated:true,inputJson:{endpointId:id(5)}};
 const endpoint={endpointId:id(5),mapId:id(1),endpointName:'Phòng khám',active:true,...localToWorld({x:6,y:2},source)};
 const charger={...endpoint,endpointId:id(10),endpointName:'Trạm sạc',endpointType:'CHARGER',...localToWorld({x:5,y:3},source)};
@@ -73,6 +75,7 @@ const mapPixels = screenshot => page.evaluate(async encoded => {
   const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
   let grayPixels = 0, chargerPixels = 0, editedWallPixels = 0, editedRoomPixels = 0, inkAtFrameEdge = 0;
   let zoneBorderPixels = 0, zoneFillPixels = 0;
+  let cargoX = 0, cargoY = 0, cargoPixels = 0;
   for (let index = 0; index < data.length; index += 4) {
     const red = data[index], green = data[index + 1], blue = data[index + 2];
     const pixel = index / 4, x = pixel % canvas.width, y = Math.floor(pixel / canvas.width);
@@ -88,9 +91,12 @@ const mapPixels = screenshot => page.evaluate(async encoded => {
     if (red > 195 && green > red + 5 && blue > red + 5 && green >= blue && green - blue < 5) editedRoomPixels++;
     if (red > 170 && green < 85 && blue < 115) zoneBorderPixels++;
     if (red > 225 && green > 180 && green < 235 && blue > green && red - blue > 10) zoneFillPixels++;
+    if (red > 115 && red > 2.5 * green && red > 2 * blue) {
+      cargoX += x; cargoY += y; cargoPixels++;
+    }
   }
   return { grayPixels, chargerPixels, editedWallPixels, editedRoomPixels, inkAtFrameEdge, zoneBorderPixels, zoneFillPixels,
-    total: canvas.width * canvas.height };
+    cargoX: cargoX / cargoPixels, cargoY: cargoY / cargoPixels, cargoPixels, total: canvas.width * canvas.height };
 }, screenshot.toString('base64'));
 await page.route('**/api/v1/**',async route=>{
   const request=route.request(),path=new URL(request.url()).pathname;
@@ -112,7 +118,7 @@ await page.route('**/api/v1/**',async route=>{
   ]);
   if(path==='/api/v1/robots')return list([robot]);
   if(path.endsWith('/battery-policy'))return reply({robotId:robot.robotId,state:'RETURNING',chargerEndpointId:charger.endpointId,eligibleChargers:[charger]});
-  if(path.endsWith('/snapshot'))return reply({observedAt:new Date().toISOString(),robot,mqttConnected:true,heartbeatFresh:true,activeJobId:job.jobId,selectedJobStepId:id(4),navigationSession:{sessionId:id(6)},latestPose:{...localToWorld({x:4,y:2},source),mapId:id(1),jobId:job.jobId,yawRad:.4,frameId:'map',fresh:true,capturedAt:new Date().toISOString(),locationId:id(7)},navigationPlan:{mapId:id(1),mapAssetHash:metadata.asset_hash,frameId:'map',jobId:job.jobId,jobStepId:id(4),sessionId:id(6),endpointId:id(5),points:[localToWorld({x:4,y:2},source),endpoint]}});
+  if(path.endsWith('/snapshot'))return reply({observedAt:new Date().toISOString(),robot,mqttConnected:true,heartbeatFresh:true,activeJobId:job.jobId,selectedJobStepId:id(4),navigationSession:{sessionId:id(6)},latestPose:{...robotStart,mapId:id(1),jobId:job.jobId,yawRad:robotYaw,frameId:'map',fresh:true,capturedAt:new Date().toISOString(),locationId:id(7)},navigationPlan:{mapId:id(1),mapAssetHash:metadata.asset_hash,frameId:'map',jobId:job.jobId,jobStepId:id(4),sessionId:id(6),endpointId:id(5),points:[robotStart,endpoint]}});
   if(path==='/api/v1/jobs')return list([job]);
   if(path===`/api/v1/jobs/${job.jobId}`)return reply({job,steps:[]});
   if(path==='/api/v1/endpoints')return list(endpoints);
@@ -147,6 +153,13 @@ try{
   const withoutZone = await mapPixels(await canvas.screenshot());
   assert.ok(scanned.zoneBorderPixels > withoutZone.zoneBorderPixels + 20, 'Zone has a visible red boundary');
   assert.ok(scanned.zoneFillPixels > withoutZone.zoneFillPixels + 100, 'Zone has a tinted interior');
+  assert.ok(withoutZone.cargoPixels > 20, 'The rear red cargo bin is visible at map scale');
+  robotYaw += Math.PI;
+  await page.getByRole('button',{name:'Làm mới',exact:true}).click();
+  await expect.poll(async () => {
+    const turned = await mapPixels(await canvas.screenshot());
+    return Math.hypot(turned.cargoX - withoutZone.cargoX, turned.cargoY - withoutZone.cargoY);
+  }, { message: 'A heading update rotates the cargo bin around the robot pose' }).toBeGreaterThan(8);
   await zonesToggle.click();
   const original=await canvas.elementHandle();
   published.document.rotationDegrees = 52.4;

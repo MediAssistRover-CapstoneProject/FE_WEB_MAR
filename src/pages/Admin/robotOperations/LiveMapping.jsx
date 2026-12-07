@@ -24,6 +24,13 @@ function ScanIcon({ name = 'scan' }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name] || paths.scan}</svg>;
 }
 
+function mappingSaveBlock(state, completedRunId) {
+  if (completedRunId && state.session?.autonomy?.finished && state.session.autonomy.run_id === completedRunId) {
+    return autonomyBlock(state, Date.now(), completedRunId);
+  }
+  return movementBlock({ ...state, manual: false });
+}
+
 function SnapshotImage({ jobId, sessionId, sessionState, sessionOpen, kind, enabled }) {
   const [frame, setFrame] = useState(null), [message, setMessage] = useState('Đang chờ ảnh từ Pi.');
   const [now, setNow] = useState(Date.now());
@@ -133,10 +140,10 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
     },
     send: (options, scope) => {
       if (!isOperator(getSession())) return Promise.reject(Error('Cần đăng nhập ADMIN thật.'));
-      return post(`${jobPath(scope.jobId)}/mapping-autonomy`, { mappingSessionId: scope.sessionId, autonomy: options, controlSessionId: controlSessionId.current, controlSequence: ++controlSequence.current, requestedAt: new Date().toISOString() }, { signal: AbortSignal.timeout(1200), retry: false, keepalive: options.action === 'STOP' });
+      return post(`${jobPath(scope.jobId)}/mapping-autonomy`, { mappingSessionId: scope.sessionId, autonomy: options, controlSessionId: controlSessionId.current, controlSequence: ++controlSequence.current, requestedAt: new Date().toISOString() }, { timeoutMs: 1200, retry: false, keepalive: options.action === 'STOP' });
     },
     onState: message => { if (mounted.current) setAutoMessage(message); },
-    onFinish: scope => { autoSavePending.current = scope; void autonomy.current.stop('Pi đã kết thúc tự quét; đang trả quyền điều khiển trước khi yêu cầu lưu.').catch(() => {}); },
+    onFinish: (scope, report) => { autoSavePending.current = { ...scope, runId: report.run_id }; },
   });
   useEffect(() => {
     mounted.current = true;
@@ -203,11 +210,6 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
         }
         if (controller.signal.aborted) return;
         setPreviewSession(state);
-        const commandId = autonomy.current.receiptCommandId();
-        const ack = state?.potentially_open
-          ? await request(`${jobPath(jobId)}/mapping-control${commandId ? '?commandId=' + encodeURIComponent(commandId) : ''}`, { signal: controller.signal })
-          : null;
-        if (controller.signal.aborted) return;
         const next = { ...current.current, detail: info, session: state, snapshot: snap, checkedAt: Date.now() };
         if (info && terminalJobs.has(info.job.status) && !state?.potentially_open) {
           next.saving = false; setSaving(false);
@@ -215,12 +217,24 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
         }
         current.current = next;
         setSnapshot(snap); setDetail(info); setSession(state); setCheckedAt(next.checkedAt); setError(null);
-        if (ack) autonomy.current.observeReceipt(ack);
         autonomy.current.observe(state?.autonomy, { jobId, sessionId: state?.mapping_session_id });
         if (autonomy.current.active && autonomyBlock(next, Date.now(), autonomy.current.run?.runId)) void autonomy.current.stop('Trạng thái tự quét không còn hợp lệ; đã ngừng gia hạn.').catch(() => {});
         const queued = autoSavePending.current;
-        if (queued && (queued.jobId !== jobId || queued.sessionId !== state?.mapping_session_id || terminalJobs.has(info?.job.status))) autoSavePending.current = null;
-        else if (queued && !movementBlock({ ...next, manual: false }) && !writeLock.current) { autoSavePending.current = null; void saveAction.current?.(); }
+        if (queued && (queued.jobId !== jobId || queued.sessionId !== state?.mapping_session_id || queued.runId !== state?.autonomy?.run_id || !state?.autonomy?.finished || terminalJobs.has(info?.job.status))) autoSavePending.current = null;
+        else if (queued && !mappingSaveBlock(next, queued.runId) && !writeLock.current) {
+          autoSavePending.current = null;
+          void saveAction.current?.(false, queued.runId);
+        }
+        const commandId = autonomy.current.receiptCommandId();
+        if (commandId && state?.potentially_open) {
+          const generation = autonomy.current.generation;
+          try {
+            const ack = await request(`${jobPath(jobId)}/mapping-control?commandId=${encodeURIComponent(commandId)}`, { signal: controller.signal, timeoutMs: 1200 });
+            if (!controller.signal.aborted && ack?.commandId === commandId) autonomy.current.observeReceipt(ack);
+          } catch (e) {
+            if (autonomy.current.active && autonomy.current.generation === generation) throw e;
+          }
+        }
       } catch (e) {
         if (controller.signal.aborted) return;
         current.current.checkedAt = 0; setCheckedAt(0); setSnapshot(null); setError(e);
@@ -247,6 +261,13 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
   };
   const activeJob = jobId && (!detail || !terminalJobs.has(detail.job.status) || session?.potentially_open);
   const autoReport = session?.autonomy, autoOwned = autonomy.current.active || !!autoReport?.control_selected;
+  const maxAutoSeconds = Math.min(600, Number(autoReport?.profile_max_duration_sec) || 600);
+  useEffect(() => {
+    setAutoSeconds(value => Number(value) > maxAutoSeconds ? String(maxAutoSeconds) : value);
+  }, [maxAutoSeconds]);
+  useEffect(() => {
+    if (autoReport?.exploration_mode === 'frontier') setAutoReturn(false);
+  }, [autoReport?.exploration_mode]);
   const saveBlock = autoOwned ? 'Dừng tự quét trước khi lưu bản đồ.' : movementBlock({ ...current.current, manual: false });
   const ready = snapshot?.mqttConnected && snapshot?.heartbeatFresh && snapshot?.dispatchReady;
   const setupSummary=[catalog.robots.find(r=>r.robotId===robotId)?.robotName,catalog.floors.find(f=>f.floorId===floorId)?.floorName,mapName.trim()].filter(Boolean).join(' · ') || 'Chọn robot, tầng và tên bản đồ để bắt đầu';
@@ -260,27 +281,33 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
     } catch (e) { setActionError(e); if (!e.status || e.name === 'TimeoutError' || e.status >= 500) setUncertain(true); setRevision(v => v + 1); }
     finally { writeLock.current = false; setBusy(false); }
   };
-  const save = async (retrySave = false) => {
+  const sendZeroVelocity = (id, sessionId) => post(`${jobPath(id)}/mapping-control`, {
+    mappingSessionId: sessionId, linearX: 0, angularZ: 0, durationMs: 900,
+    controlSessionId: controlSessionId.current, controlSequence: ++controlSequence.current,
+    requestedAt: new Date().toISOString(),
+  }, { timeoutMs: 15000, retry: false, keepalive: true });
+  const save = async (retrySave = false, finishedRunId = null) => {
     const state = current.current;
     const sessionId = state.session?.mapping_session_id;
-    if (!isOperator(getSession()) || !state.jobId || !sessionId || writeLock.current || autonomy.current.active || movementBlock({ ...state, manual: false, saving: retrySave ? false : state.saving })) return;
+    if (!isOperator(getSession()) || !state.jobId || !sessionId || writeLock.current || autonomy.current.active) return;
+    const priorEvent = tracking?.jobId === state.jobId && tracking.saveEvent?.correlationKey === sessionId ? tracking.saveEvent : null;
+    const completedRun = finishedRunId || (retrySave && priorEvent ? tracking.saveRunId : null);
+    const eligibility = { ...state, saving: retrySave ? false : state.saving };
+    if (mappingSaveBlock(eligibility, completedRun)) return;
     writeLock.current = true; setBusy(true); setActionError(null); setSaving(true); state.saving = true;
-    const event = tracking?.saveEvent || { eventId: crypto.randomUUID(), eventType: 'MAPPING_SAVE_REQUESTED', correlationKey: sessionId, occurredAt: new Date().toISOString(), data: {} };
-    const next = { ...tracking, saving: true, saveEvent: event }; setTracking(next); writeTracking('mapping', next);
+    const event = priorEvent || { eventId: crypto.randomUUID(), eventType: 'MAPPING_SAVE_REQUESTED', correlationKey: sessionId, occurredAt: new Date().toISOString(), data: {} };
+    const next = { ...tracking, saving: true, saveEvent: event, saveRunId: completedRun }; setTracking(next); writeTracking('mapping', next);
     try {
-      // Keep the stop request ahead of the save event, including for sessions opened by another controller.
-      await post(`${jobPath(state.jobId)}/mapping-control`, {
-        mappingSessionId: sessionId, linearX: 0, angularZ: 0, durationMs: 900,
-        controlSessionId: controlSessionId.current, controlSequence: ++controlSequence.current,
-        requestedAt: new Date().toISOString(),
-      }, { signal: AbortSignal.timeout(1200), retry: false, keepalive: true });
+      // SAVE_MAPPING verifies the physical stop on Pi. A delayed receipt for
+      // the transient stop must not suppress the durable save request.
+      void sendZeroVelocity(state.jobId, sessionId).catch(() => {});
       // An explicit retry reuses the entire event, including occurredAt, as BE
       // checks payload equality before accepting a duplicate eventId.
-      await post(`${jobPath(state.jobId)}/events`, event, { retry: false });
+      await post(`${jobPath(state.jobId)}/events`, event, { timeoutMs: 30000, retry: false });
     } catch (e) { setActionError(e); /* Keep controls locked until the server outcome is known. */ }
     finally { writeLock.current = false; if (mounted.current) { setBusy(false); setRevision(v => v + 1); } }
   };
-  saveAction.current = () => save();
+  saveAction.current = save;
   const prepare = async () => {
     if (writeLock.current || activeJob || !operator) return;
     writeLock.current = true; setBusy(true); setActionError(null); setPrepareMessage('Đang kiểm tra quy trình quét trên BE…');
@@ -296,20 +323,28 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
     if (busy || writeLock.current || autoOwned) return;
     autoSavePending.current = null;
     try {
-      const seconds = Number(autoSeconds), maximum = Math.min(600, Number(session?.autonomy?.profile_max_duration_sec) || 600);
-      if (seconds > maximum) throw Error(`Cấu hình Pi chỉ cho tự quét tối đa ${maximum} giây.`);
+      const seconds = Number(autoSeconds);
+      if (seconds > maxAutoSeconds) throw Error(`Cấu hình Pi chỉ cho tự quét tối đa ${maxAutoSeconds} giây.`);
       autonomy.current.start({ jobId, sessionId: session?.mapping_session_id }, seconds, session?.autonomy?.exploration_mode === 'frontier' ? false : autoReturn, autoSave);
     } catch (e) { setAutoMessage(e.message); }
   };
   const stopAutonomy = async () => {
+    const sessionId = session?.mapping_session_id;
+    if (!jobId || !sessionId || writeLock.current || !isOperator(getSession())) return;
+    writeLock.current = true; setBusy(true);
     autoSavePending.current = null;
     try {
-      if (!autonomy.current.run || autonomy.current.context?.jobId !== jobId || autonomy.current.context?.sessionId !== session?.mapping_session_id) {
-        autonomy.current.context = { jobId, sessionId: session?.mapping_session_id };
-        autonomy.current.run = { action: 'STOP', runId: session?.autonomy?.run_id || crypto.randomUUID(), maxDurationSec: 10, stopOnReturn: false, saveOnComplete: false };
+      try {
+        if (autonomy.current.active) await autonomy.current.stop();
+        else if (autoReport?.control_selected && autoReport.run_id) {
+          await autonomy.current.send({ action: 'STOP', runId: autoReport.run_id, maxDurationSec: 10, stopOnReturn: false, saveOnComplete: false }, { jobId, sessionId });
+        }
+      } finally {
+        await sendZeroVelocity(jobId, sessionId);
       }
-      await autonomy.current.stop();
-    } catch (e) { setAutoMessage('Đã ngừng gia hạn; chưa xác nhận Pi dừng: ' + e.message); }
+      if (mounted.current) setAutoMessage('Đã gửi yêu cầu dừng tự quét. Đang chờ trạng thái từ Pi.');
+    } catch (e) { if (mounted.current) setAutoMessage('Chưa xác nhận Pi dừng: ' + e.message); }
+    finally { writeLock.current = false; if (mounted.current) setBusy(false); }
   };
   const mapId = committedMapId(detail);
   const mapTitle = 'Bản đồ vật cản LiDAR' + (mapId ? ' · đã lưu' : terminalJobs.has(detail?.job.status) ? ' · phiên đã kết thúc' : session?.state === 'MAPPING' ? ' · đang quét' : jobId ? ' · đang chờ phiên quét' : '');
@@ -319,10 +354,10 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
     <p>Dùng map vừa quét để vẽ vùng hoạt động, sau đó đặt các điểm đích cho robot.</p>
     <button className="primary" onClick={() => onMapSaved(mapId)}>Vẽ Zone trên map này →</button>
   </section> : null;
-  const autoBlock = autonomyBlock(current.current);
+  const autoBlock = autonomyBlock(current.current, Date.now(), autonomy.current.active ? autonomy.current.run.runId : null);
   const autonomyPanel = <section className="ro-card ro-autonomy-card" aria-label="Tự động quét bản đồ"><div className="ro-section-heading"><div className="ro-panel-title"><span className="ro-panel-icon"><ScanIcon /></span><div><span className="ro-eyebrow">CHẾ ĐỘ TỰ ĐỘNG</span><h3>Tự động quét bản đồ</h3></div></div><span className="ro-badge">{autoReport?.exploration_mode === 'frontier' ? 'Tìm vùng chưa quét' : 'Tránh vật cản'}</span></div>
     <p>Pi tự tìm đường theo cấu hình và LiDAR. Hết thời gian không có nghĩa đã quét hết bản đồ.</p>
-    <Field label="Giới hạn tự quét (giây)"><input type="number" min="10" max={Math.min(600, Number(autoReport?.profile_max_duration_sec) || 600)} step="1" value={autoSeconds} disabled={autoOwned || busy} onChange={e => setAutoSeconds(e.target.value)} /></Field>
+    <Field label="Giới hạn tự quét (giây)"><input type="number" min="10" max={maxAutoSeconds} step="1" value={autoSeconds} disabled={autoOwned || busy} onChange={e => setAutoSeconds(e.target.value)} /></Field>
     <label className="ro-check"><input type="checkbox" checked={autoReport?.exploration_mode === 'frontier' ? false : autoReturn} disabled={autoOwned || busy || autoReport?.exploration_mode === 'frontier'} onChange={e => setAutoReturn(e.target.checked)} />Dừng khi quay về gần điểm đầu sau khi đã đi đủ quãng đường</label>
     <label className="ro-check"><input type="checkbox" checked={autoSave} disabled={autoOwned || busy} onChange={e => setAutoSave(e.target.checked)} />Lưu và kết thúc khi hoàn tất, hết thời gian hoặc quay về điểm đầu</label>
     <div className="ro-actions"><button type="button" className="primary" disabled={!!autoBlock || autoOwned || busy} onClick={startAutonomy}>Bắt đầu tự quét</button><button type="button" disabled={!session?.potentially_open || busy} onClick={() => void stopAutonomy()}>Dừng tự quét</button></div>
@@ -335,7 +370,7 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
     <h3>Lưu bản đồ</h3>
     <div className="ro-actions">
       <button type="button" className="primary" disabled={!!saveBlock || busy} onClick={() => save()}>Lưu bản đồ và kết thúc</button>
-      {saving && tracking?.saveEvent && <button type="button" disabled={busy || autoOwned || !!movementBlock({ ...current.current, manual: false, saving: false })} onClick={() => save(true)}>Gửi lại yêu cầu lưu đã tạo</button>}
+      {saving && tracking?.saveEvent && <button type="button" disabled={busy || autonomy.current.active || !!mappingSaveBlock({ ...current.current, saving: false }, tracking.saveRunId)} onClick={() => save(true)}>Gửi lại yêu cầu lưu đã tạo</button>}
     </div>
     {activeJob && !saving && saveBlock && <p className="ro-help">{saveBlock}</p>}
     {saving && <p className="ro-muted" role="status">{actionError
