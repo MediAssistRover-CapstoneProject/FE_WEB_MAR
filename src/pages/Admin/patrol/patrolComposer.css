@@ -37,6 +37,22 @@
   font-weight: 400;
 }
 
+.pt-run-composer .pt-field .pt-field-error { color: #a2253e; }
+.pt-run-composer .pt-field input[aria-invalid="true"] { border-color: #cc596d; }
+
+.pt-date-time-field { container-type: inline-size; }
+
+.pt-date-time {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.75rem 4.75rem;
+  gap: 7px;
+}
+
+@container (max-width: 280px) {
+  .pt-date-time { grid-template-columns: 1fr 1fr; }
+  .pt-date-time input { grid-column: 1 / -1; }
+}
+
 .pt-run-composer .pt-session-id {
   overflow-wrap: anywhere;
 }

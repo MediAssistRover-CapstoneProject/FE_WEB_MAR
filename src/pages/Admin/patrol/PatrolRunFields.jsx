@@ -1,9 +1,64 @@
+import { useId } from 'react';
 import { Icon } from '../../../shared/ui/WorkspaceControls.jsx';
 
 const robotStatus = { IDLE: 'Sẵn sàng', BUSY: 'Đang làm nhiệm vụ', OFFLINE: 'Mất kết nối', CHARGING: 'Đang sạc', ERROR: 'Cần kiểm tra', MAINTENANCE: 'Bảo trì' };
+const hours = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, '0'));
+const minutes = Array.from({ length: 60 }, (_, minute) => String(minute).padStart(2, '0'));
 
-export default function PatrolRunFields({ draft, onChange, robots, disabled, fixedRoute, pending, snapshot, reasons, defaultName, timezone }) {
+function PatrolDateTimeField({ label, name, value, min, disabled, required, error, onChange }) {
+  const id = useId();
+  const messageId = id + '-message';
+  const [date, clock = ''] = value.split('T');
+  const [hour = '', minute = ''] = clock.split(':');
+  const [minDate = '', minClock = '00:00'] = min?.split('T') ?? [];
+  const [minHour, minMinute] = (date === minDate ? minClock : '00:00').split(':');
+  const timeDisabled = disabled || !date || date < minDate;
+  const minMinuteForHour = hour === minHour ? minMinute : '00';
+  const description = error ? messageId : undefined;
+
+  function changeDate(event) {
+    const { value, validity } = event.currentTarget;
+    if (validity.rangeUnderflow) return;
+    if (!value) {
+      onChange('');
+      return;
+    }
+    const selectedClock = clock.slice(0, 5) || '00:00';
+    const earliest = value === minDate ? minClock : '00:00';
+    onChange(`${value}T${selectedClock < earliest ? earliest : selectedClock}`);
+  }
+
+  function changeHour(nextHour) {
+    const earliest = nextHour === minHour ? minMinute : '00';
+    onChange(`${date}T${nextHour}:${minute < earliest ? earliest : minute}`);
+  }
+
+  return <div className="pt-field pt-date-time-field">
+    <label htmlFor={id}>{label}</label>
+    <div className="pt-date-time">
+      <input id={id} type="date" min={minDate || undefined} disabled={disabled} value={date} required={required}
+        aria-invalid={!!error || undefined} aria-describedby={description} onChange={changeDate}/>
+      <select aria-label={`Giờ ${name}`} aria-describedby={description} value={hour} disabled={timeDisabled}
+        onChange={event => changeHour(event.target.value)}>
+        {!hour && <option value="">Giờ</option>}
+        {hours.map(value => <option key={value} value={value} disabled={value < minHour}>{value}</option>)}
+      </select>
+      <select aria-label={`Phút ${name}`} aria-describedby={description} value={minute} disabled={timeDisabled || hour < minHour}
+        onChange={event => onChange(`${date}T${hour}:${event.target.value}`)}>
+        {!minute && <option value="">Phút</option>}
+        {minutes.map(value => <option key={value} value={value} disabled={value < minMinuteForHour}>{value}</option>)}
+      </select>
+    </div>
+    {error && <small id={messageId} className="pt-field-error" role="alert">{error}</small>}
+  </div>;
+}
+
+export default function PatrolRunFields({
+  draft, onChange, robots, disabled, fixedRoute, pending, snapshot, reasons, defaultName, timezone,
+  earliestStart, startTimeError, onStartChange, earliestEnd, endTimeError,
+}) {
   const immediate = draft.timing === 'NOW';
+
   return <section className="pt-composer-section">
     <h4>Giao robot và thời điểm thực hiện</h4>
     <div className="pt-form-grid">
@@ -36,12 +91,11 @@ export default function PatrolRunFields({ draft, onChange, robots, disabled, fix
           <input type="text" maxLength="160" disabled={disabled} placeholder={defaultName} value={draft.scheduleName}
             onChange={event => onChange({ scheduleName: event.target.value })}/>
         </label>
-        <label className="pt-field">Bắt đầu (giờ Việt Nam)
-          <input type="datetime-local" required disabled={disabled} value={draft.startsAt} onChange={event => onChange({ startsAt: event.target.value })}/>
-        </label>
-        <label className="pt-field">Kết thúc (không bắt buộc, giờ Việt Nam)
-          <input type="datetime-local" disabled={disabled} value={draft.endsAt} onChange={event => onChange({ endsAt: event.target.value })}/>
-        </label>
+        <PatrolDateTimeField label="Bắt đầu (giờ Việt Nam)" name="bắt đầu" value={draft.startsAt} min={earliestStart}
+          disabled={disabled} required error={startTimeError} onChange={onStartChange}/>
+        <PatrolDateTimeField label="Kết thúc (giờ Việt Nam)" name="kết thúc" value={draft.endsAt} min={earliestEnd}
+          disabled={disabled} error={endTimeError}
+          onChange={endsAt => onChange({ endsAt })}/>
         {draft.timing === 'INTERVAL' && <label className="pt-field">Khoảng lặp (giây)
           <input type="number" min="60" step="1" required disabled={disabled} value={draft.intervalSec} onChange={event => onChange({ intervalSec: event.target.value })}/>
         </label>}

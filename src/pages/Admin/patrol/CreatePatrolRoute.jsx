@@ -9,8 +9,10 @@ import PatrolRunFields from './PatrolRunFields.jsx';
 import './patrolComposer.css';
 
 const patrolTimeZone = 'Asia/Ho_Chi_Minh';
+const minuteMs = 60_000;
 const vietnamClock = instant => new Date(instant + 7 * 3600000).toISOString().slice(0, 16);
 const vietnamInstant = clock => Date.parse(`${clock}+07:00`);
+const defaultScheduleEnd = start => Number.isFinite(start) ? vietnamClock(start + 15 * minuteMs) : '';
 export function readPatrolRun(key) {
   try { const value = JSON.parse(sessionStorage.getItem(key)); return value?.draft && value.workflowId && value.body && value.key ? value : null; } catch { return null; }
 }
@@ -33,15 +35,18 @@ export default function CreatePatrolRoute({
       ?? templates.find(item => item.available && item.workflowId)?.checkpointCount ?? templates[0]?.checkpointCount ?? 0;
     const previous = attempt?.draft;
     const defaultRobot = catalog.robots.find(robot => robot.robotCode?.trim().toLowerCase() === 'mar-v1');
+    const startsAt = vietnamClock(attempt?.body?.startsAt ? Date.parse(attempt.body.startsAt) : Date.now() + 3600000);
     return {
       mapId: inputs?.map_id || fixedRoute?.mapId || catalog.maps.find(map => map.status === 'ACTIVE')?.mapId || '',
       checkpointCount: count, checkpoints: inputs?.checkpoints?.map(newPatrolPoint) ?? resizePatrolPoints([], count),
       repeatCount: inputs?.patrol_repeat_count ?? 1, maxSpeedMps: inputs?.max_speed_mps ?? .25, timing: fixedRoute ? 'ONCE' : initialTiming,
-      endsAt: '', intervalSec: 3600, cronExpression: '0 0 8 * * *',
+      intervalSec: 3600, cronExpression: '0 0 8 * * *',
       scheduleName: sourceRoute?.name || '', misfirePolicy: 'FIRE_ONCE', ...previous,
       robotId: previous?.robotId ?? attempt?.body?.robotId ?? (initialRobotId || defaultRobot?.robotId || ''),
-      startsAt: vietnamClock(attempt?.body?.startsAt ? Date.parse(attempt.body.startsAt) : Date.now() + 3600000),
-      ...(attempt?.body?.endsAt && { endsAt: vietnamClock(Date.parse(attempt.body.endsAt)) }),
+      startsAt,
+      endsAt: attempt
+        ? (attempt.body.endsAt ? vietnamClock(Date.parse(attempt.body.endsAt)) : previous.endsAt ?? '')
+        : defaultScheduleEnd(vietnamInstant(startsAt)),
       priority: previous?.priority ?? attempt?.body?.priority ?? 5,
       activateAfterSave: previous ? previous.activateAfterSave ?? true : false,
     };
@@ -71,9 +76,28 @@ export default function CreatePatrolRoute({
   const defaultScheduleName = [workflowName, map?.mapName].filter(Boolean).join(' · ').slice(0, 160);
   const configurationErrors = fixedRoute ? fixedRoute.issues : patrolTemplateErrors(draft, catalog);
   const immediate = draft.timing === 'NOW';
+  const startsAtMs = vietnamInstant(draft.startsAt);
+  const endsAtMs = vietnamInstant(draft.endsAt);
+  // The pickers use whole minutes and the bounds are strictly after now and the start.
+  const earliestStart = vietnamClock((Math.floor(now / minuteMs) + 1) * minuteMs);
+  const earliestEnd = Number.isFinite(startsAtMs) ? vietnamClock(startsAtMs + minuteMs) : undefined;
+  const startTimeError = !immediate && !attempt && !(startsAtMs > now) ? 'Chọn thời điểm bắt đầu trong tương lai.' : '';
+  const endTimeError = !immediate && draft.endsAt && (!Number.isFinite(endsAtMs) || endsAtMs <= startsAtMs)
+    ? 'Thời điểm kết thúc phải sau thời điểm bắt đầu.' : '';
   const currentSnapshot = draft.robotId && snapshot?.robot?.robotId === draft.robotId ? snapshot : null;
   const readiness = patrolTemplateReadiness(robot, currentSnapshot, draft.mapId, now);
   const reasons = [...new Set([...readiness.reasons, ...(snapshotError ? [snapshotError] : [])])];
+
+  function changeStart(startsAt) {
+    const nextStart = vietnamInstant(startsAt);
+    const currentTime = Date.now();
+    if (startsAt && !(nextStart > currentTime)) {
+      setNow(currentTime);
+      return;
+    }
+    const followsStart = draft.endsAt === defaultScheduleEnd(startsAtMs);
+    change({ startsAt, ...(followsStart && { endsAt: defaultScheduleEnd(nextStart) }) });
+  }
 
   function selectTemplate(count) {
     change({
@@ -141,8 +165,8 @@ export default function CreatePatrolRoute({
         if (snapshotError) validation.push(snapshotError);
       }
       else {
-        if (!Number.isFinite(vietnamInstant(draft.startsAt)) || vietnamInstant(draft.startsAt) <= Date.now()) validation.push('Chọn thời điểm bắt đầu trong tương lai.');
-        if (draft.endsAt && (!Number.isFinite(vietnamInstant(draft.endsAt)) || vietnamInstant(draft.endsAt) <= vietnamInstant(draft.startsAt))) validation.push('Thời điểm kết thúc phải sau thời điểm bắt đầu.');
+        if (!Number.isFinite(startsAtMs) || startsAtMs <= Date.now()) validation.push('Chọn thời điểm bắt đầu trong tương lai.');
+        if (endTimeError) validation.push(endTimeError);
         if (draft.timing === 'INTERVAL' && (!Number.isInteger(Number(draft.intervalSec)) || Number(draft.intervalSec) < 60)) validation.push('Khoảng lặp lịch phải từ 60 giây trở lên.');
         if (draft.timing === 'CRON' && (draft.cronExpression.trim().split(/\s+/).length !== 6 || draft.cronExpression.length > 120)) validation.push('Nhập biểu thức cron 6 trường: giây phút giờ ngày tháng thứ.');
       }
@@ -157,8 +181,8 @@ export default function CreatePatrolRoute({
           ? { robotId: draft.robotId, mapId: draft.mapId, navigationSessionId: currentSnapshot.navigationSession.sessionId, inputs, priority: Number(draft.priority) }
           : {
             workflowId, robotId: draft.robotId, scheduleCode: key, scheduleName: draft.scheduleName.trim() || defaultScheduleName,
-            scheduleType: draft.timing, startsAt: new Date(vietnamInstant(draft.startsAt)).toISOString(), timezone: patrolTimeZone,
-            ...(draft.endsAt ? { endsAt: new Date(vietnamInstant(draft.endsAt)).toISOString() } : {}),
+            scheduleType: draft.timing, startsAt: new Date(startsAtMs).toISOString(), timezone: patrolTimeZone,
+            ...(draft.endsAt ? { endsAt: new Date(endsAtMs).toISOString() } : {}),
             ...(draft.timing === 'INTERVAL' ? { intervalSec: Number(draft.intervalSec) } : {}),
             ...(draft.timing === 'CRON' ? { cronExpression: draft.cronExpression.trim() } : {}),
             inputTemplateJson: inputs, priority: Number(draft.priority), misfirePolicy: draft.misfirePolicy,
@@ -228,14 +252,17 @@ export default function CreatePatrolRoute({
         </>}
         {fixedRoute && <dl className="pt-review-list"><div><dt>Bản đồ</dt><dd>{map?.mapName || draft.mapId}</dd></div></dl>}
         {canConfigure && <PatrolRunFields draft={draft} onChange={change} robots={catalog.robots} disabled={frozen} fixedRoute={fixedRoute}
-          pending={attempt} snapshot={currentSnapshot} reasons={reasons} defaultName={defaultScheduleName} timezone={attempt?.body?.timezone || patrolTimeZone}/>}
+          pending={attempt} snapshot={currentSnapshot} reasons={reasons} defaultName={defaultScheduleName} timezone={attempt?.body?.timezone || patrolTimeZone}
+          earliestStart={earliestStart} startTimeError={startTimeError} onStartChange={changeStart}
+          earliestEnd={earliestEnd} endTimeError={endTimeError}/>}
         {errors.length > 0 && <div className="pt-alert" role="alert"><ul>{errors.map(item => <li key={item}>{item}</li>)}</ul></div>}
         {error && <p className="pt-alert" role="alert">{error}</p>}
         {attempt && <p className="pt-notice">Đang giữ lượt gửi {attempt.key}. Cấu hình được khóa để kiểm tra lại đúng yêu cầu này.</p>}
       </div>
       <footer className="pt-dialog-footer">
         <Button disabled={busy} onClick={onClose}>Đóng</Button>
-        <Button type="submit" tone="primary" icon={immediate ? 'play' : 'clock'} disabled={busy || !workflowId || (!attempt && immediate && reasons.length > 0)}>
+        <Button type="submit" tone="primary" icon={immediate ? 'play' : 'clock'}
+          disabled={busy || !workflowId || (!attempt && (immediate ? reasons.length > 0 : !!(startTimeError || endTimeError)))}>
           {busy ? 'Đang xử lý…' : attempt ? 'Kiểm tra lượt gửi' : immediate ? 'Tạo nhiệm vụ tuần tra' : draft.activateAfterSave ? 'Tạo & kích hoạt lịch' : 'Lưu lịch tạm dừng'}
         </Button>
       </footer>
