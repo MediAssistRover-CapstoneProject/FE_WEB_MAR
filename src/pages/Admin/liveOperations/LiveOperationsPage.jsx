@@ -10,7 +10,7 @@ import { getSession } from '../../../shared/session/session.js';
 import { readOpenJobs } from '../../../features/operations/liveOperationsData.js';
 import { resources } from '../../../features/admin/workspace/workspaceCatalog.js';
 import { vi } from '../../../shared/i18n/vi.js';
-import { ACTIVE_STATUSES, JOB_GROUPS, TERMINAL_STATUSES, allowedJobActions, assertJobAction, confirmationBlock, dataFreshness, filterJobs, groupForJob, jobPresentation, jobProblem, newerJob, operationSummary, selectedStep, statusInfo } from '../../../features/operations/liveOperations.js';
+import { ACTIVE_STATUSES, CANCEL_RECOVER, JOB_GROUPS, TERMINAL_STATUSES, allowedJobActions, assertJobAction, cancelRecoveryLabel, confirmationBlock, dataFreshness, filterJobs, groupForJob, jobPresentation, jobProblem, newerJob, operationSummary, requiresCargoCheck, selectedStep, statusInfo } from '../../../features/operations/liveOperations.js';
 import { OperationDialog } from '../resources/OperationDialog.jsx';
 import RecordDetails from '../resources/RecordDetails.jsx';
 import { EventDetails, StepDetails } from './OperationDetails.jsx';
@@ -339,20 +339,26 @@ export function JobDetail({ job: listJob, catalogs, role, auto, fullPage = false
   useEffect(() => { if (detail) integrate(detail); }, [detail, integrate]);
   const info = jobPresentation(job, catalogs), step = selectedStep(detail), permissions = allowedJobActions(job, role, step, now), problem = jobProblem(detail && { ...detail, job });
   const summary = operationSummary(job, step, now);
+  const stopAction = cancelRecoveryLabel(job, role);
+  const cargoCheck = requiresCargoCheck(job);
   const confirmationIssue = job.status === 'RUNNING' && step?.status === 'RUNNING' && ['AUTHENTICATE', 'HANDLE_PAYLOAD', 'INTERACT'].includes(step.stepTypeSnapshot) && step.resolvedInputsJson?.action !== 'SPEAK' ? confirmationBlock(job, role, step, now) : '';
   const activeTab = tab === 'recovery' && !permissions.recover ? 'progress' : tab;
   useEffect(() => { if (tab === 'recovery' && !permissions.recover) setTab('progress'); }, [tab, permissions.recover]);
   const steps = [...(detail?.steps || [])].sort((a, b) => (a.executionSequenceNo || 0) - (b.executionSequenceNo || 0));
   const completed = steps.filter(item => item.status === 'SUCCEEDED').length;
+  const readActionDetail = async signal => {
+    const fresh = await callBackend('GET /api/v1/jobs/{id}', { path: { id: job.jobId } }, { signal });
+    if (signal?.aborted || fresh?.job?.jobId !== job.jobId) return null;
+    return accept(fresh) || current.current;
+  };
   const open = async (key, title, description) => {
     const op = operations[key];
     if (!canUse(op, role) || openingLock.current) return;
     openingLock.current = true; setOpening(true); setActionError('');
     const controller = new AbortController(); actionController.current = controller;
     try {
-      const fresh = await callBackend('GET /api/v1/jobs/{id}', { path: { id: job.jobId } }, { signal: controller.signal });
+      const merged = await readActionDetail(controller.signal);
       if (controller.signal.aborted) return;
-      const merged = accept(fresh);
       assertJobAction(key, { ...detail, job }, merged, role);
       let robotChoices;
       if (key.endsWith('/assign-robot')) {
@@ -361,19 +367,23 @@ export function JobDetail({ job: listJob, catalogs, role, auto, fullPage = false
         const occupied = new Set(currentJobs.filter(other => other.jobId !== job.jobId && [...ACTIVE_STATUSES, 'RECOVERY_REQUIRED'].includes(other.status)).map(other => other.robotId));
         robotChoices = { robotId: robots.filter(robot => robot.status === 'IDLE' && !occupied.has(robot.robotId)).map(robot => ({ value: robot.robotId, label: robot.robotName || robot.robotCode || robot.robotId })) };
       }
-      if (!controller.signal.aborted) setAction({ op, title, description, snapshot: current.current, choiceOverrides: robotChoices });
+      if (!controller.signal.aborted) setAction({ op, title, description, snapshot: current.current, choiceOverrides: robotChoices,
+        preset: key === CANCEL_RECOVER ? { reason: 'Hủy nhiệm vụ và kiểm tra trạng thái dừng trên Pi' } : undefined });
     } catch (cause) { if (!controller.signal.aborted) setActionError(cause.message || 'Không kiểm tra được trạng thái mới. Chưa gửi thao tác.'); }
     finally { if (!controller.signal.aborted) setOpening(false); openingLock.current = false; }
+  };
+  const openCancellation = () => {
+    if (stopAction) return open(CANCEL_RECOVER, stopAction, 'Máy chủ sẽ kiểm tra lệnh dừng với robot và cập nhật kết quả tại đây.');
+    if (permissions.cancel) return open('POST /api/v1/jobs/{id}/cancel', 'Hủy job', 'Nhập lý do hủy. Máy chủ sẽ cập nhật trạng thái công việc.');
   };
   useEffect(() => {
     if (cancelJobId !== listJob.jobId || loading || !detail || opening || action) return;
     onCancelHandled?.();
-    void open('POST /api/v1/jobs/{id}/cancel', 'Hủy job', 'Gửi yêu cầu hủy công việc này. Trạng thái sẽ cập nhật sau khi máy chủ và robot xử lý.');
+    void openCancellation();
   }, [cancelJobId, listJob.jobId, loading, detail, opening, action]);
 
   const beforeSubmit = async ({ body }) => {
-    const fresh = await callBackend('GET /api/v1/jobs/{id}', { path: { id: job.jobId } });
-    const merged = accept(fresh);
+    const merged = await readActionDetail();
     assertJobAction(action.op.key, action.snapshot, merged, role);
     if (action.op.path.endsWith('/assign-robot')) {
       const [robot, currentJobs] = await Promise.all([
@@ -385,9 +395,11 @@ export function JobDetail({ job: listJob, catalogs, role, auto, fullPage = false
       assertJobAction(action.op.key, action.snapshot, current.current, role);
     }
   };
-  const canCancel = permissions.cancel && !(job.beOrchestrated && job.status === 'RECOVERY_REQUIRED');
+  const panelHandlesRecovery = job.beOrchestrated && ['RECOVERY_REQUIRED', 'FAILED', 'CANCELLED'].includes(job.status);
+  const canCancel = !panelHandlesRecovery && (permissions.cancel || !!stopAction);
+  const cargoShortcut = cargoCheck && permissions.recover && !panelHandlesRecovery;
   const canResumePatrol = role === 'ADMIN' && ['SUSPENDING', 'SUSPENDED'].includes(job.status) && patrolControlState({ ...detail, job }).resume;
-  const hasActions = permissions.confirmStep || permissions.assignRobot || permissions.assignStaff || canCancel || canResumePatrol;
+  const hasActions = permissions.confirmStep || permissions.assignRobot || permissions.assignStaff || canCancel || canResumePatrol || cargoShortcut;
   const actionsDisabled = !!error || opening || !!action || resumePatrol;
   const freshness = <Freshness receivedAt={receivedAt} failed={!!error} auto={auto} title={fullPage ? undefined : 'Chi tiết công việc'} />;
   const live = liveStatus && <span className="lo-live-status" role="status"><i />{liveStatus}</span>;
@@ -414,7 +426,8 @@ export function JobDetail({ job: listJob, catalogs, role, auto, fullPage = false
     {permissions.confirmStep && <button type="button" className="lo-button lo-primary" disabled={actionsDisabled} onClick={() => open(step.stepTypeSnapshot === 'AUTHENTICATE' ? 'POST /api/v1/jobs/{jobId}/auth-verifications' : 'POST /api/v1/job-steps/{id}/responses', 'Xác nhận bước hiện tại', 'Chỉ xác nhận sau khi đã thực hiện và kiểm tra yêu cầu của bước.')}>Xác nhận bước hiện tại</button>}
     {permissions.assignRobot && <button type="button" className="lo-button" disabled={actionsDisabled} onClick={() => open('POST /api/v1/jobs/{id}/assign-robot', 'Phân robot', 'Chọn robot đang rảnh. Máy chủ sẽ kiểm tra khả năng và điều kiện tiếp nhận quy trình.')}><Icon name="robot" />{job.robotId ? 'Đổi robot' : 'Phân robot'}</button>}
     {permissions.assignStaff && <button type="button" className="lo-button" disabled={actionsDisabled} onClick={() => open('POST /api/v1/jobs/{id}/assign-staff', 'Phân nhân viên', 'Chọn nhân viên phụ trách công việc này.')}>Phân nhân viên</button>}
-    {canCancel && <button type="button" className="lo-button lo-danger" disabled={actionsDisabled} onClick={() => open('POST /api/v1/jobs/{id}/cancel', 'Hủy job', 'Đây là yêu cầu hủy, không phải xác nhận robot đã dừng. Trạng thái sẽ cập nhật sau khi máy chủ xử lý.')}>Hủy job</button>}
+    {cargoShortcut && <button type="button" className="lo-button lo-primary" disabled={actionsDisabled} onClick={() => setTab('recovery')}>Kiểm tra thùng hàng</button>}
+    {canCancel && <button type="button" className="lo-button lo-danger" disabled={actionsDisabled} onClick={openCancellation}>{stopAction || 'Hủy job'}</button>}
     {isTerminal && !fullPage && !summary && !permissions.recover && <span className="lo-terminal-note"><Icon name="check" />Công việc đã kết thúc · chỉ xem kết quả và nhật ký</span>}
   </div>;
 
@@ -442,7 +455,10 @@ export function JobDetail({ job: listJob, catalogs, role, auto, fullPage = false
     {loading ? <div className="lo-loading" role="status"><span className="lo-spinner" />Đang tải chi tiết…</div> : detail && <>
       {problem && <section className={`lo-problem ${problem.recovery ? 'lo-problem-attention' : 'lo-problem-compact'}`}><Icon name="alert" /><div><strong>{problem.recovery ? 'Cần xác minh trước khi tiếp tục điều phối' : 'Lượt chạy đã kết thúc do lỗi'}</strong><p>{problem.stepNumber && <span className="lo-failure-step">Bước {problem.stepNumber} · {problem.stepName}: </span>}<span>{problem.message}</span></p>{problem.recovery && <p>Kiểm tra robot và bằng chứng dừng trước khi đối soát. Đối soát không tự chạy lại công việc.</p>}{problem.stepId && <button className="lo-text-button lo-view-failed-step" onClick={() => { setTab('progress'); setRevealStep({ id: problem.stepId }); }}>Xem bước lỗi <span aria-hidden="true">→</span></button>}</div></section>}
       {role === 'ADMIN' && job.status === 'FAILED' && <RerunJob key={job.jobId} detail={{ ...detail, job }} workflow={catalogs.workflows?.find(item => item.workflowId === job.workflowId)} disabled={actionsDisabled} />}
-      {job.beOrchestrated && ['RECOVERY_REQUIRED', 'FAILED', 'CANCELLED'].includes(job.status) && <WorkflowFailurePanel key={job.jobId} job={job} refreshTick={refreshTick} disabled={!!error || opening || !!action} onSaved={onSaved} onCancel={permissions.cancel ? () => open('POST /api/v1/jobs/{id}/cancel', 'Hủy job', 'Nhập lý do hủy. Máy chủ sẽ kiểm tra điều kiện hủy và cập nhật trạng thái công việc.') : undefined} onOpenRecovery={permissions.recover ? () => setTab('recovery') : undefined} />}
+      {panelHandlesRecovery && <WorkflowFailurePanel key={job.jobId} job={job} refreshTick={refreshTick} disabled={actionsDisabled} onSaved={onSaved}
+        cancelLabel={stopAction || 'Hủy job'} onCancel={stopAction || permissions.cancel ? openCancellation : undefined}
+        recoveryLabel={cargoCheck ? 'Kiểm tra thùng hàng' : undefined}
+        onOpenRecovery={permissions.recover && (job.status === 'RECOVERY_REQUIRED' || cargoCheck) ? () => setTab('recovery') : undefined} />}
       {fullPage ? taskContext && <section className="lo-detail-task" aria-label="Trạng thái và thao tác">
         <div className="lo-task-context">{executionStatus}{confirmationNotice}{instruction}</div>
         {actions}
@@ -472,14 +488,15 @@ export function JobDetail({ job: listJob, catalogs, role, auto, fullPage = false
     </>}
     {resumePatrol && detail && <JobAction kind="resume" detail={{ ...detail, job }} canAct={!error && canResumePatrol} onClose={() => setResumePatrol(false)} onSaved={message => { setResumePatrol(false); onSaved(message); }} />}
     {action && <OperationDialog key={action.op.key} {...action} resource={jobResource} row={action.snapshot} role={role} bindings={{ id: job.jobId, jobId: job.jobId }} beforeSubmit={beforeSubmit} onClose={() => setAction(null)} onSaved={result => {
-      const isCancel = action.op.path.endsWith('/cancel');
+      const isCancel = action.op.key === CANCEL_RECOVER || action.op.path.endsWith('/cancel');
       let message = `Đã gửi thao tác: ${action.title}.`;
       if (isCancel) {
-        message = 'Đã gửi yêu cầu hủy. Đang chờ máy chủ xử lý.';
+        message = action.op.key === CANCEL_RECOVER ? 'Đã gửi yêu cầu kiểm tra dừng.' : 'Đã gửi yêu cầu hủy. Đang chờ máy chủ xử lý.';
         if (result?.jobId === job.jobId && result.status && current.current) {
-          const latest = accept({ ...current.current, job: result })?.job;
+          const latest = (accept({ ...current.current, job: result }) || current.current)?.job;
           if (latest?.status === 'CANCELLED') message = operationSummary(latest)?.title || statusInfo(latest.status).label;
         }
+        void refreshDetail();
       }
       setAction(null);
       onSaved(message);

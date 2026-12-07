@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { callBackend } from '../../../shared/api/contractRequest.js';
 import { prepareBody } from '../../../shared/api/contract.js';
-import { assertJobAction, recoveryIdentity, recoveryPlan } from '../../../features/operations/liveOperations.js';
+import { assertJobAction, recoveryIdentity, recoveryPlan, requiresCargoCheck } from '../../../features/operations/liveOperations.js';
 import RecordDetails from '../resources/RecordDetails.jsx';
 
 const evidenceLabels = {
@@ -33,7 +33,7 @@ export default function RecoveryPanel({ detail, refreshTick, onDetail, getLatest
       </dl>}
       {!error && (plan.blocked.length ? <div className="lo-recovery-checklist" role="status"><strong>Chưa đủ điều kiện đối soát trên trang này</strong><ul>{plan.blocked.map(reason => <li key={reason}>{reason}</li>)}</ul></div> : <p className="lo-muted">{plan.kind === 'rejected' ? 'Pi đã từ chối bước di chuyển trước khi thực thi. Máy chủ sẽ kiểm tra thời hạn lệnh và biên nhận từ Pi.' : plan.kind === 'operation' ? `Đã xác định lệnh của bước ${plan.stepCode || 'hiện tại'}. Máy chủ sẽ kiểm tra lại bằng chứng và nhật ký robot khi gửi.` : 'Không có lệnh robot cần đối soát riêng được ghi nhận. Có thể xác minh và kết thúc công việc; máy chủ kiểm tra điều kiện lần cuối.'}</p>)}
       {evidence && <details><summary>Bằng chứng lệnh và trạng thái robot</summary><RecordDetails value={evidence} /></details>}
-      <div className="lo-recovery-actions">{!error && !plan.blocked.length && <button className="lo-button lo-primary" disabled={disabled} onClick={() => setSnapshot({ detail, plan })}>{plan.kind === 'rejected' ? 'Đóng bước bị từ chối' : plan.kind === 'operation' ? 'Đối soát lệnh robot' : 'Đối soát công việc'}</button>}{job.beOrchestrated && <button className="lo-button" onClick={() => setRetry(value => value + 1)}>Tải lại bằng chứng</button>}</div>
+      <div className="lo-recovery-actions">{!error && !plan.blocked.length && <button className="lo-button lo-primary" disabled={disabled} onClick={() => setSnapshot({ detail, plan })}>{plan.kind === 'rejected' ? 'Đóng bước bị từ chối' : plan.kind === 'operation' ? 'Đối soát lệnh robot' : requiresCargoCheck(job) ? 'Xác nhận thùng hàng' : 'Đối soát công việc'}</button>}{job.beOrchestrated && <button className="lo-button" onClick={() => setRetry(value => value + 1)}>Tải lại bằng chứng</button>}</div>
     </>}
     {snapshot && <RecoveryDialog snapshot={snapshot} role={role} onClose={() => setSnapshot(null)} onDetail={onDetail} getLatestDetail={getLatestDetail} onEvidence={setEvidence} onSaved={() => { setSnapshot(null); onSaved('Máy chủ đã ghi nhận đối soát. Đang cập nhật trạng thái công việc.'); }} />}
   </section>;
@@ -44,7 +44,7 @@ function RecoveryDialog({ snapshot, role, onClose, onDetail, getLatestDetail, on
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [evidenceType, setEvidenceType] = useState(snapshot.plan.evidenceTypes.length === 1 ? snapshot.plan.evidenceTypes[0] : ''), [outcome, setOutcome] = useState(snapshot.detail.job.status === 'CANCELLED' ? 'CONFIRM_CANCELLED' : ''), [note, setNote] = useState(''), [confirmed, setConfirmed] = useState(false);
   const { plan, detail } = snapshot;
-  const deliveryHold = detail.job.errorCode === 'DELIVERY_HANDOVER_RECOVERY_REQUIRED';
+  const deliveryHold = requiresCargoCheck(detail.job);
   const [cargo, setCargo] = useState(false);
   useEffect(() => { ref.current?.showModal(); }, []);
   const submit = async event => {
@@ -61,7 +61,7 @@ function RecoveryDialog({ snapshot, role, onClose, onDetail, getLatestDetail, on
       const latest = getLatestDetail?.() || fresh;
       assertJobAction(plan.key, detail, latest, role);
       const next = recoveryPlan(latest, evidence, role);
-      if ((latest.job.errorCode === 'DELIVERY_HANDOVER_RECOVERY_REQUIRED') !== deliveryHold || next.blocked.length || recoveryIdentity(next) !== recoveryIdentity(plan) || (next.kind === 'operation' && !next.evidenceTypes.includes(evidenceType))) throw Error('Trạng thái lệnh, phiên kết nối hoặc bằng chứng đã thay đổi. Đóng biểu mẫu, kiểm tra điều kiện mới rồi mở lại.');
+      if (latest.job.status !== detail.job.status || requiresCargoCheck(latest.job) !== deliveryHold || next.blocked.length || recoveryIdentity(next) !== recoveryIdentity(plan) || (next.kind === 'operation' && !next.evidenceTypes.includes(evidenceType))) throw Error('Trạng thái lệnh, phiên kết nối hoặc bằng chứng đã thay đổi. Đóng biểu mẫu, kiểm tra điều kiện mới rồi mở lại.');
       const body = prepareBody(plan.key, plan.kind === 'rejected' ? { commandId: plan.commandId, operationKey: plan.operationKey, note } : { outcome, note, ...(deliveryHold && cargo ? { deliveryRecovery: { cargoRemoved: true, compartmentClosed: true, compartmentLocked: true } } : {}), ...(plan.kind === 'operation' ? { commandId: plan.commandId, operationKey: plan.operationKey, transportSessionId: plan.transportSessionId, evidence: evidenceType, confirmedStopped: confirmed } : {}) });
       const signature = JSON.stringify(body);
       if (requestIdentity.current?.signature !== signature) requestIdentity.current = { signature, key: crypto.randomUUID() };

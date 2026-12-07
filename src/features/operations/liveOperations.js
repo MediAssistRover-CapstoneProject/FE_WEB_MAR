@@ -45,6 +45,20 @@ export function needsRecovery(job, step) {
     (job.stopStatus === 'RECOVERY_REQUIRED' || (step?.status === 'RECOVERY_REQUIRED' && step.jobStepId === job.selectedJobStepId)));
 }
 
+export const CANCEL_RECOVER = 'POST /api/v1/jobs/{id}/cancel/recover';
+
+export function cancelRecoveryLabel(job, role) {
+  if (role !== 'ADMIN') return null;
+  if (job?.status === 'RECOVERY_REQUIRED') return 'Hủy và kiểm tra dừng';
+  if (job?.status === 'CANCELLED' && job.stopStatus === 'RECOVERY_REQUIRED') return 'Kiểm tra dừng lại';
+  return null;
+}
+
+export function requiresCargoCheck(job) {
+  return job?.errorCode === 'DELIVERY_HANDOVER_RECOVERY_REQUIRED' &&
+    (job.status === 'RECOVERY_REQUIRED' || (job.status === 'CANCELLED' && job.stopStatus === 'RECOVERY_REQUIRED'));
+}
+
 export function groupForJob(job) {
   if (needsRecovery(job)) return 'attention';
   if (job?.status === 'CANCELLED' && job.stopStatus === 'PENDING') return 'active';
@@ -67,8 +81,9 @@ export function allowedJobActions(job, role, step, now = Date.now()) {
 
 export function operationSummary(job, step, now = Date.now()) {
   if (job.status === 'CANCELLED') {
+    if (requiresCargoCheck(job)) return { title: 'Đã hủy · Cần kiểm tra thùng hàng', tone: 'attention', message: 'Kiểm tra hàng, nắp và khóa tại robot rồi xác nhận trong biểu mẫu bàn giao.' };
     const summary = {
-      PENDING: ['Đã hủy · Chờ robot xác nhận dừng', 'waiting', 'Máy chủ đang theo dõi yêu cầu dừng.'],
+      PENDING: ['Đã hủy · Chờ robot xác nhận dừng', 'waiting', 'Máy chủ đang kiểm tra trạng thái dừng. Nếu robot ngoại tuyến, máy chủ sẽ tiếp tục khi robot kết nối lại.'],
       RECOVERY_REQUIRED: ['Đã hủy · Cần đối soát dừng', 'attention', 'Mở phần xử lý phục hồi để kiểm tra bằng chứng.'],
       CONFIRMED: ['Đã xác nhận dừng', 'success', needsRecovery(job, step) ? 'Bước hiện tại vẫn cần đối soát.' : 'Máy chủ đã xác nhận kết thúc yêu cầu dừng.'],
       NOT_REQUIRED: ['Đã hủy', 'neutral', 'Máy chủ xác nhận lượt này không cần gửi yêu cầu dừng.'],
@@ -93,13 +108,16 @@ export function recoveryPlan(detail, evidence, role) {
   let step = selectedStep(detail);
   const generic = { kind: 'job', key: 'POST /api/v1/jobs/{id}/reconcile', path: { id: job?.jobId }, blocked, evidenceTypes: [] };
   if (!needsRecovery(job, step)) return { ...generic, blocked: ['Công việc không còn yêu cầu phục hồi.'] };
-  if (!job.beOrchestrated) return job.status === 'RECOVERY_REQUIRED' || job.errorCode === 'DELIVERY_HANDOVER_RECOVERY_REQUIRED' ? generic : { ...generic, blocked: ['Chờ máy chủ đối chiếu yêu cầu dừng.'] };
+  if (!job.beOrchestrated) return job.status === 'RECOVERY_REQUIRED' || requiresCargoCheck(job) ? generic : { ...generic, blocked: ['Chờ máy chủ đối chiếu yêu cầu dừng.'] };
   const selectedRecovery = job.status === 'CANCELLED' && step?.status === 'RECOVERY_REQUIRED';
   if (!evidence || evidence.jobId !== job.jobId || (evidence.status && evidence.status !== job.status) || (!selectedRecovery && evidence.recoveryRequired !== true) || !Array.isArray(evidence.commands)) return { ...generic, blocked: ['Chưa có bằng chứng phục hồi hợp lệ từ máy chủ.'] };
   const commands = evidence.commands;
   const closed = command => ['ABANDONED', 'RESOLVED_BY_STAFF'].includes(command.state) || (['COMPLETED', 'STOP_CONFIRMED'].includes(command.state) && command.physicalStopConfirmed === true) || (command.state === 'EXPIRED' && command.sendAttempts === 0);
   const unresolved = commands.filter(command => !closed(command));
-  if (!unresolved.length && (job.status !== 'CANCELLED' || job.errorCode === 'DELIVERY_HANDOVER_RECOVERY_REQUIRED')) {
+  if (requiresCargoCheck(job) && evidence.physicalUncertainty?.stopUnconfirmed === false &&
+      unresolved.every(command => command.state === 'COMPLETED')) return generic;
+  if (!unresolved.length && (job.status !== 'CANCELLED' || requiresCargoCheck(job))) {
+    if (requiresCargoCheck(job) && evidence.physicalUncertainty?.stopUnconfirmed === true) blocked.push('Chờ máy chủ xác nhận dừng trước khi đối soát thùng hàng.');
     // Mapping WAIT recovery has additional physical checks in the generic BE API.
     if (step?.resolvedInputsJson?.event_type === 'MAPPING_SAVE_REQUESTED') {
       const p = evidence.physicalUncertainty || {};
@@ -172,9 +190,10 @@ export function dataFreshness(receivedAt, now = Date.now(), failed = false) {
 }
 
 export function assertJobAction(key, expected, fresh, role) {
-  const job = fresh.job, step = selectedStep(fresh), allowed = allowedJobActions(job, role, step);
-  if (job.jobId !== expected.job.jobId) throw Error('Công việc đã thay đổi. Đóng biểu mẫu và kiểm tra lại.');
-  if (key.endsWith('/cancel') && !allowed.cancel) throw Error('Công việc không còn nhận yêu cầu hủy hoặc đã có yêu cầu đang chờ xử lý.');
+  const job = fresh?.job, step = selectedStep(fresh), allowed = allowedJobActions(job, role, step);
+  if (!job || job.jobId !== expected.job.jobId || job.rowVersion < expected.job.rowVersion) throw Error('Công việc đã thay đổi. Đóng biểu mẫu và kiểm tra lại.');
+  if (key === CANCEL_RECOVER && (!cancelRecoveryLabel(job, role) || cancelRecoveryLabel(job, role) !== cancelRecoveryLabel(expected.job, role))) throw Error('Trạng thái kiểm tra dừng đã thay đổi. Đóng biểu mẫu và xem trạng thái mới.');
+  if (key.endsWith('/cancel') && (!allowed.cancel || cancelRecoveryLabel(job, role))) throw Error('Công việc không còn nhận yêu cầu hủy thông thường. Kiểm tra trạng thái mới.');
   if (key.endsWith('/assign-robot') && !allowed.assignRobot) throw Error('Công việc không còn ở trạng thái cho phép phân robot.');
   if (key.endsWith('/assign-staff') && !allowed.assignStaff) throw Error('Công việc không còn ở trạng thái cho phép phân nhân viên.');
   if ((key.endsWith('/reconcile') || key.endsWith('/close-rejected')) && !allowed.recover) throw Error('Công việc không còn yêu cầu phục hồi. Kiểm tra lại trạng thái mới.');

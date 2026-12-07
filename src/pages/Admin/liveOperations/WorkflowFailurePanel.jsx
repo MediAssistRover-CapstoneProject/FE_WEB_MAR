@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { workflowFailureApi } from '../../../features/operations/workflowFailureApi.js';
 
 const stamp = value => value ? new Date(value).toLocaleString('vi-VN') : 'Chưa có';
-export default function WorkflowFailurePanel({ job, refreshTick, disabled, onOpenRecovery, onCancel, onSaved }) {
+export default function WorkflowFailurePanel({ job, refreshTick, disabled, onOpenRecovery, recoveryLabel = 'Kiểm tra để kết thúc job', onCancel, cancelLabel = 'Hủy job', onSaved }) {
   const [snapshot, setSnapshot] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [note, setNote] = useState('');
   const generation = useRef(0), lock = useRef(false), mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -34,7 +34,7 @@ export default function WorkflowFailurePanel({ job, refreshTick, disabled, onOpe
   }
   if (!snapshot?.enabled && !error && !onCancel && !onOpenRecovery) return null;
   const f = snapshot?.failure;
-  if (!f && job.status !== 'RECOVERY_REQUIRED' && !error) return null;
+  if (!f && !onCancel && !onOpenRecovery && !error) return null;
   return <section className="lo-recovery lo-failure-handling" aria-label="Tiếp nhận và chuyển cấp lỗi">
     <h4>Xử lý lỗi công việc</h4>
     {error && <div role="alert" className="lo-notice lo-notice-error"><p>{error}</p><button className="lo-text-button" type="button" onClick={() => { setError(''); onSaved?.('Đang tải lại xử lý lỗi.'); }}>Tải lại</button></div>}
@@ -52,9 +52,9 @@ export default function WorkflowFailurePanel({ job, refreshTick, disabled, onOpe
       </div>
       <p className="lo-muted">Tiếp nhận cảnh báo không chạy lại robot. Kết thúc thất bại/hủy cần đối soát bằng chứng dừng và kiểm tra hàng/ngăn chứa.</p>
     </>}
-    {job.status === 'RECOVERY_REQUIRED' && (onCancel || onOpenRecovery) && <div className="lo-recovery-actions">
-      {onCancel && <button type="button" className="lo-button lo-danger" disabled={busy || disabled} onClick={onCancel}>Hủy job</button>}
-      {onOpenRecovery && <button type="button" className="lo-button" disabled={busy || disabled} onClick={onOpenRecovery}>Kiểm tra để kết thúc job</button>}
+    {(onCancel || onOpenRecovery) && <div className="lo-recovery-actions">
+      {onCancel && <button type="button" className="lo-button lo-danger" disabled={busy || disabled} onClick={onCancel}>{cancelLabel}</button>}
+      {onOpenRecovery && <button type="button" className="lo-button" disabled={busy || disabled} onClick={onOpenRecovery}>{recoveryLabel}</button>}
     </div>}
   </section>;
 }

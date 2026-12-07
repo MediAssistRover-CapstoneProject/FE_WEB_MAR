@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { CANCEL_RECOVER, cancelRecoveryLabel, requiresCargoCheck } from '../src/features/operations/liveOperations.js';
 import { allowedJobActions, assertJobAction, confirmationBlock, dataFreshness, mergeJobDetail, newerJob, operationSummary, recoveryPlan, recoveryIdentity, selectedStep, jobPresentation, jobProblem, filterJobs, stepSummary, durationLabel } from '../src/features/operations/liveOperations.js';
 
 test('finished jobs never offer mutations, including recovery or step confirmation', () => {
@@ -223,6 +224,35 @@ test('cancelled jobs use separate stop and selected-step recovery states', () =>
   assert.match(operationSummary(detail.job, detail.steps[0]).message, /vẫn cần đối soát/);
   detail.steps[0].status = 'CANCELLED';
   assert.equal(allowedJobActions(detail.job, 'ADMIN', detail.steps[0]).recover, false);
+});
+
+test('admin stop recovery follows the current job and stop state at submission', () => {
+  const initial = { job: { jobId: 'j', status: 'RECOVERY_REQUIRED' } };
+  const recheck = { job: { ...initial.job, status: 'CANCELLED', stopStatus: 'RECOVERY_REQUIRED' } };
+  for (const detail of [initial, recheck]) {
+    assert.ok(cancelRecoveryLabel(detail.job, 'ADMIN'));
+    assert.doesNotThrow(() => assertJobAction(CANCEL_RECOVER, detail, detail, 'ADMIN'));
+    assert.throws(() => assertJobAction(CANCEL_RECOVER, detail, detail, 'STAFF'));
+    for (const stopStatus of ['PENDING', 'CONFIRMED', 'NOT_REQUIRED', null]) {
+      assert.throws(() => assertJobAction(CANCEL_RECOVER, detail, { job: { ...recheck.job, stopStatus } }, 'ADMIN'));
+    }
+  }
+  for (const status of ['QUEUED', 'RUNNING', 'FAILED', 'SUCCEEDED']) assert.equal(cancelRecoveryLabel({ status }, 'ADMIN'), null);
+  assert.throws(() => assertJobAction(CANCEL_RECOVER, initial, recheck, 'ADMIN'));
+  assert.throws(() => assertJobAction('POST /api/v1/jobs/{id}/cancel', { job: { ...initial.job, status: 'RUNNING' } }, initial, 'ADMIN'));
+});
+
+test('server-confirmed command settlement leaves the cargo form available for a cancelled delivery', () => {
+  const { detail, evidence } = recoveryFixture();
+  Object.assign(detail.job, { status: 'CANCELLED', stopStatus: 'RECOVERY_REQUIRED', errorCode: 'DELIVERY_HANDOVER_RECOVERY_REQUIRED' });
+  evidence.physicalUncertainty.stopUnconfirmed = false;
+  Object.assign(evidence.commands[0], { state: 'COMPLETED', physicalStopConfirmed: false });
+  assert.equal(requiresCargoCheck(detail.job), true);
+  const plan = recoveryPlan(detail, evidence, 'ADMIN');
+  assert.equal(plan.key, 'POST /api/v1/jobs/{id}/reconcile');
+  assert.deepEqual(plan.blocked, []);
+  detail.job.stopStatus = 'CONFIRMED';
+  assert.equal(requiresCargoCheck(detail.job), false);
 });
 
 test('outstanding cancelled jobs reconcile the remaining execute command using its own step identity', () => {

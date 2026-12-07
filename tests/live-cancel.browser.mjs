@@ -20,15 +20,22 @@ async function fixture(recovery = false) {
     const reply = (json, status = 200) => route.fulfill({ status, json });
     if (request.method() === 'POST') {
       writes.push({ path, body: request.postDataJSON() });
-      assert.equal(path, `/api/v1/jobs/${id(1)}/cancel`);
+      if (path === `/api/v1/jobs/${id(1)}/reconcile` && state.job.errorCode === 'DELIVERY_HANDOVER_RECOVERY_REQUIRED') {
+        state.job = { ...state.job, stopStatus: 'CONFIRMED', rowVersion: state.job.rowVersion + 1 };
+        return reply(state.job);
+      }
+      assert.equal(path, `/api/v1/jobs/${id(1)}/cancel${recovery ? '/recover' : ''}`);
       if (state.failCancel) return reply({ message: 'Test server error' }, 503);
-      state.job = { ...state.job, cancelRequestedAt: new Date().toISOString(), cancelCommandId: id(6), rowVersion: 2 };
+      state.job = { ...state.job, cancelRequestedAt: new Date().toISOString(), cancelCommandId: id(6), rowVersion: state.job.rowVersion + 1 };
       if (recovery) state.job = { ...state.job, status: 'CANCELLED', stopStatus: 'PENDING', endedAt: new Date().toISOString() };
       return reply(state.job);
     }
     if (path === '/api/v1/auth/me') return reply({ username: 'admin', role: 'ADMIN' });
     if (path === '/api/v1/jobs') return reply({ content: [state.job], totalPages: 1, last: true });
     if (path === `/api/v1/jobs/${id(1)}`) return reply({ job: state.job, steps: [] });
+    if (path.endsWith('/operations/recovery')) return reply({ jobId: state.job.jobId, status: state.job.status, recoveryRequired: true,
+      commands: [{ state: 'COMPLETED', commandType: 'EXECUTE_STEP', sendAttempts: 1, physicalStopConfirmed: false }],
+      physicalUncertainty: { stopUnconfirmed: false, sessionOwned: true, heartbeatFresh: true, robotReportsIdle: true } });
     if (path.endsWith('/stream')) return reply({}, 503);
     if (path.endsWith('/failure-handling')) return reply({ message: 'Optional failure API unavailable' }, 404);
     if (path === '/api/v1/robots') return reply({ content: [{ robotId: id(2), robotName: 'MAR-01', status: 'BUSY' }], last: true });
@@ -39,7 +46,7 @@ async function fixture(recovery = false) {
   });
   await page.goto(`${base}/admin/live-operations${recovery ? `?jobId=${id(1)}` : ''}`);
   try {
-    await page.locator(recovery ? '.lo-failure-handling' : '.rm-current-actions').getByRole('button', { name: 'Hủy job', exact: true }).waitFor();
+    await page.locator(recovery ? '.lo-failure-handling' : '.rm-current-actions').getByRole('button', { name: recovery ? 'Hủy và kiểm tra dừng' : 'Hủy job', exact: true }).waitFor();
   } catch (error) {
     await page.screenshot({ path: '.workstation-build/live-cancel/failure.png', fullPage: true });
     console.error(JSON.stringify({ errors, body: (await page.locator('body').innerText()).slice(0, 2500) }));
@@ -86,9 +93,10 @@ try {
   const h = await fixture(true);
   const panel = h.page.locator('.lo-failure-handling');
   await panel.getByRole('status').filter({ hasText: 'Công việc đang chờ xử lý phục hồi.' }).waitFor();
-  assert.equal(await h.page.locator('.lo-detail').getByRole('button', { name: 'Hủy job', exact: true }).count(), 1);
-  await panel.getByRole('button', { name: 'Hủy job', exact: true }).click();
+  assert.equal(await h.page.locator('.lo-detail').getByRole('button', { name: 'Hủy job', exact: true }).count(), 0);
+  await panel.getByRole('button', { name: 'Hủy và kiểm tra dừng', exact: true }).click();
   const recoveryDialog = h.page.getByRole('dialog'); await recoveryDialog.waitFor();
+  assert.equal(await recoveryDialog.getByRole('textbox').inputValue(), 'Hủy nhiệm vụ và kiểm tra trạng thái dừng trên Pi');
   assert.equal(h.writes.length, 0);
   await recoveryDialog.getByRole('textbox').fill('Đã kiểm tra robot, hủy công việc lỗi.');
   await recoveryDialog.getByRole('checkbox').check();
@@ -102,17 +110,45 @@ try {
   await h.page.locator('.lo-detail-kicker').getByText('Đã hủy', { exact: true }).waitFor();
   await h.page.locator('.lo-execution-status').getByText('Đã hủy · Chờ robot xác nhận dừng').waitFor();
   assert.equal(await h.page.getByRole('button', { name: 'Xem trong lịch sử', exact: true }).count(), 0);
-  h.state.job = { ...h.state.job, rowVersion: 3, stopStatus: 'CONFIRMED', stopConfirmedAt: new Date().toISOString() };
+  assert.equal(await h.page.getByRole('button', { name: 'Kiểm tra dừng lại' }).count(), 0);
+  h.state.job = { ...h.state.job, rowVersion: 3, stopStatus: 'RECOVERY_REQUIRED' };
+  await h.page.getByRole('button', { name: 'Làm mới', exact: true }).click();
+  await panel.getByRole('button', { name: 'Kiểm tra dừng lại' }).click();
+  await recoveryDialog.getByRole('checkbox').check();
+  await recoveryDialog.locator('button[type="submit"]').click();
+  await recoveryDialog.waitFor({ state: 'hidden' });
+  await h.page.locator('.lo-execution-status').getByText('Đã hủy · Chờ robot xác nhận dừng').waitFor();
+  h.state.job = { ...h.state.job, rowVersion: 5, stopStatus: 'CONFIRMED', stopConfirmedAt: new Date().toISOString() };
   await h.page.getByRole('button', { name: 'Làm mới', exact: true }).click();
   await h.page.locator('.lo-execution-status').getByText('Đã xác nhận dừng').waitFor();
   await h.page.getByRole('button', { name: 'Xem trong lịch sử', exact: true }).waitFor();
   assert.equal(await h.page.locator('.lo-detail').getByRole('button', { name: 'Hủy job', exact: true }).count(), 0);
-  assert.equal(h.writes.length, 2);
-  assert.deepEqual(h.writes[1], { path: `/api/v1/jobs/${id(1)}/cancel`, body: { reason: 'Đã kiểm tra robot, hủy công việc lỗi.' } });
+  assert.equal(await h.page.getByRole('button', { name: 'Kiểm tra dừng lại' }).count(), 0);
+  assert.equal(h.writes.length, 3);
+  assert.deepEqual(h.writes[1], { path: `/api/v1/jobs/${id(1)}/cancel/recover`, body: { reason: 'Đã kiểm tra robot, hủy công việc lỗi.' } });
   await h.page.getByRole('button', { name: 'Xem trong lịch sử', exact: true }).click();
   await h.page.locator('.lo-job-item.is-selected').getByText('Đã hủy', { exact: true }).waitFor();
   await h.page.screenshot({ path: '.workstation-build/live-cancel/recovery-cancelled.png', fullPage: true });
   assert.deepEqual(h.errors, []); await h.context.close();
+  const cargo = await fixture(true);
+  cargo.state.job = { ...cargo.state.job, status: 'CANCELLED', stopStatus: 'RECOVERY_REQUIRED', errorCode: 'DELIVERY_HANDOVER_RECOVERY_REQUIRED', rowVersion: 2 };
+  await cargo.page.getByRole('button', { name: 'Làm mới', exact: true }).click();
+  await cargo.page.getByRole('button', { name: 'Kiểm tra thùng hàng' }).click();
+  await cargo.page.getByRole('button', { name: 'Xác nhận thùng hàng' }).click();
+  const cargoDialog = cargo.page.getByRole('dialog', { name: 'Xác minh phục hồi' });
+  const emptyCompartment = cargoDialog.getByRole('checkbox', { name: /đã lấy hàng ra/ });
+  await cargoDialog.getByLabel('Ghi chú kiểm tra').fill('Đã kiểm tra ngăn hàng tại robot.');
+  await cargoDialog.getByRole('checkbox', { name: /kiểm tra thực tế robot/ }).check();
+  await cargoDialog.getByRole('button', { name: 'Xác nhận đối soát' }).click();
+  assert.equal(await emptyCompartment.isChecked(), false);
+  assert.equal(cargo.writes.length, 0);
+  await emptyCompartment.check();
+  await cargoDialog.getByRole('button', { name: 'Xác nhận đối soát' }).click();
+  await cargo.page.locator('.lo-execution-status').getByText('Đã xác nhận dừng').waitFor();
+  assert.deepEqual(cargo.writes, [{ path: `/api/v1/jobs/${id(1)}/reconcile`, body: { outcome: 'CONFIRM_CANCELLED',
+    note: 'Đã kiểm tra ngăn hàng tại robot.', deliveryRecovery: { cargoRemoved: true, compartmentClosed: true, compartmentLocked: true } } }]);
+  assert.equal(await cargo.page.getByRole('button', { name: 'Kiểm tra thùng hàng' }).count(), 0);
+  assert.deepEqual(cargo.errors, []); await cargo.context.close();
   const failed = await fixture();
   failed.state.job = { ...failed.state.job, status: 'FAILED', failureReason: 'Pi does not enable mapping', endedAt: new Date().toISOString(), rowVersion: 2 };
   const missingCase = failed.page.waitForResponse(res => res.url().endsWith('/failure-handling') && res.status() === 404);

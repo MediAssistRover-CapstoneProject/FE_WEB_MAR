@@ -26,6 +26,11 @@ const deliveryRecovery = object({ cargoRemoved: { ...bool, const: true }, compar
 
 // Lifecycle endpoints and query parameters added after the captured OpenAPI snapshot.
 export const operationOverrides = {
+  'POST /api/v1/jobs/{id}/cancel/recover': {
+    method: 'POST', path: '/api/v1/jobs/{id}/cancel/recover', roles: ['ADMIN'], public: false,
+    parameters: [{ name: 'id', in: 'path', required: true, schema: uuid }],
+    body: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/CancelJobRequest' } } } },
+  },
   'POST /api/v1/jobs/{jobId}/operations/{jobStepId}/close-rejected': {
     method: 'POST', path: '/api/v1/jobs/{jobId}/operations/{jobStepId}/close-rejected', roles: ['ADMIN'], public: false,
     parameters: [{ name: 'jobId', in: 'path', required: true, schema: uuid }, { name: 'jobStepId', in: 'path', required: true, schema: uuid },

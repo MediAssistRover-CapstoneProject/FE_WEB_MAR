@@ -6,7 +6,7 @@ import { resources, resourceFor, managedOperations } from '../src/features/admin
 const id = '11111111-1111-4111-8111-111111111111';
 
 test('supported human APIs have a workspace or dedicated flow; removed screens and device APIs stay separate', () => {
-  assert.equal(Object.keys(operations).length, 201); // Includes staff restore and restricted-alert false alarm.
+  assert.equal(Object.keys(operations).length, 203); // Includes close-rejected and admin cancellation recovery.
   assert.equal(snapshot.excluded.length, 37);
   for (const op of Object.values(operations)) {
     if (/^\/api\/v1\/admin\/monitoring\/(crowd-density|heatmaps)(\/|$)/.test(op.path)) {
@@ -23,6 +23,10 @@ test('supported human APIs have a workspace or dedicated flow; removed screens a
   for (const r of resources) assert.ok(operations[`GET ${r.root}`], r.id);
 });
 test('request builder encodes paths, whitelists filters and requires idempotency', () => {
+  const recover = 'POST /api/v1/jobs/{id}/cancel/recover';
+  assert.deepEqual(operations[recover].roles, ['ADMIN']);
+  assert.throws(() => prepareBody(recover, { reason: '  ' }));
+  assert.equal(buildRequest(recover, { path: { id } }).url, `/api/v1/jobs/${id}/cancel/recover`);
   assert.throws(() => buildRequest('POST /api/v1/navigation-requests'), /chống gửi trùng/);
   const request = buildRequest('GET /api/v1/jobs/{id}', { path: { id: 'a/b' }, query: { unknown: 'ignored' } });
   assert.equal(request.url, '/api/v1/jobs/a%2Fb');
