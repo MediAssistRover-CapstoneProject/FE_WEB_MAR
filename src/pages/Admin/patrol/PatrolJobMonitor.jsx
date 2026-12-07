@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { callBackend } from '../../../shared/api/contractRequest.js';
 import { restrictedAlertsUrl } from '../../../features/monitoring/monitoringModel.js';
+import { needsRecovery, selectedStep } from '../../../features/operations/liveOperations.js';
 import { patrolApi } from '../../../features/patrol/patrolApi.js';
 import { HOLD_LABELS, OPEN_PATROL_STATUSES, jobStatus, jobStopPending, patrolHoldSummary, patrolJobCheckpoints } from '../../../features/patrol/patrolModel.js';
 import { Button, Empty, Icon, Modal } from '../../../shared/ui/WorkspaceControls.jsx';
@@ -38,7 +40,7 @@ const blockedLabels = {
   NAVIGATION_PROFILE_NOT_READY: 'Cấu hình di chuyển chưa sẵn sàng.',
 };
 
-function controlState(detail) {
+export function patrolControlState(detail) {
   const job = detail?.job;
   const holds = patrolHoldSummary(detail?.patrol);
   const cancelling = jobStopPending(job);
@@ -47,7 +49,7 @@ function controlState(detail) {
   const canReleaseManual = queuedIntent || ['SUSPENDING', 'SUSPENDED', 'RUNNING'].includes(job?.status);
   return {
     suspend: canControl && !!detail.patrol && !holds.manual && ['QUEUED', 'ACCEPTED', 'RUNNING', 'SUSPENDING', 'SUSPENDED'].includes(job.status),
-    resume: canControl && !!detail.patrol && (holds.manual ? canReleaseManual : job.status === 'SUSPENDED' && !holds.external && !detail.patrol.resumeRequested),
+    resume: canControl && !!detail.patrol && (holds.manual ? canReleaseManual : ['SUSPENDING', 'SUSPENDED'].includes(job.status) && !holds.external && !detail.patrol.resumeRequested),
     cancel: canControl && OPEN_PATROL_STATUSES.has(job.status),
     cancelling,
   };
@@ -119,7 +121,7 @@ export default function PatrolJobMonitor({ detail, catalog = {}, snapshot, writa
   const point = catalog.endpoints?.find(item => item.endpointId === patrol?.targetEndpointId);
   const status = jobStatus(job);
   const holds = patrolHoldSummary(patrol);
-  const controls = controlState(detail);
+  const controls = patrolControlState(detail);
   const checkpoints = patrolJobCheckpoints(detail, catalog);
   const activeCheckpoint = checkpoints.find(checkpoint => checkpoint.current);
   const endpointLabel = point?.endpointName || point?.endpointCode || (patrol?.targetEndpointId ? `Điểm ${shortId(patrol.targetEndpointId)}` : 'Chưa có dữ liệu');
@@ -144,7 +146,8 @@ export default function PatrolJobMonitor({ detail, catalog = {}, snapshot, writa
     {!!checkpoints.length && <div className="pt-job-checkpoints"><h4>Điểm ghé của nhiệm vụ</h4><ol>{checkpoints.map(checkpoint => <li key={checkpoint.routeIndex} className={checkpoint.current ? 'is-current' : ''} aria-current={checkpoint.current ? 'step' : undefined}><div><strong>Điểm {checkpoint.index} · {checkpoint.label}</strong><span>{checkpoint.phase}{checkpoint.concreteEndpointId && checkpoint.endpoint_group_id ? ` → ${catalog.endpoints?.find(endpoint => endpoint.endpointId === checkpoint.concreteEndpointId)?.endpointName || 'Điểm đã chọn'}` : ''}</span></div>{checkpoint.technical.length > 0 && <details><summary>Chi tiết kỹ thuật ({checkpoint.technical.length} lượt bước)</summary><ol>{checkpoint.technical.map(step => <li key={step.jobStepId || step.executionSequenceNo}><code>{step.stepCodeSnapshot}</code> · {step.stepTypeSnapshot} · {step.status}{step.errorCode ? ` · ${step.errorCode}` : ''}</li>)}</ol></details>}</li>)}</ol></div>}
     {patrol && OPEN_PATROL_STATUSES.has(job.status) && !job.cancelRequestedAt && !controls.cancelling && <HoldDetails job={job} patrol={patrol} holds={holds}/>}
     {controls.cancelling && <p className="pt-monitor-note"><Icon name="info"/>{job.stopStatus === 'RECOVERY_REQUIRED' ? 'Chưa xác nhận robot đã dừng. Kiểm tra robot tại trang vận hành trước khi giao lượt mới.' : 'Đã gửi yêu cầu kết thúc. Đang chờ xác nhận an toàn từ robot.'}</p>}
-    {job.status === 'RECOVERY_REQUIRED' && <p className="pt-alert pt-alert-error" role="status">Robot cần được kiểm tra tại trang vận hành trước khi tiếp tục nhiệm vụ.</p>}
+    {needsRecovery(job, selectedStep(detail)) && <p className="pt-alert pt-alert-error" role="status">Lượt này cần đối soát. <Link to={'/admin/live-operations?jobId=' + encodeURIComponent(job.jobId)}>Mở chi tiết công việc</Link></p>}
+    {job.status === 'FAILED' && <p className="pt-monitor-note"><Link to={'/admin/live-operations?jobId=' + encodeURIComponent(job.jobId)}>Xem chi tiết lượt thất bại</Link></p>}
     {(job.failureReason || job.errorCode) && <p className="pt-alert pt-alert-error" role="status">{job.failureReason || job.errorCode}</p>}
     {!patrol && <p className="pt-monitor-note"><Icon name="info"/>Máy chủ chưa cung cấp trạng thái vòng và tạm dừng cho nhiệm vụ này.</p>}
     {milestones.length > 0 && <details className="pt-run-timeline"><summary>Mốc xử lý của lượt</summary>
@@ -155,7 +158,7 @@ export default function PatrolJobMonitor({ detail, catalog = {}, snapshot, writa
       {writable && onAction && <div className="pt-action-group">
         {controls.suspend && <Button icon="pause" onClick={() => onAction('suspend')}>Tạm dừng</Button>}
         {controls.resume && <Button icon="play" tone="primary" onClick={() => onAction('resume')}>Tiếp tục</Button>}
-        {controls.cancel && <Button icon="stop" tone="danger" onClick={() => onAction('cancel')}>Kết thúc lượt</Button>}
+        {controls.cancel && <Button icon="stop" tone="danger" onClick={() => onAction('cancel')}>Hủy lượt này</Button>}
       </div>}
     </div>
     {inspectedSchedule && inspectedSchedule === job.scheduleId && <PatrolScheduleDialog scheduleId={inspectedSchedule} catalog={catalog} onClose={() => setInspectedSchedule('')}/>}
@@ -165,7 +168,7 @@ export default function PatrolJobMonitor({ detail, catalog = {}, snapshot, writa
 const actionText = {
   suspend: { title: 'Tạm dừng tuần tra', button: 'Yêu cầu tạm dừng', icon: 'pause', description: 'Giữ lượt trong hàng đợi nếu chưa bắt đầu. Nếu robot đang chạy, máy chủ yêu cầu dừng an toàn và giữ tiến độ hiện tại.' },
   resume: { title: 'Tiếp tục tuần tra', button: 'Yêu cầu tiếp tục', icon: 'play', description: 'Bỏ tạm dừng thủ công cho lượt hiện tại. Robot chỉ tiếp tục khi các công việc ưu tiên đã kết thúc và đủ điều kiện vận hành.' },
-  cancel: { title: 'Kết thúc lượt tuần tra?', button: 'Kết thúc lượt', icon: 'stop', description: 'Lượt tuần tra hiện tại sẽ kết thúc và không tự tiếp tục. Nếu robot đang hoạt động, hệ thống chờ xác nhận dừng an toàn. Muốn tuần tra lại, bạn cần bắt đầu một lượt mới.' },
+  cancel: { title: 'Hủy lượt tuần tra này?', button: 'Hủy lượt này', icon: 'stop', description: 'Lượt tuần tra hiện tại sẽ kết thúc và không tự tiếp tục. Nếu robot đang hoạt động, hệ thống chờ xác nhận dừng an toàn. Muốn tuần tra lại, bạn cần bắt đầu một lượt mới.' },
 };
 
 export function JobAction({ kind, detail, canAct = true, onClose, onSaved }) {
@@ -176,7 +179,7 @@ export function JobAction({ kind, detail, canAct = true, onClose, onSaved }) {
   const locked = useRef(false);
   const copy = actionText[kind];
   if (!copy || !detail?.job) return null;
-  const allowed = canAct && controlState(detail)[kind];
+  const allowed = canAct && patrolControlState(detail)[kind];
   const submit = async event => {
     event.preventDefault();
     if (locked.current || failureState || !allowed) return;
@@ -185,9 +188,12 @@ export function JobAction({ kind, detail, canAct = true, onClose, onSaved }) {
     locked.current = true;
     setBusy(true);
     setError('');
-    let receipt;
+    let receipt, submitted = false;
     try {
+      const fresh = await callBackend('GET /api/v1/jobs/{id}', { path: { id: detail.job.jobId } });
+      if (fresh?.job?.jobId !== detail.job.jobId || !patrolControlState(fresh)[kind]) throw new Error('Lượt tuần tra đã đổi trạng thái. Hãy tải lại để xem thao tác hiện tại.');
       const method = { suspend: patrolApi.suspendJob, resume: patrolApi.resumeJob, cancel: patrolApi.cancelJob }[kind];
+      submitted = true;
       const response = await method(detail.job.jobId, explanation);
       const job = kind === 'cancel' ? response : response?.job;
       if (job?.jobId !== detail.job.jobId || !job.status) throw new Error('Phản hồi chưa xác nhận đúng lượt tuần tra.');
@@ -196,7 +202,7 @@ export function JobAction({ kind, detail, canAct = true, onClose, onSaved }) {
       if (kind === 'resume' && patrolHoldSummary(response.patrol).external) receipt += ' Còn yêu cầu tạm dừng từ công việc ưu tiên.';
     } catch (failure) {
       setError(failure?.message || 'Chưa xác nhận được kết quả thao tác.');
-      setFailureState([400, 401, 403, 404, 409, 422].includes(failure?.status) ? 'rejected' : 'uncertain');
+      setFailureState(submitted ? ([400, 401, 403, 404, 409, 422].includes(failure?.status) ? 'rejected' : 'uncertain') : 'refresh');
     } finally {
       locked.current = false;
       setBusy(false);

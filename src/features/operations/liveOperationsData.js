@@ -9,7 +9,7 @@ export async function readOpenJobs(previous, { signal } = {}) {
   const failure = results.find(result => result.status === 'rejected');
   if (failure) throw failure.reason;
   const incoming = new Map(results.flatMap(result => result.value).map(job => [job.jobId, job]));
-  const missing = previous.filter(job => statuses.includes(job.status) && !incoming.has(job.jobId));
+  const missing = previous.filter(job => (statuses.includes(job.status) || ['PENDING', 'RECOVERY_REQUIRED'].includes(job.stopStatus)) && !incoming.has(job.jobId));
   const completed = await Promise.all(missing.map(async job => (await callBackend('GET /api/v1/jobs/{id}', { path: { id: job.jobId } }, { signal })).job));
   const merged = new Map(previous.map(job => [job.jobId, job]));
   for (const job of [...incoming.values(), ...completed]) merged.set(job.jobId, newerJob(merged.get(job.jobId), job));

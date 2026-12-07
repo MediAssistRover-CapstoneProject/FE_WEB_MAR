@@ -100,6 +100,11 @@ try {
   await recoveryDialog.locator('button[type="submit"]').dblclick();
   await recoveryDialog.waitFor({ state: 'hidden' });
   await h.page.locator('.lo-detail-kicker').getByText('Đã hủy', { exact: true }).waitFor();
+  await h.page.locator('.lo-execution-status').getByText('Đã hủy · Chờ robot xác nhận dừng').waitFor();
+  assert.equal(await h.page.getByRole('button', { name: 'Xem trong lịch sử', exact: true }).count(), 0);
+  h.state.job = { ...h.state.job, rowVersion: 3, stopStatus: 'CONFIRMED', stopConfirmedAt: new Date().toISOString() };
+  await h.page.getByRole('button', { name: 'Làm mới', exact: true }).click();
+  await h.page.locator('.lo-execution-status').getByText('Đã xác nhận dừng').waitFor();
   await h.page.getByRole('button', { name: 'Xem trong lịch sử', exact: true }).waitFor();
   assert.equal(await h.page.locator('.lo-detail').getByRole('button', { name: 'Hủy job', exact: true }).count(), 0);
   assert.equal(h.writes.length, 2);

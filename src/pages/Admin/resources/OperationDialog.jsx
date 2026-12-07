@@ -69,7 +69,7 @@ export function OperationDialog({ op, resource, row: raw, bindings, role, preset
         const url = URL.createObjectURL(output), anchor = document.createElement('a'); anchor.href = url; anchor.download = 'bao-cao-cong-viec.csv'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); setResult('Đã tải báo cáo.');
       } else setResult(output ?? null);
       setCompleted(true);
-      if (write(op)) onSaved();
+      if (write(op)) onSaved(output);
       if (write(op) && op.path.startsWith('/api/v1/rooms')) window.dispatchEvent(new Event('mediassist-facility-updated'));
       if (op.path === '/api/v1/auth/change-password') { clearSession(); window.location.assign('/login'); }
     } catch (e) { setError(e.message || 'Không thực hiện được thao tác.'); }

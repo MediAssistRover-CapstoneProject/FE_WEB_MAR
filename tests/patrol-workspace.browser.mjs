@@ -572,6 +572,7 @@ try {
   await expect.poll(openStreams).toEqual([]);
   await expect(page.locator('.pt-job-detail .pt-action-group button')).toHaveCount(0);
   await page.getByLabel('Lọc robot trong hàng đợi', { exact: true }).selectOption(robotId);
+  await expect.poll(() => reads.some(read => read.path === '/api/v1/jobs' && read.query.robotId === robotId && read.query.status === 'QUEUED')).toBe(true);
   await expect(page.locator('.pt-job-list')).toContainText('Robot này chưa có lượt phù hợp');
   await page.getByLabel('Lọc robot trong hàng đợi', { exact: true }).selectOption('');
   await page.getByRole('tab', { name: /^Đang mở/ }).click();
@@ -661,10 +662,10 @@ try {
   await expect(page.locator('.pt-job-detail')).toContainText('Đang xử lý SOS');
   await page.screenshot({ path: `${output}/suspended.png`, fullPage: true });
 
-  await page.locator('.pt-job-detail').getByRole('button', { name: 'Kết thúc lượt', exact: true }).click();
+  await page.locator('.pt-job-detail').getByRole('button', { name: 'Hủy lượt này', exact: true }).click();
   action = page.getByRole('dialog');
   await action.getByLabel('Lý do', { exact: true }).fill('Kết thúc lượt kiểm thử');
-  await action.getByRole('button', { name: 'Kết thúc lượt', exact: true }).click();
+  await action.getByRole('button', { name: 'Hủy lượt này', exact: true }).click();
   await expect(action).not.toBeVisible();
   await expect(page.locator('.pt-job-detail')).toContainText('Đang chờ kết thúc an toàn');
   assert.equal(writes.filter(write => write.path.endsWith('/cancel')).length, 1);
@@ -733,6 +734,11 @@ try {
   const scheduleList = page.getByRole('region', { name: 'Lịch tuần tra', exact: true });
   await scheduleList.getByRole('button', { name: 'Chi tiết lịch' }).click();
   await expect(page.getByRole('dialog')).toContainText(schedules[0].scheduleCode);
+  jobs.push({ jobId: id(750), robotId, workflowId, scheduleId: schedules[0].scheduleId, jobCode: 'HISTORY-OF-SCHEDULE', status: 'SUCCEEDED', queuedAt: new Date().toISOString() });
+  jobs.push({ jobId: id(751), robotId, workflowId, scheduleId: id(752), jobCode: 'UNRELATED-SCHEDULE', status: 'SUCCEEDED', queuedAt: new Date().toISOString() });
+  await page.getByRole('dialog').getByText('Các lượt đã chạy', { exact: true }).click();
+  await expect(page.getByRole('dialog').getByRole('link', { name: 'HISTORY-OF-SCHEDULE' })).toHaveAttribute('href', '/admin/live-operations?jobId=' + id(750));
+  await expect(page.getByRole('dialog')).not.toContainText('UNRELATED-SCHEDULE');
   await page.getByRole('dialog').getByRole('button', { name: 'Đóng', exact: true }).click();
   await scheduleList.getByRole('button', { name: 'Kích hoạt lịch' }).click();
   await scheduleList.getByRole('button', { name: 'Tạm dừng lịch' }).click();

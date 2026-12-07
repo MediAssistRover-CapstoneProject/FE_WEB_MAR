@@ -33,7 +33,7 @@ async function fixture() {
     }
     if (path.endsWith('/stream')) return reply({ message: 'Fixture stream offline' }, 503);
     if (path.endsWith('/operations/recovery')) return reply(state.evidence);
-    if (path === `/api/v1/jobs/${id(1)}`) return reply({ job: state.job, steps: state.steps });
+    if (path === `/api/v1/jobs/${id(1)}`) return reply({ job: state.job, steps: state.steps, patrol: state.patrol });
     const historical = state.history.find(job => path === `/api/v1/jobs/${job.jobId}`);
     if (historical) return reply({ job: historical, steps: [] });
     if (path === '/api/v1/workflows/published') return reply([{ workflowId: id(5), workflowName: 'Giao hàng đến phòng 305' }]);
@@ -58,7 +58,7 @@ try {
   const f = await fixture();
   f.state.evidence.transportSessionId = null;
   await f.start(); await f.recovery();
-  assert.equal(await f.page.getByRole('button', { name: 'Đối soát lệnh robot', exact: true }).isDisabled(), true);
+  assert.equal(await f.page.getByRole('button', { name: 'Đối soát lệnh robot', exact: true }).count(), 0);
   await f.page.getByText(/Chưa có phiên kết nối để đối soát/).waitFor();
   await f.page.screenshot({ path: `${output}/recovery-blocked.png`, fullPage: true });
   f.state.evidence.transportSessionId = id(4);
@@ -92,7 +92,8 @@ try {
   // Terminal transition while on recovery falls back to progress. History
   // navigation preserves this exact job even when it belongs on page two.
   f.state.history = Array.from({ length: 14 }, (_, index) => ({ jobId: id(100 + index), jobCode: `NEWER-${index}`, status: 'FAILED', queuedAt: '2026-11-03T04:00:00Z' }));
-  f.state.job = { ...f.state.job, status: 'CANCELLED', rowVersion: 2 };
+  f.state.job = { ...f.state.job, status: 'CANCELLED', stopStatus: 'CONFIRMED', rowVersion: 2 };
+  f.state.steps[0] = { ...f.state.steps[0], status: 'CANCELLED', rowVersion: 2 };
   await f.page.getByRole('button', { name: 'Làm mới', exact: true }).click();
   await f.page.getByRole('button', { name: 'Xem trong lịch sử', exact: true }).waitFor();
   await f.page.locator('.lo-progress').waitFor();
@@ -101,6 +102,68 @@ try {
   await f.page.getByText('Trang 2/2', { exact: true }).waitFor();
   assert.match(await f.page.locator('.lo-job-item.is-selected').innerText(), /JOB-UNDER-REVIEW/);
   assert.deepEqual(f.errors, []); await f.context.close();
+
+  const rejected = await fixture();
+  rejected.state.steps[0].errorCode = 'LOCALIZATION_NOT_READY';
+  rejected.state.evidence.transportSessionId = null;
+  Object.assign(rejected.state.evidence.commands[0], { state: 'REJECTED', physicalStopConfirmed: false });
+  await rejected.start(); await rejected.recovery();
+  await rejected.page.getByRole('button', { name: 'Đóng bước bị từ chối' }).click();
+  const close = rejected.page.getByRole('dialog');
+  await close.getByLabel('Ghi chú kiểm tra').fill('Đã đối chiếu ACK từ Pi.');
+  await close.getByRole('checkbox').check();
+  await close.getByRole('button', { name: 'Xác nhận đối soát' }).click();
+  await close.waitFor({ state: 'hidden' });
+  assert.equal(rejected.writes[0].path, '/api/v1/jobs/' + id(1) + '/operations/' + id(3) + '/close-rejected');
+  assert.deepEqual(rejected.writes[0].body, { commandId: id(6), operationKey: 'operation-1', note: 'Đã đối chiếu ACK từ Pi.' });
+  assert.ok(rejected.writes[0].key);
+  await rejected.context.close();
+
+  const suspended = await fixture();
+  Object.assign(suspended.state.job, { status: 'SUSPENDING' });
+  suspended.state.patrol = { holds: [{ source: 'MANUAL' }, { source: 'SOS' }] };
+  await suspended.page.goto(base + '/admin/live-operations?jobId=' + id(1));
+  await suspended.page.getByRole('button', { name: 'Tiếp tục tuần tra', exact: true }).click();
+  const resumeDialog = suspended.page.getByRole('dialog');
+  await resumeDialog.getByRole('textbox').fill('Tiếp tục tuyến hiện tại');
+  const resumePath = '/api/v1/jobs/' + id(1) + '/resume';
+  await suspended.page.route('**' + resumePath, route => {
+    assert.deepEqual(route.request().postDataJSON(), { reason: 'Tiếp tục tuyến hiện tại' });
+    Object.assign(suspended.state.job, { status: 'SUSPENDED', rowVersion: 2 });
+    suspended.state.patrol = { holds: [{ source: 'SOS' }], resumeRequested: true };
+    return route.fulfill({ json: { job: suspended.state.job, patrol: suspended.state.patrol } });
+  });
+  await resumeDialog.getByRole('button', { name: 'Yêu cầu tiếp tục' }).click();
+  await suspended.page.getByText(/Còn yêu cầu tạm dừng từ công việc ưu tiên/).waitFor();
+  await suspended.page.getByRole('button', { name: 'Tiếp tục tuần tra', exact: true }).waitFor({ state: 'detached' });
+  await suspended.context.close();
+
+  const rerun = await fixture();
+  Object.assign(rerun.state.job, { status: 'FAILED', stopStatus: 'CONFIRMED', mapId: id(8), inputJson: { destination: 'room-a', navigation_session_id: id(77) }, priority: 10 });
+  const rerunWrites = [];
+  await rerun.page.route('**/api/v1/workflows/published*', route => route.fulfill({ json: [{ workflowId: id(5), workflowName: 'Tuyến A', serviceType: 'NAVIGATION', schemaVersion: 3 }] }));
+  await rerun.page.route('**/api/v1/workflows/published/' + id(5), route => route.fulfill({ json: { workflow: { workflowId: id(5), acceptsNewJobs: true }, steps: [{ stepTypeCode: 'MOVE', enabled: true }] } }));
+  await rerun.page.route('**/api/v1/robots/' + id(2) + '/snapshot', route => route.fulfill({ json: { robot: { robotId: id(2) }, navigationSession: { sessionId: id(9), state: 'READY', mapId: id(8) } } }));
+  const create = '/api/v1/workflows/' + id(5) + '/jobs';
+  await rerun.page.route('**' + create, route => {
+    rerunWrites.push({ body: route.request().postDataJSON(), key: route.request().headers()['idempotency-key'] });
+    return route.abort('failed');
+  });
+  await rerun.page.route('**' + create + '/by-idempotency-key?*', route => {
+    assert.equal(new URL(route.request().url()).searchParams.get('key'), rerunWrites[0].key);
+    return route.fulfill({ json: { jobId: id(10), workflowId: id(5), replayed: true } });
+  });
+  await rerun.page.goto(base + '/admin/live-operations?jobId=' + id(1));
+  await rerun.page.getByRole('button', { name: 'Tạo lượt chạy mới' }).click();
+  const review = rerun.page.getByRole('region', { name: 'Tạo lượt chạy mới' });
+  await review.getByRole('button', { name: 'Xác nhận tạo lượt' }).click();
+  await review.getByRole('alert').waitFor();
+  await review.getByRole('button', { name: 'Xác nhận tạo lượt' }).click();
+  await rerun.page.getByRole('link', { name: 'Mở chi tiết công việc' }).waitFor();
+  assert.equal(rerunWrites.length, 1);
+  assert.ok(rerunWrites[0].key);
+  assert.deepEqual(rerunWrites[0].body, { robotId: id(2), mapId: id(8), navigationSessionId: id(9), inputs: { destination: 'room-a' }, priority: 10 });
+  await rerun.context.close();
 
   // No MQTT operation: BE-orchestrated recovery must use the generic API,
   // including rejection before any runtime steps have been created.

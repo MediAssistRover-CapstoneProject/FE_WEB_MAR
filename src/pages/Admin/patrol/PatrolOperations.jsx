@@ -53,6 +53,8 @@ export default function PatrolOperations({ catalog, view, loading, catalogError,
   const [priority, setPriority] = useState(() => restoreAttempt(storageKey)?.body.priority ?? 0);
   const [review, setReview] = useState(false), [busy, setBusy] = useState(false), [actionError, setActionError] = useState('');
   const [retiredSchedules, setRetiredSchedules] = useState(false);
+  const [queueRobotId, setQueueRobotId] = useState('');
+  const queueRobotFilter = view === 'queue' ? queueRobotId : '';
   const [monitoredId, setMonitoredId] = useState(''), [jobAction, setJobAction] = useState(null), [now, setNow] = useState(Date.now());
   const [pageVisible, setPageVisible] = useState(() => !document.hidden);
   useEffect(() => {
@@ -66,16 +68,16 @@ export default function PatrolOperations({ catalog, view, loading, catalogError,
   const workflowKey = [...workflowIds].sort().join(',');
   const jobsPoll = usePoll(async signal => {
     if (!workflowIds.size) return [];
-    const groups = await Promise.all([...OPEN_PATROL_STATUSES, 'CANCELLED'].map(status => allPatrolPages((query, options) => patrolApi.listJobs({ ...query, status, includeDeleted: true }, options), { signal })));
+    const groups = await Promise.all([...OPEN_PATROL_STATUSES, 'CANCELLED'].map(status => allPatrolPages((query, options) => patrolApi.listJobs({ ...query, robotId: queueRobotFilter, status, includeDeleted: true }, options), { signal })));
     return [...new Map(groups.flat().filter(job => workflowIds.has(job.workflowId) && (OPEN_PATROL_STATUSES.has(job.status) || jobStopPending(job))).map(job => [job.jobId, job])).values()].sort((a, b) => (a.queuedAt || '').localeCompare(b.queuedAt || ''));
-  }, [workflowKey, revision], 8000, view === 'queue' || (view === 'routes' && !!workflowId) || !!attempt);
+  }, [workflowKey, revision, queueRobotFilter], 8000, view === 'queue' || (view === 'routes' && !!workflowId) || !!attempt);
   const jobs = jobsPoll.data || [];
   const historyPoll = usePoll(async signal => {
     if (!workflowIds.size) return [];
     const from = new Date(Date.now() - 7 * 86400000).toISOString();
-    const groups = await Promise.all(['SUCCEEDED', 'FAILED', 'CANCELLED'].map(status => allPatrolPages((query, options) => patrolApi.listJobs({ ...query, status, from, includeDeleted: true }, options), { signal })));
+    const groups = await Promise.all(['SUCCEEDED', 'FAILED', 'CANCELLED'].map(status => allPatrolPages((query, options) => patrolApi.listJobs({ ...query, robotId: queueRobotFilter, status, from, includeDeleted: true }, options), { signal })));
     return groups.flat().filter(job => workflowIds.has(job.workflowId)).sort((a, b) => (b.endedAt || b.queuedAt || '').localeCompare(a.endedAt || a.queuedAt || '')).slice(0, 100);
-  }, [workflowKey, revision], 30000, view === 'queue');
+  }, [workflowKey, revision, queueRobotFilter], 30000, view === 'queue');
   const detailPoll = usePoll(async signal => {
     const result = await patrolApi.getWorkflow(workflowId, { signal });
     if (result?.workflow?.workflowId !== workflowId) throw new Error('Máy chủ trả về chi tiết không khớp với tuyến đã chọn.');
@@ -134,7 +136,12 @@ export default function PatrolOperations({ catalog, view, loading, catalogError,
     return items.find(item => item.scheduleId === attempt.scheduleId) || null;
   }, [attempt?.scheduleId, revision], 8000, !!attempt?.scheduleId);
   const saveAttempt = value => { if (value) sessionStorage.setItem(storageKey, JSON.stringify(value)); else sessionStorage.removeItem(storageKey); attemptRef.current = value; setAttempt(value); };
-  useEffect(() => { if (!monitoredId && jobs.length) setMonitoredId(jobs[0].jobId); }, [jobs, monitoredId]);
+  useEffect(() => {
+    if (!monitoredId) {
+      const first = jobs.find(job => !queueRobotFilter || job.robotId === queueRobotFilter);
+      if (first) setMonitoredId(first.jobId);
+    }
+  }, [jobs, monitoredId, queueRobotFilter]);
   useEffect(() => { if (createdJobId) setMonitoredId(createdJobId); }, [createdJobId]);
   useEffect(() => {
     if (!attempt?.scheduleId) return;
@@ -174,7 +181,8 @@ export default function PatrolOperations({ catalog, view, loading, catalogError,
     {view === 'schedules' && <PatrolSchedules loading={loading || !schedulesPoll.updatedAt && !schedulesPoll.error} schedules={schedulesPoll.data || []} catalog={catalog} error={schedulesPoll.error} writable={writable}
       retired={retiredSchedules} onViewChange={setRetiredSchedules} onRefresh={refresh} onNotice={setNotice}/>}
     {view === 'queue' && <>
-    <PatrolQueuePanel jobs={jobs} historyJobs={historyPoll.data || []} loading={!jobsPoll.updatedAt && !jobsPoll.error} error={jobsPoll.error} historyLoading={!historyPoll.updatedAt && !historyPoll.error} historyError={historyPoll.error} updatedAt={jobsPoll.updatedAt} catalog={catalog} snapshot={snapshotPoll.error ? null : snapshot} selectedId={monitoredId} detail={monitored} detailError={detailError} liveStatus={liveStatus} writable={controlFresh} onSelect={setMonitoredId} onAction={kind => setJobAction({ kind, detail: monitored })} onRefresh={refresh}/>
+    <PatrolQueuePanel jobs={jobs} historyJobs={historyPoll.data || []} loading={!jobsPoll.updatedAt && !jobsPoll.error} error={jobsPoll.error} historyLoading={!historyPoll.updatedAt && !historyPoll.error} historyError={historyPoll.error} updatedAt={jobsPoll.updatedAt} catalog={catalog} snapshot={snapshotPoll.error ? null : snapshot} selectedId={monitoredId} detail={monitored} detailError={detailError} liveStatus={liveStatus} writable={controlFresh} onSelect={setMonitoredId} onAction={kind => setJobAction({ kind, detail: monitored })} onRefresh={refresh}
+      robotId={queueRobotId} onRobotChange={id => { setQueueRobotId(id); if (id && monitored?.job.robotId !== id) setMonitoredId(''); }}/>
     <p className="pt-history-note">Lịch sử hiển thị tối đa 100 lượt trong 7 ngày gần nhất. <Link to="/admin/live-operations">Mở vận hành trực tiếp</Link></p>
     <MonitoringRequests writable={writable} revision={revision}/>
     </>}

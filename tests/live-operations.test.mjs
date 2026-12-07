@@ -207,12 +207,46 @@ test('operation recovery binds exact identities, supported evidence and physical
   assert.ok(recoveryPlan(detail, { ...evidence, commands: [...evidence.commands, { ...evidence.commands[0], jobStepId: 'other' }] }).blocked.length);
 });
 
+test('cancelled jobs use separate stop and selected-step recovery states', () => {
+  const { detail, evidence } = recoveryFixture();
+  detail.job.status = 'CANCELLED';
+  detail.job.stopStatus = 'PENDING';
+  assert.equal(allowedJobActions(detail.job, 'ADMIN', detail.steps[0]).recover, false);
+  assert.equal(filterJobs([detail.job], { group: 'active' }).length, 1);
+  detail.job.stopStatus = 'RECOVERY_REQUIRED';
+  assert.equal(filterJobs([detail.job], { group: 'attention' }).length, 1);
+  assert.equal(allowedJobActions(detail.job, 'ADMIN', detail.steps[0]).recover, true);
+  detail.job.stopStatus = 'CONFIRMED';
+  detail.steps[0].status = 'RECOVERY_REQUIRED';
+  assert.equal(allowedJobActions(detail.job, 'ADMIN', detail.steps[0]).recover, true);
+  assert.equal(recoveryPlan(detail, { ...evidence, recoveryRequired: false }, 'ADMIN').kind, 'operation');
+  assert.match(operationSummary(detail.job, detail.steps[0]).message, /vẫn cần đối soát/);
+  detail.steps[0].status = 'CANCELLED';
+  assert.equal(allowedJobActions(detail.job, 'ADMIN', detail.steps[0]).recover, false);
+});
+
+test('outstanding cancelled jobs reconcile the remaining execute command using its own step identity', () => {
+  const { detail, evidence } = recoveryFixture();
+  Object.assign(detail.job, { status: 'CANCELLED', stopStatus: 'RECOVERY_REQUIRED' });
+  detail.steps.push({ jobStepId: 'next', operationKey: 'next-op' });
+  evidence.commands.push({ ...evidence.commands[0], jobStepId: 'next', commandId: 'next-command' });
+  evidence.commands[0].state = 'RESOLVED_BY_STAFF';
+  const plan = recoveryPlan(detail, evidence, 'ADMIN');
+  assert.deepEqual(plan.blocked, []);
+  assert.equal(plan.path.jobStepId, 'next');
+  assert.equal(plan.commandId, 'next-command');
+  assert.equal(plan.operationKey, 'next-op');
+});
+
 test('rejected-before-acceptance evidence is distinct from a physical stop claim', () => {
   const { detail, evidence } = recoveryFixture();
   detail.steps[0].errorCode = 'LOCALIZATION_NOT_READY';
   evidence.commands[0] = { ...evidence.commands[0], state: 'REJECTED', sendAttempts: 1, physicalStopConfirmed: false };
   evidence.physicalUncertainty = {};
-  const plan = recoveryPlan(detail, evidence);
-  assert.deepEqual(plan.evidenceTypes, ['COMMAND_NOT_ACCEPTED']); assert.equal(plan.blocked.length, 0);
+  evidence.transportSessionId = null;
+  const plan = recoveryPlan(detail, evidence, 'ADMIN');
+  assert.equal(plan.kind, 'rejected'); assert.match(plan.key, /close-rejected$/); assert.equal(plan.blocked.length, 0);
+  assert.ok(recoveryPlan(detail, evidence, 'STAFF').blocked.length);
+  assert.ok(recoveryPlan(detail, { ...evidence, commands: [...evidence.commands, evidence.commands[0]] }, 'ADMIN').blocked.length);
   assert.ok(recoveryPlan({ ...detail, steps: [{ ...detail.steps[0], startedAt: '2026-11-03T03:00:00Z' }] }, evidence).blocked.length);
 });

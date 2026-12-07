@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { patrolApi } from '../../../features/patrol/patrolApi.js';
-import { patrolCheckpointLabel, scheduleTime } from '../../../features/patrol/patrolModel.js';
+import { Link } from 'react-router-dom';
+import { allPatrolPages, patrolApi } from '../../../features/patrol/patrolApi.js';
+import { jobStatus, patrolCheckpointLabel, scheduleTime } from '../../../features/patrol/patrolModel.js';
 import { Button, Modal } from '../../../shared/ui/WorkspaceControls.jsx';
 import './patrolRunDetails.css';
 
@@ -41,6 +42,30 @@ function ScheduleDetails({ schedule, catalog }) {
   </>;
 }
 
+function ScheduleRuns({ schedule }) {
+  const [expanded, setExpanded] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [runs, setRuns] = useState(null), [error, setError] = useState('');
+  useEffect(() => {
+    if (!expanded) return;
+    const controller = new AbortController();
+    setError('');
+    const query = { robotId: schedule.robotId, workflowId: schedule.workflowId,
+      from: schedule.createdAt || schedule.startsAt, to: new Date().toISOString() };
+    allPatrolPages((page, options) => patrolApi.listJobs({ ...query, ...page }, options), { signal: controller.signal })
+      .then(jobs => { if (!controller.signal.aborted) setRuns(jobs.filter(job => job.scheduleId === schedule.scheduleId)); })
+      .catch(cause => { if (!controller.signal.aborted) setError(cause.message || 'Chưa tải được các lượt đã chạy.'); });
+    return () => controller.abort();
+  }, [expanded, revision, schedule]);
+  return <details className="pt-run-timeline" onToggle={event => setExpanded(event.currentTarget.open)}>
+    <summary>Các lượt đã chạy</summary>
+    {error ? <p role="alert">{error} <Button onClick={() => setRevision(value => value + 1)}>Thử lại</Button></p>
+      : !runs ? <p role="status">Đang tải các lượt…</p>
+      : !runs.length ? <p>Chưa ghi nhận lượt nào của lịch này.</p>
+      : <ul>{runs.map(job => <li key={job.jobId}><Link to={'/admin/live-operations?jobId=' + encodeURIComponent(job.jobId)}>{job.jobCode || job.jobId}</Link> · {jobStatus(job).label} · {scheduleTime(job.queuedAt, schedule.timezone)}</li>)}</ul>}
+  </details>;
+}
+
 export default function PatrolScheduleDialog({ scheduleId, retiring, writable, catalog = {}, onClose, onRetired }) {
   const [schedule, setSchedule] = useState(null), [error, setError] = useState('');
   const [revision, setRevision] = useState(0), [busy, setBusy] = useState(false), [reason, setReason] = useState('');
@@ -79,6 +104,7 @@ export default function PatrolScheduleDialog({ scheduleId, retiring, writable, c
     <div className="pt-form-body">
       {schedule ? <>
         <ScheduleDetails schedule={schedule} catalog={catalog}/>
+        {!retiring && <ScheduleRuns key={schedule.scheduleId} schedule={schedule} /> }
         {retiring && schedule.status !== 'RETIRED' && <>
           <p>Lịch sẽ ngừng tạo lượt mới. Các nhiệm vụ đã vào hàng đợi tiếp tục theo trạng thái hiện tại.</p>
           <label className="pt-field">Lý do ngừng sử dụng (5–500 ký tự)

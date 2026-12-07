@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { OPEN_PATROL_STATUSES, jobStatus, jobStopPending } from '../../../features/patrol/patrolModel.js';
 import PatrolJobMonitor from './PatrolJobMonitor.jsx';
 import { Button, Empty, Icon } from '../../../shared/ui/WorkspaceControls.jsx';
@@ -24,10 +24,9 @@ const matchesTab = (tab, job) => jobStopPending(job) ? ['open', 'paused'].includ
 export default function PatrolQueuePanel({
   jobs = [], historyJobs = [], loading = false, error = '', historyLoading = false,
   historyError = '', updatedAt, catalog = {}, selectedId = '', detail = null,
-  detailError = '', liveStatus = '', writable = false, snapshot, onSelect, onAction, onRefresh,
+  detailError = '', liveStatus = '', writable = false, snapshot, onSelect, onAction, onRefresh, robotId, onRobotChange,
 }) {
   const [tabId, setTabId] = useState('open');
-  const [robotId, setRobotId] = useState('');
   const groupId = useId();
   const robots = catalog.robots || [];
   const workflows = catalog.workflows || [];
@@ -48,9 +47,9 @@ export default function PatrolQueuePanel({
   const robotOptions = useMemo(() => {
     const options = new Map(robots.map(robot => [robot.robotId, robotName(robot) || `Robot ${shortId(robot.robotId)}`]));
     for (const job of combined) if (job.robotId && !options.has(job.robotId)) options.set(job.robotId, `Robot ${shortId(job.robotId)}`);
+    if (robotId && !options.has(robotId)) options.set(robotId, `Robot ${shortId(robotId)}`);
     return [...options].sort((a, b) => a[1].localeCompare(b[1], 'vi'));
-  }, [robots, combined]);
-  useEffect(() => { if (robotId && !robotOptions.some(([id]) => id === robotId)) setRobotId(''); }, [robotOptions, robotId]);
+  }, [robots, combined, robotId]);
   const switchTab = event => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
@@ -67,7 +66,7 @@ export default function PatrolQueuePanel({
     </header>
     <div className="pt-queue-toolbar">
       <div className="pt-queue-tabs" role="tablist" aria-label="Trạng thái lượt tuần tra" onKeyDown={switchTab}>{TABS.map(item => <button type="button" role="tab" key={item.id} data-queue-tab={item.id} id={`${groupId}-${item.id}`} aria-controls={`${groupId}-panel`} aria-selected={tabId === item.id} tabIndex={tabId === item.id ? 0 : -1} onClick={() => setTabId(item.id)}>{item.label}<span>{scoped.filter(job => matchesTab(item, job)).length}</span></button>)}</div>
-      <label className="pt-queue-filter"><Icon name="robot"/><select aria-label="Lọc robot trong hàng đợi" value={robotId} onChange={event => setRobotId(event.target.value)}><option value="">Tất cả robot</option>{robotOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+      <label className="pt-queue-filter"><Icon name="robot"/><select aria-label="Lọc robot trong hàng đợi" value={robotId} onChange={event => onRobotChange(event.target.value)}><option value="">Tất cả robot</option>{robotOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
     </div>
     <div className="pt-queue-layout">
       <div className="pt-queue-list-panel" role="tabpanel" id={`${groupId}-panel`} aria-labelledby={`${groupId}-${tab.id}`}>

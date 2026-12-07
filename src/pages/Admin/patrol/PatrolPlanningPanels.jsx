@@ -119,7 +119,14 @@ export function PatrolSchedules({ loading, schedules = [], catalog, error, writa
   const changeState = async schedule => {
     if (locked.current) return;
     locked.current = true; setBusyId(schedule.scheduleId); setActionError('');
-    try { await (schedule.status === 'ACTIVE' ? patrolApi.pauseSchedule : patrolApi.activateSchedule)(schedule.scheduleId); onRefresh(); }
+    try {
+      const update = schedule.status === 'ACTIVE' ? patrolApi.pauseSchedule : patrolApi.activateSchedule;
+      const result = await update(schedule.scheduleId);
+      if (result?.scheduleId !== schedule.scheduleId || !result.status) throw new Error('Chưa xác nhận được trạng thái lịch.');
+      if (result.status === 'PAUSED') onNotice('Đã tạm dừng lịch. Các lượt đã tạo vẫn được xử lý.');
+      if (result.status === 'ACTIVE') onNotice('Đã bật lịch tuần tra.');
+      onRefresh();
+    }
     catch (cause) { setActionError(`${cause.message} Hãy cập nhật danh sách để xác nhận trạng thái lịch trước khi thao tác tiếp.`); onRefresh(); }
     finally { locked.current = false; setBusyId(''); }
   };

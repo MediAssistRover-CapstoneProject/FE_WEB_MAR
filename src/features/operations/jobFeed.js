@@ -1,4 +1,4 @@
-import { mergeJobDetail, TERMINAL_STATUSES } from './liveOperations.js';
+import { mergeJobDetail, needsRecovery, selectedStep, TERMINAL_STATUSES } from './liveOperations.js';
 
 // One in-flight read and one stream per job, shared by the mission card and
 // explorer. Background reads retain the last complete detail throughout.
@@ -11,7 +11,7 @@ export class JobFeed {
   }
   get finished() {
     const job = this.value.detail?.job;
-    return TERMINAL_STATUSES.includes(job?.status) && !['PENDING', 'RECOVERY_REQUIRED'].includes(job.stopStatus);
+    return TERMINAL_STATUSES.includes(job?.status) && !['PENDING', 'RECOVERY_REQUIRED'].includes(job.stopStatus) && !needsRecovery(job, selectedStep(this.value.detail));
   }
   subscribe(listener) { this.listeners.add(listener); listener(this.value); return () => this.listeners.delete(listener); }
   emit(patch) {

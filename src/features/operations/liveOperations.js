@@ -1,6 +1,6 @@
 import { vi } from '../../shared/i18n/vi.js';
 
-export const ACTIVE_STATUSES = ['QUEUED', 'ACCEPTED', 'RUNNING'];
+export const ACTIVE_STATUSES = ['QUEUED', 'ACCEPTED', 'RUNNING', 'SUSPENDING', 'SUSPENDED'];
 export const TERMINAL_STATUSES = ['SUCCEEDED', 'FAILED', 'CANCELLED'];
 export const JOB_GROUPS = [
   { id: 'active', label: 'Đang hoạt động', statuses: ACTIVE_STATUSES },
@@ -12,6 +12,8 @@ export const JOB_STATUS = {
   QUEUED: { label: 'Chờ điều phối', tone: 'waiting' },
   ACCEPTED: { label: 'Robot đã nhận', tone: 'running' },
   RUNNING: { label: 'Đang thực hiện', tone: 'running' },
+  SUSPENDING: { label: 'Đang tạm dừng', tone: 'waiting' },
+  SUSPENDED: { label: 'Đã tạm dừng', tone: 'waiting' },
   RECOVERY_REQUIRED: { label: 'Cần xử lý', tone: 'attention' },
   SUCCEEDED: { label: 'Thành công', tone: 'success' },
   FAILED: { label: 'Thất bại', tone: 'failed' },
@@ -38,6 +40,17 @@ export function confirmationBlock(job, role, step, now = Date.now()) {
   return '';
 }
 
+export function needsRecovery(job, step) {
+  return job?.status === 'RECOVERY_REQUIRED' || (job?.status === 'CANCELLED' &&
+    (job.stopStatus === 'RECOVERY_REQUIRED' || (step?.status === 'RECOVERY_REQUIRED' && step.jobStepId === job.selectedJobStepId)));
+}
+
+export function groupForJob(job) {
+  if (needsRecovery(job)) return 'attention';
+  if (job?.status === 'CANCELLED' && job.stopStatus === 'PENDING') return 'active';
+  return JOB_GROUPS.find(group => group.statuses.includes(job?.status))?.id;
+}
+
 export function allowedJobActions(job, role, step, now = Date.now()) {
   const operator = ['ADMIN', 'STAFF'].includes(role);
   const active = ACTIVE_STATUSES.includes(job?.status);
@@ -45,7 +58,7 @@ export function allowedJobActions(job, role, step, now = Date.now()) {
     cancel: operator && (job?.status === 'RECOVERY_REQUIRED' || active && !job.cancelRequestedAt && !job.cancelCommandId),
     assignRobot: role === 'ADMIN' && job?.status === 'QUEUED' && !job.acceptedAt && !job.cancelRequestedAt && !job.cancelCommandId,
     assignStaff: role === 'ADMIN' && (active || job?.status === 'RECOVERY_REQUIRED'),
-    recover: operator && job?.status === 'RECOVERY_REQUIRED',
+    recover: operator && needsRecovery(job, step),
     confirmStep: operator && job?.status === 'RUNNING' && step?.status === 'RUNNING'
       && ['AUTHENTICATE', 'HANDLE_PAYLOAD', 'INTERACT'].includes(step.stepTypeSnapshot)
       && step.resolvedInputsJson?.action !== 'SPEAK' && !confirmationBlock(job, role, step, now),
@@ -53,6 +66,15 @@ export function allowedJobActions(job, role, step, now = Date.now()) {
 }
 
 export function operationSummary(job, step, now = Date.now()) {
+  if (job.status === 'CANCELLED') {
+    const summary = {
+      PENDING: ['Đã hủy · Chờ robot xác nhận dừng', 'waiting', 'Máy chủ đang theo dõi yêu cầu dừng.'],
+      RECOVERY_REQUIRED: ['Đã hủy · Cần đối soát dừng', 'attention', 'Mở phần xử lý phục hồi để kiểm tra bằng chứng.'],
+      CONFIRMED: ['Đã xác nhận dừng', 'success', needsRecovery(job, step) ? 'Bước hiện tại vẫn cần đối soát.' : 'Máy chủ đã xác nhận kết thúc yêu cầu dừng.'],
+      NOT_REQUIRED: ['Đã hủy', 'neutral', 'Máy chủ xác nhận lượt này không cần gửi yêu cầu dừng.'],
+    }[job.stopStatus];
+    if (summary) return { title: summary[0], tone: summary[1], message: summary[2] };
+  }
   if (TERMINAL_STATUSES.includes(job.status) || job.status === 'RECOVERY_REQUIRED') return null;
   const since = value => { const at = Date.parse(value); return Number.isFinite(at) ? durationLabel(Math.max(0, (now - at) / 1000)) : null; };
   if (job.cancelRequestedAt || job.cancelCommandId) return { title: 'Đang chờ hủy', tone: 'waiting', message: 'Đã gửi yêu cầu hủy. Chờ kết quả từ máy chủ và robot; chưa xác nhận robot đã dừng.', elapsed: since(job.cancelRequestedAt) };
@@ -66,17 +88,18 @@ export function operationSummary(job, step, now = Date.now()) {
 
 // Only use evidence exposed by BE. HELLO journal contents and final eligibility
 // are still validated by BE; this is a preliminary operator checklist.
-export function recoveryPlan(detail, evidence) {
-  const job = detail?.job, step = selectedStep(detail), blocked = [];
+export function recoveryPlan(detail, evidence, role) {
+  const job = detail?.job, blocked = [];
+  let step = selectedStep(detail);
   const generic = { kind: 'job', key: 'POST /api/v1/jobs/{id}/reconcile', path: { id: job?.jobId }, blocked, evidenceTypes: [] };
-  if (job?.status !== 'RECOVERY_REQUIRED') return { ...generic, blocked: ['Công việc không còn yêu cầu phục hồi.'] };
-  if (!job.beOrchestrated) return generic;
-  if (!evidence || evidence.jobId !== job.jobId || evidence.recoveryRequired !== true || !Array.isArray(evidence.commands)) return { ...generic, blocked: ['Chưa có bằng chứng phục hồi hợp lệ từ máy chủ.'] };
+  if (!needsRecovery(job, step)) return { ...generic, blocked: ['Công việc không còn yêu cầu phục hồi.'] };
+  if (!job.beOrchestrated) return job.status === 'RECOVERY_REQUIRED' || job.errorCode === 'DELIVERY_HANDOVER_RECOVERY_REQUIRED' ? generic : { ...generic, blocked: ['Chờ máy chủ đối chiếu yêu cầu dừng.'] };
+  const selectedRecovery = job.status === 'CANCELLED' && step?.status === 'RECOVERY_REQUIRED';
+  if (!evidence || evidence.jobId !== job.jobId || (evidence.status && evidence.status !== job.status) || (!selectedRecovery && evidence.recoveryRequired !== true) || !Array.isArray(evidence.commands)) return { ...generic, blocked: ['Chưa có bằng chứng phục hồi hợp lệ từ máy chủ.'] };
   const commands = evidence.commands;
   const closed = command => ['ABANDONED', 'RESOLVED_BY_STAFF'].includes(command.state) || (['COMPLETED', 'STOP_CONFIRMED'].includes(command.state) && command.physicalStopConfirmed === true) || (command.state === 'EXPIRED' && command.sendAttempts === 0);
   const unresolved = commands.filter(command => !closed(command));
-  const command = commands.find(command => command.jobStepId === job.selectedJobStepId && command.commandType === 'EXECUTE_STEP');
-  if (!unresolved.length) {
+  if (!unresolved.length && (job.status !== 'CANCELLED' || job.errorCode === 'DELIVERY_HANDOVER_RECOVERY_REQUIRED')) {
     // Mapping WAIT recovery has additional physical checks in the generic BE API.
     if (step?.resolvedInputsJson?.event_type === 'MAPPING_SAVE_REQUESTED') {
       const p = evidence.physicalUncertainty || {};
@@ -84,22 +107,38 @@ export function recoveryPlan(detail, evidence) {
     }
     return generic;
   }
-  if (!step || !command || evidence.jobStepId !== step.jobStepId || !evidence.operationKey || command.state === 'RESOLVED_BY_STAFF') return { ...generic, blocked: ['Có lệnh chưa được giải quyết nhưng chưa xác định đúng bước hiện tại. Cần kiểm tra robot và nhật ký trước khi đối soát.'] };
+  const outstandingStop = job.status === 'CANCELLED' && ['PENDING', 'RECOVERY_REQUIRED'].includes(job.stopStatus);
+  let command = commands.find(item => item.jobStepId === step?.jobStepId && item.commandType === 'EXECUTE_STEP');
+  if (outstandingStop && (!command || closed(command))) {
+    const next = unresolved.find(item => item.commandType === 'EXECUTE_STEP' && detail.steps?.some(s => s.jobStepId === item.jobStepId && s.operationKey));
+    if (next) {
+      command = next;
+      step = detail.steps.find(s => s.jobStepId === next.jobStepId);
+    }
+  }
+  const operationKey = step?.jobStepId === evidence.jobStepId ? evidence.operationKey : outstandingStop && step?.jobStepId !== job.selectedJobStepId ? step?.operationKey : null;
+  if (!step || !command || !operationKey || (step.operationKey && step.operationKey !== operationKey) || command.state === 'RESOLVED_BY_STAFF') return { ...generic, blocked: ['Chưa xác định đúng lệnh và bước cần đối soát. Kiểm tra nhật ký robot.'] };
   if (!command.commandId) blocked.push('Chưa có mã lệnh hợp lệ để đối soát.');
-  if (unresolved.some(other => other.jobStepId !== step.jobStepId)) blocked.push('Còn lệnh thuộc bước khác chưa được giải quyết. Cần đối chiếu nhật ký tại robot trước.');
+  if (!outstandingStop && unresolved.some(other => other.jobStepId !== step.jobStepId)) blocked.push('Còn lệnh thuộc bước khác chưa được giải quyết. Cần đối chiếu nhật ký tại robot trước.');
   const rejected = command.state === 'REJECTED' && command.sendAttempts === 1 && !command.acknowledgedAt && !step.startedAt && step.stepTypeSnapshot === 'MOVE' && step.errorCode === 'LOCALIZATION_NOT_READY';
+  const path = { jobId: job.jobId, jobStepId: step.jobStepId };
+  if (rejected) {
+    if (role !== 'ADMIN') blocked.push('Chỉ quản trị viên có quyền đóng bước bị từ chối.');
+    if (commands.length !== 1) blocked.push('Job còn có lệnh khác. Máy chủ yêu cầu đối soát các lệnh liên quan.');
+    if (command.expiresAt && Date.parse(command.expiresAt) > Date.now()) blocked.push('Lệnh MOVE chưa hết hạn.');
+    return { kind: 'rejected', key: 'POST /api/v1/jobs/{jobId}/operations/{jobStepId}/close-rejected', path,
+      commandId: command.commandId, operationKey, stepCode: step.stepCodeSnapshot, evidenceTypes: [], blocked };
+  }
   const physical = evidence.physicalUncertainty || {};
   if (!evidence.transportSessionId) blocked.push('Chưa có phiên kết nối để đối soát. Cần robot kết nối lại hoặc quản trị viên kiểm tra lệnh bị từ chối.');
-  if (!rejected) {
-    if (physical.sessionOwned !== true) blocked.push('Phiên kết nối robot chưa thuộc máy chủ hiện tại. Cần robot kết nối lại.');
-    if (physical.heartbeatFresh !== true) blocked.push('Chưa có heartbeat còn hiệu lực. Kiểm tra kết nối robot.');
-    if (physical.robotReportsIdle !== true) blocked.push('Robot chưa báo trạng thái rảnh. Kiểm tra robot trước khi đối soát.');
-    if (physical.activeOperationReported !== false) blocked.push('Chưa xác nhận robot không còn thao tác đang chạy.');
-    if (physical.mappingOpen !== false) blocked.push('Chưa xác nhận phiên tạo bản đồ đã đóng.');
-  }
-  const evidenceTypes = rejected ? ['COMMAND_NOT_ACCEPTED'] : [...(command.physicalStopConfirmed === true ? ['PI_STOP_CONFIRMED'] : []), ...(command.operatorReconciled === true ? ['STAFF_INSPECTED_STOP'] : [])];
+  if (physical.sessionOwned !== true) blocked.push('Phiên kết nối robot chưa thuộc máy chủ hiện tại. Cần robot kết nối lại.');
+  if (physical.heartbeatFresh !== true) blocked.push('Chưa có heartbeat còn hiệu lực. Kiểm tra kết nối robot.');
+  if (physical.robotReportsIdle !== true) blocked.push('Robot chưa báo trạng thái rảnh. Kiểm tra robot trước khi đối soát.');
+  if (physical.activeOperationReported !== false) blocked.push('Chưa xác nhận robot không còn thao tác đang chạy.');
+  if (physical.mappingOpen !== false) blocked.push('Chưa xác nhận phiên tạo bản đồ đã đóng.');
+  const evidenceTypes = [...(command.physicalStopConfirmed === true ? ['PI_STOP_CONFIRMED'] : []), ...(command.operatorReconciled === true ? ['STAFF_INSPECTED_STOP'] : [])];
   if (!evidenceTypes.length) blocked.push('Chưa có bằng chứng dừng được máy chủ ghi nhận. Kiểm tra và đối soát tại robot trước.');
-  return { kind: 'operation', key: 'POST /api/v1/jobs/{jobId}/operations/{jobStepId}/reconcile', path: { jobId: job.jobId, jobStepId: step.jobStepId }, commandId: command.commandId, operationKey: evidence.operationKey, transportSessionId: evidence.transportSessionId, stepCode: step.stepCodeSnapshot, evidenceTypes, blocked };
+  return { kind: 'operation', key: 'POST /api/v1/jobs/{jobId}/operations/{jobStepId}/reconcile', path, commandId: command.commandId, operationKey, transportSessionId: evidence.transportSessionId, stepCode: step.stepCodeSnapshot, evidenceTypes, blocked };
 }
 
 export function recoveryIdentity(plan) {
@@ -138,7 +177,7 @@ export function assertJobAction(key, expected, fresh, role) {
   if (key.endsWith('/cancel') && !allowed.cancel) throw Error('Công việc không còn nhận yêu cầu hủy hoặc đã có yêu cầu đang chờ xử lý.');
   if (key.endsWith('/assign-robot') && !allowed.assignRobot) throw Error('Công việc không còn ở trạng thái cho phép phân robot.');
   if (key.endsWith('/assign-staff') && !allowed.assignStaff) throw Error('Công việc không còn ở trạng thái cho phép phân nhân viên.');
-  if (key.endsWith('/reconcile') && !allowed.recover) throw Error('Công việc không còn yêu cầu phục hồi. Kiểm tra lại trạng thái mới.');
+  if ((key.endsWith('/reconcile') || key.endsWith('/close-rejected')) && !allowed.recover) throw Error('Công việc không còn yêu cầu phục hồi. Kiểm tra lại trạng thái mới.');
   if (key.endsWith('/responses') || key.endsWith('/auth-verifications')) {
     const before = selectedStep(expected);
     if (!allowed.confirmStep || !before || before.jobStepId !== step?.jobStepId || before.stepTypeSnapshot !== step.stepTypeSnapshot
@@ -237,11 +276,10 @@ export function jobProblem(detail) {
 }
 
 export function filterJobs(jobs, { group = 'active', search = '', status = '', robotId = '', workflowId = '', from = '', to = '' }, catalogs) {
-  const statuses = JOB_GROUPS.find(item => item.id === group)?.statuses || [];
   const needle = search.trim().toLocaleLowerCase('vi');
   const start = from ? Date.parse(`${from}T00:00:00`) : null;
   const end = to ? Date.parse(`${to}T23:59:59.999`) : null;
-  return jobs.filter(job => statuses.includes(job.status) && (!status || job.status === status) && (!robotId || job.robotId === robotId)
+  return jobs.filter(job => groupForJob(job) === group && (!status || job.status === status) && (!robotId || job.robotId === robotId)
     && (!workflowId || job.workflowId === workflowId)
     && (start == null || Date.parse(job.queuedAt) >= start) && (end == null || Date.parse(job.queuedAt) <= end))
     .filter(job => {
