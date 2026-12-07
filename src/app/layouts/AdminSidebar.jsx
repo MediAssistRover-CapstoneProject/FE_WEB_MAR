@@ -16,7 +16,7 @@ import './AdminSidebar.css';
 // Preserve the workspace defaults after the individual dashboard stylesheets.
 injectStyles('workspace-styles', workspaceStyles);
 
-const adminOnly = new Set(['Robot Setup', 'Workflows', 'Workflow Dispatch', 'Users & Roles', 'System Settings', 'Audit Logs', 'Analytics', 'History & Replay']);
+const adminOnly = new Set(['Robot Setup', 'Workflows', 'Workflow Dispatch', 'Delivery Timeouts', 'Users & Roles', 'System Settings', 'Audit Logs', 'Analytics', 'History & Replay']);
 const menuLabels = {
   'Facility Management': 'Thông tin bệnh viện',
   Workflows: 'Thiết kế quy trình',

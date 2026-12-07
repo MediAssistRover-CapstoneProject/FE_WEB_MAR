@@ -1,0 +1,120 @@
+.dt-page {
+  --pt-blue: #184f86;
+  --dt-ink: #17283b;
+  --dt-muted: #53677c;
+  --dt-line: #dce6ef;
+  max-width: 860px;
+  background: #fff;
+  color: var(--dt-ink);
+  border: 1px solid var(--dt-line);
+  border-radius: 16px;
+}
+
+.dt-page p { margin: 0; }
+.dt-header {
+  padding: 20px 24px 14px;
+  background: #f2f6f9;
+  border-bottom: 1px solid var(--dt-line);
+  border-radius: 15px 15px 0 0;
+}
+.dt-header h2 {
+  margin: 0 0 14px;
+  font-size: clamp(21px, 3vw, 28px);
+  letter-spacing: -.035em;
+}
+.dt-types { display: flex; gap: 8px; flex-wrap: wrap; }
+.dt-types [aria-pressed="true"] {
+  background: #e1eefb;
+  border-color: var(--pt-blue);
+  color: var(--pt-blue);
+}
+.dt-editor, .dt-state { padding: 12px 24px 18px; }
+.dt-state { min-height: 76px; }
+.dt-state p { margin-bottom: 8px; }
+.dt-version {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 6px;
+  color: var(--dt-muted);
+  font-size: 13px;
+}
+.dt-version a { color: var(--pt-blue); }
+.dt-table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; }
+.dt-table :is(th, td) {
+  text-align: left;
+  text-transform: none;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--dt-line);
+}
+.dt-table thead th {
+  padding: 9px 6px 9px 0;
+  color: var(--dt-muted);
+  font-weight: 500;
+  font-size: 12px;
+}
+.dt-table tbody :is(th, td) { padding: 13px 6px 13px 0; font-size: 14px; }
+.dt-table tbody th { color: var(--dt-ink); font-weight: 600; }
+.dt-table small { display: block; color: var(--dt-muted); font-size: 12px; font-weight: 400; }
+.dt-table th:nth-child(2) { width: 24%; }
+.dt-table :is(th, td):last-child { width: 125px; padding-right: 0; }
+.dt-field { position: relative; }
+.dt-field input {
+  width: 100%;
+  min-height: 39px;
+  padding: 7px 33px 7px 9px;
+  border: 1px solid var(--dt-line);
+  border-radius: 8px;
+  color: var(--dt-ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+}
+.dt-field input::-webkit-inner-spin-button { appearance: none; }
+.dt-field input[aria-invalid="true"] { border-color: #b24233; }
+.dt-field span {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--dt-muted);
+  font-size: 12px;
+  pointer-events: none;
+}
+.dt-page .dt-note { margin-top: 9px; font-size: 13px; color: var(--dt-muted); }
+.dt-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding-top: 14px;
+}
+.dt-footer.pt-dialog-footer { justify-content: flex-end; }
+.dt-footer p { color: var(--dt-muted); font-size: 13px; }
+.dt-error { color: #a13627; }
+.dt-editor .dt-error { margin-top: 9px; }
+.dt-changes {
+  display: grid;
+  gap: 8px;
+  margin: 14px 24px;
+  padding: 0;
+  list-style: none;
+}
+.dt-changes li {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  border-bottom: 1px solid var(--dt-line);
+  padding-bottom: 8px;
+  font-size: 14px;
+}
+.dt-page .dt-modal-note { margin: 10px 24px 14px; font-size: 13px; }
+@media (max-width: 520px) {
+  .dt-header, .dt-editor, .dt-state { padding-inline: 12px; }
+  .dt-table :is(th, td):last-child { width: 82px; }
+  .dt-table tbody th { font-size: 13px; }
+  .dt-field input { padding-left: 6px; }
+}

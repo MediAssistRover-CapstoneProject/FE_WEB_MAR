@@ -24,6 +24,7 @@ export default function AdminRoute() {
 
   const screen = screenForSlug(screenSlug) || (isAdminScreen(requested) ? requested : 'Dashboard');
   if (screen === 'Robot Setup' && role !== 'ADMIN') return <Navigate to="/admin/robots" replace />;
+  if (screen === 'Delivery Timeouts' && role !== 'ADMIN') return <Navigate to="/admin/live-operations" replace />;
 
   const title = screen === 'Emergency Center' && role === 'ADMIN'
     ? 'Trung tâm khẩn cấp'

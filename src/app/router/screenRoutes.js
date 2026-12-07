@@ -13,6 +13,7 @@ const screenRoutes = {
   Analytics: '/admin/analytics',
   'Audit Logs': '/admin/audit-logs',
   'Workflow Dispatch': '/admin/workflow-dispatch',
+  'Delivery Timeouts': '/admin/delivery-timeouts',
   'Voice & Scripts': '/admin/voice-scripts',
   'Users & Roles': '/admin/users-roles',
   'System Settings': '/admin/system-settings',

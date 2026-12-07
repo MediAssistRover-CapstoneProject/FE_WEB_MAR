@@ -12,6 +12,7 @@ import PatrolPage from '../../pages/Admin/patrol/PatrolPage.jsx';
 import EmergencyCenterPage from '../../pages/Admin/emergencyCenter/EmergencyCenterPage.jsx';
 import LiveOperationsPage from '../../pages/Admin/liveOperations/LiveOperationsPage.jsx';
 import WorkflowDispatchPage from '../../pages/Admin/workflowDispatch/WorkflowDispatchPage.jsx';
+import DeliveryTimeoutsPage from '../../pages/Admin/deliveryTimeouts/DeliveryTimeoutsPage.jsx';
 import VoiceScriptsPage from '../../pages/Admin/voiceScripts/VoiceScriptsPage.jsx';
 import MonitoringWorkspace, { monitoringPages } from '../../pages/Admin/monitoring/MonitoringWorkspace.jsx';
 
@@ -27,6 +28,7 @@ const screens = {
   'Robot Setup': RobotSetupPage,
   ...monitoringPages,
   'Workflow Dispatch': WorkflowDispatchPage,
+  'Delivery Timeouts': DeliveryTimeoutsPage,
   'Voice & Scripts': VoiceScriptsPage,
   'Users & Roles': UsersRolesPage,
   'System Settings': SystemSettingsPage,

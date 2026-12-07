@@ -7,12 +7,16 @@ import { operationsApi } from '../../../features/operations/operationsApi.js';
 import { newerJob, statusInfo } from '../../../features/operations/liveOperations.js';
 import { workflowApi } from '../../../features/workflows/workflowApi.js';
 import { dispatchApi } from '../../../features/workflows/dispatchApi.js';
+import { deliveryTimeoutKind, loadDeliveryTimeoutWorkflows } from '../../../features/workflows/deliveryTimeouts.js';
 import { dispatchInputErrors, dispatchVariables, newDispatch, resumeDispatch, serviceLabels, updateDispatchValue } from '../../../features/workflows/dispatchModel.js';
 import DispatchInputs from './DispatchInputs.jsx';
 import { JobDetail } from '../liveOperations/LiveOperationsPage.jsx';
 import './workflowDispatch.css';
 
-const emptyCatalog = { workflows: [], robots: [], maps: [], endpoints: [], rooms: [] };
+const emptyCatalog = {
+  workflows: [], robots: [], maps: [], endpoints: [], rooms: [],
+  deliveryTimeouts: { active: {}, kindById: new Map() },
+};
 const robotLabel = robot => robot?.robotName || robot?.robotCode || 'Chưa phân robot';
 const robotStatus = { IDLE: 'Sẵn sàng', BUSY: 'Đang bận', OFFLINE: 'Mất kết nối', ERROR: 'Có lỗi', CHARGING: 'Đang sạc', MAINTENANCE: 'Bảo trì' };
 function DispatchIcon({ name = 'workflow', className = '' }) {
@@ -75,14 +79,25 @@ function DispatchWorkspace({ session }) {
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
     const linkedId = params.get('workflowId') || '';
-    if (!attempt && !lock.current && linkedId !== workflowId) setWorkflowId(linkedId);
-  }, [params, attempt, workflowId]);
+    if (attempt || lock.current) return;
+    const deliveryKind = catalog.deliveryTimeouts.kindById.get(linkedId);
+    const selectedId = catalog.deliveryTimeouts.active[deliveryKind]?.workflow.workflowId || linkedId;
+    if (selectedId !== linkedId) {
+      const next = new URLSearchParams(params);
+      next.set('workflowId', selectedId);
+      setParams(next, { replace: true });
+    }
+    if (selectedId !== workflowId) setWorkflowId(selectedId);
+  }, [params, attempt, workflowId, catalog.deliveryTimeouts, setParams]);
 
   useEffect(() => {
     let active = true;
     setLoading(true); setCatalogError('');
     Promise.all([allFacilityPages(workflowApi.listPublished), allFacilityPages(workflowApi.listRobots), allFacilityPages(facilityApi.listMaps), allFacilityPages(facilityApi.listEndpoints), allFacilityPages(facilityApi.listRooms)])
-      .then(([workflows, robots, maps, endpoints, rooms]) => { if (active) setCatalog({ workflows, robots, maps, endpoints, rooms }); })
+      .then(async ([workflows, robots, maps, endpoints, rooms]) => {
+        const deliveryTimeouts = await loadDeliveryTimeoutWorkflows(workflowApi, { summaries: workflows });
+        if (active) setCatalog({ workflows, robots, maps, endpoints, rooms, deliveryTimeouts });
+      })
       .catch(error => { if (active) setCatalogError(error.message); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [revision]);
@@ -182,6 +197,26 @@ function DispatchWorkspace({ session }) {
     try {
       let value = currentAttempt.current;
       if (!value) {
+        const catalogKind = catalog.deliveryTimeouts.kindById.get(workflow.workflowId);
+        const kind = deliveryTimeoutKind(detail) || (catalog.deliveryTimeouts.active[catalogKind] ? catalogKind : null);
+        if (kind) {
+          const deliveryTimeouts = await loadDeliveryTimeoutWorkflows(workflowApi);
+          const latest = deliveryTimeouts.active[kind]?.workflow;
+          if (latest?.workflowId !== workflow.workflowId) {
+            setCatalog(previous => ({ ...previous, deliveryTimeouts }));
+            setReview(false);
+            if (latest) {
+              const next = new URLSearchParams(params);
+              next.set('workflowId', latest.workflowId);
+              setWorkflowId(latest.workflowId);
+              setParams(next, { replace: true });
+            }
+            setRevision(previous => previous + 1);
+            throw new Error(latest
+              ? 'Quy trình giao hàng đã có phiên bản mới. Kiểm tra lại thông tin nhiệm vụ rồi điều phối.'
+              : 'Chưa có phiên bản giao hàng có nhánh SOS đang nhận nhiệm vụ.');
+          }
+        }
         value = newDispatch(workflow, robotId, inputs, priority, crypto.randomUUID());
         persist(value); // Persist identity before any write, including before an uncertain response.
       }
@@ -207,7 +242,12 @@ function DispatchWorkspace({ session }) {
     try { persist(null); setTracked(null); setMonitored(null); setActionError(''); setReview(false); setRevision(value => value + 1); }
     catch (error) { setActionError(error.message); }
   }
-  const visible = catalog.workflows.filter(item => (!service || item.serviceType === service) && `${item.workflowName} ${item.workflowCode}`.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi')));
+  const visible = catalog.workflows.filter(item => {
+    const kind = catalog.deliveryTimeouts.kindById.get(item.workflowId);
+    const currentId = catalog.deliveryTimeouts.active[kind]?.workflow.workflowId;
+    return (!currentId || item.workflowId === currentId) && (!service || item.serviceType === service) &&
+      `${item.workflowName} ${item.workflowCode}`.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi'));
+  });
   const submitted = attempt && ['ACTIVE', 'RETIRED'].includes(attempt.status);
   const disabled = busy || !!attempt;
   const jobLink = job => '/admin/live-operations?jobId=' + encodeURIComponent(job.jobId);
