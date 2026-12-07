@@ -85,7 +85,7 @@ try {
 
   const h = await fixture(true);
   const panel = h.page.locator('.lo-failure-handling');
-  await panel.getByRole('alert').filter({ hasText: 'BE chưa cung cấp' }).waitFor();
+  await panel.getByRole('status').filter({ hasText: 'Công việc đang chờ xử lý phục hồi.' }).waitFor();
   assert.equal(await h.page.locator('.lo-detail').getByRole('button', { name: 'Hủy job', exact: true }).count(), 1);
   await panel.getByRole('button', { name: 'Hủy job', exact: true }).click();
   const recoveryDialog = h.page.getByRole('dialog'); await recoveryDialog.waitFor();
@@ -113,5 +113,17 @@ try {
   await h.page.locator('.lo-job-item.is-selected').getByText('Đã hủy', { exact: true }).waitFor();
   await h.page.screenshot({ path: '.workstation-build/live-cancel/recovery-cancelled.png', fullPage: true });
   assert.deepEqual(h.errors, []); await h.context.close();
+  const failed = await fixture();
+  failed.state.job = { ...failed.state.job, status: 'FAILED', failureReason: 'Pi does not enable mapping', endedAt: new Date().toISOString(), rowVersion: 2 };
+  const missingCase = failed.page.waitForResponse(res => res.url().endsWith('/failure-handling') && res.status() === 404);
+  await failed.page.goto(`${base}/admin/live-operations?jobId=${id(1)}`);
+  await missingCase;
+  const detail = failed.page.locator('.lo-detail');
+  await detail.getByText('Lượt chạy đã kết thúc do lỗi', { exact: true }).waitFor();
+  await detail.getByText(/Pi chưa bật chức năng quét bản đồ/).waitFor();
+  assert.equal(await detail.getByRole('button', { name: 'Hủy job', exact: true }).count(), 0);
+  assert.equal(await detail.locator('.lo-failure-handling').count(), 0);
+  assert.equal(failed.writes.length, 0);
+  assert.deepEqual(failed.errors, []); await failed.context.close();
   console.log('PASS: active/recovery cancel buttons, reason payload, failure API independence, error/retry, duplicate guard, pending/terminal status, history and stale preflight; all mutations mocked.');
 } finally { await browser.close(); }

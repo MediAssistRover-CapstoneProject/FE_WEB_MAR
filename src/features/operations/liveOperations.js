@@ -263,6 +263,9 @@ export function jobProblem(detail) {
   const orderedSteps = [...(detail.steps || [])].sort((a, b) => (a.executionSequenceNo || 0) - (b.executionSequenceNo || 0));
   const failedStep = [...orderedSteps].reverse().find(step => ['FAILED', 'RECOVERY_REQUIRED'].includes(step.status));
   const code = job.errorCode || failedStep?.errorCode;
+  const reason = job.failureReason === 'Pi does not enable mapping'
+    ? 'Pi chưa bật chức năng quét bản đồ. Hãy bật chức năng này trên Pi trước khi tạo lượt quét mới.'
+    : job.failureReason;
   if (!code && !job.failureReason && !['FAILED', 'RECOVERY_REQUIRED'].includes(job.status)) return null;
   return {
     code,
@@ -270,7 +273,7 @@ export function jobProblem(detail) {
     stepId: failedStep?.jobStepId,
     stepNumber: failedStep ? orderedSteps.indexOf(failedStep) + 1 : null,
     stepName: failedStep?.stepTypeSnapshot ? vi(failedStep.stepTypeSnapshot) : 'Thực thi',
-    message: errorExplanations[code] || job.failureReason || 'Công việc chưa hoàn thành. Xem bước lỗi và nhật ký để xác định nguyên nhân.',
+    message: errorExplanations[code] || reason || 'Công việc chưa hoàn thành. Xem bước lỗi và nhật ký để xác định nguyên nhân.',
     recovery: job.status === 'RECOVERY_REQUIRED',
   };
 }

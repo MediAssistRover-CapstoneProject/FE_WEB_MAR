@@ -12,7 +12,13 @@ export default function WorkflowFailurePanel({ job, refreshTick, disabled, onOpe
     workflowFailureApi.get(job.jobId, controller.signal).then(value => {
       if (!controller.signal.aborted && token === generation.current) { setSnapshot(value); setError(''); }
     }).catch(cause => {
-      if (!controller.signal.aborted && token === generation.current) setError(cause.status === 404 ? 'BE chưa cung cấp xử lý lỗi tự động cho công việc này. Các điều kiện đối soát hiện có vẫn áp dụng.' : cause.message);
+      if (controller.signal.aborted || token !== generation.current) return;
+      if (cause.status === 404) {
+        setSnapshot(null);
+        setError('');
+      } else {
+        setError(cause.message);
+      }
     });
     return () => controller.abort();
   }, [job.jobId, job.status, refreshTick]);
@@ -26,13 +32,13 @@ export default function WorkflowFailurePanel({ job, refreshTick, disabled, onOpe
     } catch (cause) { if (mounted.current) setError(cause.message); }
     finally { lock.current = false; if (mounted.current) setBusy(false); }
   }
-  if (!snapshot?.enabled && !error && !onCancel) return null;
+  if (!snapshot?.enabled && !error && !onCancel && !onOpenRecovery) return null;
   const f = snapshot?.failure;
   if (!f && job.status !== 'RECOVERY_REQUIRED' && !error) return null;
   return <section className="lo-recovery lo-failure-handling" aria-label="Tiếp nhận và chuyển cấp lỗi">
     <h4>Xử lý lỗi công việc</h4>
     {error && <div role="alert" className="lo-notice lo-notice-error"><p>{error}</p><button className="lo-text-button" type="button" onClick={() => { setError(''); onSaved?.('Đang tải lại xử lý lỗi.'); }}>Tải lại</button></div>}
-    {!f ? !error && <p role="status">Chưa có hồ sơ xử lý lỗi từ máy chủ. Bạn có thể gửi yêu cầu hủy công việc.</p> : <>
+    {!f ? !error && <p role="status">Công việc đang chờ xử lý phục hồi.</p> : <>
       <p><strong>{f.stepName || f.stepCode || 'Workflow'} · {f.errorCode}</strong></p>
       <p>{f.status === 'RESOLVED' ? 'Hồ sơ đã kết thúc sau khi công việc được đối soát.' : f.escalatedAt ? 'Đã chuyển Admin hỗ trợ.' : 'Đang chờ Staff phụ trách xử lý.'} {f.handlerName && `Người tiếp nhận: ${f.handlerName}.`}</p>
       {f.deliveryPending && <p role="status">Chưa gửi được cảnh báo đến tài khoản phù hợp. BE sẽ tiếp tục thử; job không được chạy tiếp.</p>}
