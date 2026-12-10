@@ -71,35 +71,32 @@ export function ShiftForm({ draft, data, onClose, onSaved, onRefresh }) {
   </Modal>;
 }
 
-export function ShiftTransition({ action, onClose, onSaved, onRefresh }) {
-  const { shift, target } = action;
-  const title = { ACTIVE: 'Bắt đầu ca trực', COMPLETED: 'Kết thúc ca trực', CANCELLED: 'Hủy ca trực' }[target];
+export function ShiftCancellation({ shift, onClose, onSaved, onRefresh }) {
+  const title = 'Hủy ca trực';
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [note, setNote] = useState('');
   const lock = useRef(false);
-  const early = target === 'COMPLETED' && Date.now() < Date.parse(shift.endsAt);
-  const required = target === 'CANCELLED' || early;
   const submit = async event => {
     event.preventDefault(); if (lock.current) return;
     setError('');
-    if (required && !note.trim()) { setError('Vui lòng nhập lý do để lưu lại việc thay đổi ca.'); return; }
+    const reason = note.trim();
+    if (!reason) { setError('Vui lòng nhập lý do hủy ca.'); return; }
     lock.current = true; setBusy(true);
     try {
       const current = await callBackend('GET /api/v1/admin/shifts/{shiftId}', { path: { shiftId: shift.shiftId } });
-      const allowed = shiftActions(current, Date.now());
-      if (shiftFingerprint(current) !== shiftFingerprint(shift) || !(target === 'ACTIVE' ? allowed.start : target === 'COMPLETED' ? allowed.complete : allowed.cancel)) { onRefresh(); throw Error('Ca trực đã thay đổi hoặc không còn phù hợp thời gian thao tác. Đóng hộp thoại để kiểm tra lại.'); }
-      const combinedNote = note.trim() ? [current.note, `[${title}] ${note.trim()}`].filter(Boolean).join('\n') : current.note || null;
+      if (shiftFingerprint(current) !== shiftFingerprint(shift) || !shiftActions(current, Date.now()).cancel) { onRefresh(); throw Error('Ca trực đã thay đổi hoặc không còn phù hợp thời gian thao tác. Đóng hộp thoại để kiểm tra lại.'); }
+      const combinedNote = [current.note, `[${title}] ${reason}`].filter(Boolean).join('\n');
       if (combinedNote?.length > 4000) throw Error('Tổng ghi chú vượt quá 4.000 ký tự. Hãy rút gọn lý do trước khi xác nhận.');
-      const saved = await callBackend('POST /api/v1/admin/shifts/{shiftId}/transition', { path: { shiftId: shift.shiftId }, body: { status: target, note: combinedNote } });
+      const saved = await callBackend('POST /api/v1/admin/shifts/{shiftId}/transition', { path: { shiftId: shift.shiftId }, body: { status: 'CANCELLED', note: combinedNote } });
       onSaved(saved, `${title} thành công.`);
-    } catch (cause) { setError(cause.message || 'Không cập nhật được trạng thái ca.'); }
+    } catch (cause) { setError(cause.message || 'Không hủy được ca trực.'); }
     finally { lock.current = false; setBusy(false); }
   };
   return <Modal title={title} busy={busy} onClose={onClose}>
     <div className="ss-action-summary"><strong>{shift.shiftName}</strong><span>{dateLabel(shift.startsAt)} → {dateLabel(shift.endsAt)}</span></div>
-    <p className="ss-action-description">{target === 'ACTIVE' ? 'Ca được kích hoạt. Staff cần check-in trên ứng dụng trong giờ được phân để được tính đang trực.' : target === 'COMPLETED' ? early ? 'Bạn đang kết thúc ca trước giờ. Cần ghi rõ lý do và bảo đảm có người tiếp nhận phần trực còn lại.' : 'Ca chuyển sang hoàn tất. Staff không còn được tính là đang trực theo ca này. Thao tác này không thay cho check-out của staff.' : 'Ca sẽ ngừng hiệu lực và được giữ trong lịch sử. Kiểm tra lại phần giờ còn thiếu người sau khi hủy.'}</p>
-    <form onSubmit={submit}><label className="ss-form-label">{required ? 'Lý do *' : 'Ghi chú'}<textarea rows={3} maxLength={4000} value={note} disabled={busy} onChange={e => setNote(e.target.value)} /></label>
+    <p className="ss-action-description">Ca sẽ ngừng hiệu lực và được giữ trong lịch sử. Kiểm tra lại phần giờ còn thiếu người sau khi hủy.</p>
+    <form onSubmit={submit}><label className="ss-form-label">Lý do *<textarea rows={3} maxLength={4000} value={note} disabled={busy} onChange={e => setNote(e.target.value)} /></label>
       {error && <p role="alert" className="ss-notice ss-notice-error">{error}</p>}
-      <footer className="ss-dialog-footer"><button type="button" disabled={busy} onClick={onClose}>Quay lại</button><button type="submit" disabled={busy} className={target === 'CANCELLED' ? 'ss-danger' : 'ss-primary'}>{busy ? 'Đang cập nhật…' : title}</button></footer>
+      <footer className="ss-dialog-footer"><button type="button" disabled={busy} onClick={onClose}>Quay lại</button><button type="submit" disabled={busy} className="ss-danger">{busy ? 'Đang cập nhật…' : title}</button></footer>
     </form>
   </Modal>;
 }

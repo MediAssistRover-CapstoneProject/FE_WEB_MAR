@@ -20,17 +20,19 @@ export function shiftAttendance(shift) {
 
 export function shiftState(shift, now) {
   const status = shiftStatus(shift);
-  if (status === 'PLANNED' && Date.parse(shift.endsAt) <= now) return { label: 'Quá giờ · chưa bắt đầu', tone: 'warning' };
-  if (status === 'PLANNED' && Date.parse(shift.startsAt) <= now) return { label: 'Đến giờ · chưa bắt đầu', tone: 'warning' };
-  if (status === 'ACTIVE' && Date.parse(shift.endsAt) <= now) return { label: 'Hết giờ · cần kết thúc', tone: 'warning' };
+  if (status === 'PLANNED' && Date.parse(shift.endsAt) <= now) return { label: 'Quá giờ · chưa check-in', tone: 'warning' };
+  if (status === 'PLANNED' && Date.parse(shift.startsAt) <= now) return { label: 'Đến giờ · chờ check-in', tone: 'warning' };
+  if (status === 'ACTIVE' && Date.parse(shift.endsAt) <= now) return { label: shift.checkedInAt ? 'Hết giờ · chờ check-out' : 'Hết giờ · chưa check-in', tone: 'warning' };
   if (status === 'ACTIVE' && Date.parse(shift.startsAt) > now) return { label: 'Đã kích hoạt · chưa đến giờ', tone: 'warning' };
   return { label: SHIFT_STATUSES[status] || status, tone: { PLANNED: 'blue', ACTIVE: 'green', COMPLETED: 'violet', CANCELLED: 'muted' }[status] || 'muted' };
 }
 
 export function shiftActions(shift, now) {
   const status = shiftStatus(shift);
-  if (status === 'PLANNED') return { edit: Date.parse(shift.endsAt) > now, start: Date.parse(shift.startsAt) <= now && Date.parse(shift.endsAt) > now, cancel: true, complete: false };
-  return { edit: false, start: false, cancel: status === 'ACTIVE', complete: status === 'ACTIVE' && Date.parse(shift.startsAt) <= now };
+  return {
+    edit: status === 'PLANNED' && Date.parse(shift.endsAt) > now,
+    cancel: status === 'PLANNED' || status === 'ACTIVE',
+  };
 }
 
 export function displayBlocks(day, hours = 6) {

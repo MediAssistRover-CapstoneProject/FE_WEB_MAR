@@ -39,7 +39,8 @@ test('only an active checked-in shift inside its actual period counts as on duty
     shift(8, 12, { status: 'ACTIVE', checkedInAt: new Date(now + HOUR_MS).toISOString() }),
   ]) assert.equal(effectiveShift(row, now), false);
   assert.equal(shiftState(shift(0, 6), now).tone, 'warning');
-  assert.equal(shiftState(shift(0, 6, { status: 'ACTIVE' }), now).label, 'Hết giờ · cần kết thúc');
+  assert.equal(shiftState(shift(0, 6, { status: 'ACTIVE' }), now).label, 'Hết giờ · chưa check-in');
+  assert.equal(shiftState(shift(0, 6, { status: 'ACTIVE', checkedInAt: new Date(start + HOUR_MS).toISOString() }), now).label, 'Hết giờ · chờ check-out');
 });
 test('attendance follows staff check-in and check-out timestamps independently of administrative status', () => {
   const checkedInAt = new Date(start + 8 * HOUR_MS).toISOString();
@@ -55,7 +56,7 @@ test('staff checkout completes the shift for current and legacy API responses', 
     const row = shift(8, 12, { status, checkedInAt, checkedOutAt });
     assert.equal(shiftStatus(row), 'COMPLETED');
     assert.deepEqual(shiftState(row, start + 13 * HOUR_MS), { label: 'Hoàn tất', tone: 'violet' });
-    assert.deepEqual(shiftActions(row, start + 13 * HOUR_MS), { edit: false, start: false, cancel: false, complete: false });
+    assert.deepEqual(shiftActions(row, start + 13 * HOUR_MS), { edit: false, cancel: false });
     assert.equal(row.status, status, 'Rendering never mutates API data');
   }
   const cancelled = shift(8, 12, { status: 'CANCELLED', checkedInAt, checkedOutAt });
@@ -75,13 +76,12 @@ test('attendance changes invalidate the shift fingerprint even when updatedAt re
   assert.notEqual(shiftFingerprint(checkedIn), shiftFingerprint(row));
   assert.notEqual(shiftFingerprint(checkedOut), shiftFingerprint(checkedIn));
 });
-test('actions respect time and lifecycle, including ending an active overnight shift started yesterday', () => {
-  assert.equal(shiftActions(shift(12, 18), now).start, false);
-  assert.equal(shiftActions(shift(8, 12), now).start, true);
-  assert.equal(shiftActions(shift(0, 6), now).edit, false);
-  assert.equal(shiftActions(shift(-2, 11, { status: 'ACTIVE' }), now).complete, true);
-  assert.equal(shiftActions(shift(12, 18, { status: 'ACTIVE' }), now).complete, false);
-  assert.deepEqual(shiftActions(shift(0, 6, { status: 'COMPLETED' }), now), { edit: false, start: false, cancel: false, complete: false });
+test('admin edit and cancel actions respect shift time and lifecycle', () => {
+  assert.deepEqual(shiftActions(shift(12, 18), now), { edit: true, cancel: true });
+  assert.deepEqual(shiftActions(shift(8, 12), now), { edit: true, cancel: true });
+  assert.deepEqual(shiftActions(shift(0, 6), now), { edit: false, cancel: true });
+  assert.deepEqual(shiftActions(shift(-2, 11, { status: 'ACTIVE' }), now), { edit: false, cancel: true });
+  assert.deepEqual(shiftActions(shift(0, 6, { status: 'COMPLETED' }), now), { edit: false, cancel: false });
 });
 test('assignment periods are fixed in UTC+7 and independent of display hours', () => {
   const periods = fixedShiftPeriods(day);

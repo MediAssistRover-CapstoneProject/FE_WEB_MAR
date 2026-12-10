@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { readCatalog } from '../../../features/facility/operationalCatalog.js';
 import { DAY_MS, SHIFT_STATUSES, dateLabel, dayKey, dayStart, displayBlocks, effectiveShift, fixedShiftPeriods, roomCoverage, shiftActions, shiftAttendance, shiftState, shiftStatus, shiftsOnDay, timeLabel } from '../../../features/operations/staffShifts.js';
-import { ShiftDetails, ShiftForm, ShiftTransition, roomName, staffName } from './ShiftDialogs.jsx';
+import { ShiftCancellation, ShiftDetails, ShiftForm, roomName, staffName } from './ShiftDialogs.jsx';
 import './shiftCalendar.css';
 
 const HOURS_KEY = 'mar.shift-calendar.display-hours';
@@ -32,7 +32,7 @@ export default function ShiftCalendar({ role }) {
   const [refreshing, setRefreshing] = useState(true), [catalogsReady, setCatalogsReady] = useState(!admin);
   const [error, setError] = useState(''), [catalogError, setCatalogError] = useState(''), [notice, setNotice] = useState(''), [loadedAt, setLoadedAt] = useState(null);
   const [roomId, setRoomId] = useState(''), [search, setSearch] = useState(''), [status, setStatus] = useState(''), [page, setPage] = useState(0), [tab, setTab] = useState('list');
-  const [draft, setDraft] = useState(null), [detailId, setDetailId] = useState(null), [action, setAction] = useState(null);
+  const [draft, setDraft] = useState(null), [detailId, setDetailId] = useState(null), [shiftToCancel, setShiftToCancel] = useState(null);
   const today = dayKey(now), refresh = () => setRevision(n => n + 1);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 15000); return () => clearInterval(timer); }, []);
   useEffect(() => {
@@ -85,7 +85,7 @@ export default function ShiftCalendar({ role }) {
     setDraft({ day: selected, preset: { roomId: presetRoomId, shiftCode: `SHIFT-${crypto.randomUUID().toUpperCase()}`, shiftName: target.name, startsAt: target.startsAt, endsAt: target.endsAt, slots: [] } });
   };
   const saved = (shift, message) => {
-    setDraft(null); setAction(null); setNotice(message);
+    setDraft(null); setShiftToCancel(null); setNotice(message);
     setData(previous => ({ ...previous, shifts: [...(previous.shifts || []).filter(s => s.shiftId !== shift.shiftId), shift] }));
     refresh();
   };
@@ -109,7 +109,7 @@ export default function ShiftCalendar({ role }) {
           return <button key={day} aria-label={`${day}, ${data.shifts === null ? 'chưa tải' : `${count} ca trực`}`} aria-pressed={selected === day} aria-current={day === today ? 'date' : undefined} onClick={() => setSelected(day)}><b>{index + 1}</b><small>{data.shifts !== null && count ? `${count} ca` : '\u00a0'}</small></button>;
         })}</div><button className="ss-today" onClick={() => { setSelected(today); setMonth(today.slice(0, 7)); }}>Về hôm nay</button>
         <p className="ss-small">Số ca theo phòng và từ khóa đang lọc, không gồm ca đã hủy.</p>
-      </section><section className="ss-sidebar-note"><Icon name="clock" /><div><strong>Giờ Việt Nam · UTC+7</strong><p>Đang trực: ca đã kích hoạt, trong giờ được phân, staff đã check-in và chưa check-out. Ca tự hoàn tất khi staff check-out thành công.</p><label className="ss-auto"><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} />Tự đồng bộ mỗi 30 giây</label><small>{loadedAt ? `Đồng bộ lúc ${timeLabel(loadedAt)}${error ? ' · Dữ liệu có thể đã cũ' : ''}` : 'Chưa nhận dữ liệu'}</small></div></section></aside>
+      </section><section className="ss-sidebar-note"><Icon name="clock" /><div><strong>Giờ Việt Nam · UTC+7</strong><p>Nhân viên được tính đang trực trong giờ được phân sau khi check-in. Ca tự hoàn tất khi nhân viên check-out thành công.</p><label className="ss-auto"><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} />Tự đồng bộ mỗi 30 giây</label><small>{loadedAt ? `Đồng bộ lúc ${timeLabel(loadedAt)}${error ? ' · Dữ liệu có thể đã cũ' : ''}` : 'Chưa nhận dữ liệu'}</small></div></section></aside>
       <main className="ss-panel ss-day" aria-label="Chi tiết ngày trực">
         <div className="ss-day-head"><div><span className="ss-eyebrow">LỊCH TRONG NGÀY</span><h3>{dayTitle(selected)}</h3></div><span className={`ss-badge ${selected === today ? 'ss-blue' : 'ss-muted'}`}>{selected === today ? 'Hôm nay' : selected < today ? 'Lịch sử' : 'Sắp tới'}</span></div>
         <div className="ss-filters"><label><span>Tìm kiếm</span><input type="search" value={search} placeholder="Tên ca, nhân viên, mã phòng…" onChange={e => setSearch(e.target.value)} /></label>{admin && <label><span>Phòng phụ trách</span><select value={roomId} onChange={e => setRoomId(e.target.value)}><option value="">Tất cả phòng</option>{data.rooms.map(r => <option value={r.roomId} key={r.roomId}>{roomName(r)}{r.active === false ? ' · Ngừng hoạt động' : ''}</option>)}</select></label>}<label><span>Trạng thái</span><select value={status} onChange={e => setStatus(e.target.value)}><option value="">Tất cả trạng thái</option>{Object.entries(SHIFT_STATUSES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}<option value="ATTENTION">Cần kiểm tra</option></select></label></div>
@@ -122,13 +122,28 @@ export default function ShiftCalendar({ role }) {
         {tab === 'list' ? <div role="tabpanel" id="ss-list-panel" aria-labelledby="ss-list-tab">
           {data.shifts === null ? <div className="ss-empty" role="status"><Icon /><h4>{error ? 'Chưa tải được lịch trực' : 'Đang tải lịch trực…'}</h4></div> : !filtered.length ? <div className="ss-empty"><Icon /><h4>{daily.length ? 'Không có ca phù hợp bộ lọc' : 'Chưa có ca trực phù hợp trong ngày'}</h4><p>{admin ? 'Chọn ngày, phòng khác hoặc phân ca mới cho nhân viên.' : 'Liên hệ quản trị viên nếu cần bổ sung lịch trực.'}</p>{(search || roomId || status) && <button onClick={() => { setSearch(''); setRoomId(''); setStatus(''); }}>Xóa bộ lọc</button>}</div> : <div className="ss-shift-list">{visible.map(shift => {
             const state = shiftState(shift, now), attendance = shiftAttendance(shift), allowed = shiftActions(shift, now), overnight = dayKey(shift.startsAt) !== dayKey(shift.endsAt);
+            const ended = Date.parse(shift.endsAt) <= now;
             const startDay = dayKey(shift.startsAt).split('-').reverse().slice(0, 2).join('/'), endDay = dayKey(shift.endsAt).split('-').reverse().slice(0, 2).join('/');
             return <article className={`ss-shift ss-border-${state.tone}`} key={shift.shiftId} data-shift-id={shift.shiftId}>
               <div className="ss-shift-heading"><div><span className="ss-shift-time"><Icon name="clock" />{timeLabel(shift.startsAt)}–{timeLabel(shift.endsAt)}{overnight && <small>{startDay} → {endDay}</small>}</span><h4>{shift.shiftName}</h4></div><span className={`ss-badge ss-${state.tone}`}>{state.label}</span></div>
               <div className="ss-shift-meta"><span><Icon name="user" />{people.get(shift.staffProfileId) || shift.staffCode}</span><span><Icon name="room" />{rooms.get(shift.roomId) || shift.roomCode}</span></div>
               <div className="ss-shift-attendance" aria-label="Điểm danh ca trực"><span className={`ss-badge ss-${attendance.tone}`}>{attendance.label}</span><span>Check-in: {shift.checkedInAt ? <time dateTime={shift.checkedInAt}>{dateLabel(shift.checkedInAt)}</time> : 'Chưa ghi nhận'}</span><span>Check-out: {shift.checkedOutAt ? <time dateTime={shift.checkedOutAt}>{dateLabel(shift.checkedOutAt)}</time> : 'Chưa ghi nhận'}</span></div>
-              {state.tone === 'warning' && <p className="ss-shift-warning"><Icon name="alert" />{shift.status === 'ACTIVE' ? 'Kiểm tra thời gian hiệu lực, điểm danh và cập nhật ca trực.' : Date.parse(shift.endsAt) <= now ? 'Ca đã quá giờ nhưng chưa bắt đầu. Kiểm tra lại lịch và ghi rõ lý do nếu hủy ca.' : 'Ca chưa có hiệu lực. Staff cần check-in trên ứng dụng trong giờ được phân để được tính đang trực.'}</p>}
-              <footer className="ss-shift-footer"><button className="ss-text-button" onClick={() => setDetailId(shift.shiftId)}>Xem chi tiết →</button>{admin && <div className="ss-shift-actions">{allowed.edit && <button disabled={!catalogsReady || !!error} onClick={() => setDraft({ row: shift })}>Chỉnh sửa</button>}{allowed.start && <button className="ss-start" disabled={!!error} onClick={() => setAction({ shift, target: 'ACTIVE' })}>Bắt đầu trực</button>}{allowed.complete && <button className="ss-primary" disabled={!!error} onClick={() => setAction({ shift, target: 'COMPLETED' })}>Kết thúc ca</button>}{allowed.cancel && <button className="ss-text-button ss-danger-text" disabled={!!error} onClick={() => setAction({ shift, target: 'CANCELLED' })}>Hủy ca</button>}</div>}</footer>
+              {state.tone === 'warning' && <p className="ss-shift-warning">
+                <Icon name="alert" />
+                {ended && (shift.checkedInAt
+                  ? 'Ca đã hết giờ. Nhân viên cần check-out trên ứng dụng để hoàn tất ca.'
+                  : 'Ca đã hết giờ và chưa ghi nhận check-in. Kiểm tra lại lịch và ghi rõ lý do nếu hủy ca.')}
+                {!ended && (shift.status === 'ACTIVE'
+                  ? 'Kiểm tra thời gian hiệu lực và điểm danh của ca trực.'
+                  : 'Nhân viên cần check-in trên ứng dụng trong giờ được phân để bắt đầu trực.')}
+              </p>}
+              <footer className="ss-shift-footer">
+                <button className="ss-text-button" onClick={() => setDetailId(shift.shiftId)}>Xem chi tiết →</button>
+                {admin && <div className="ss-shift-actions">
+                  {allowed.edit && <button disabled={!catalogsReady || !!error} onClick={() => setDraft({ row: shift })}>Chỉnh sửa</button>}
+                  {allowed.cancel && <button className="ss-text-button ss-danger-text" disabled={!!error} onClick={() => setShiftToCancel(shift)}>Hủy ca</button>}
+                </div>}
+              </footer>
             </article>;
           })}</div>}
           {!!filtered.length && <footer className="ss-pagination"><span>{safePage * PAGE_SIZE + 1}–{Math.min((safePage + 1) * PAGE_SIZE, filtered.length)} / {filtered.length} ca</span><div><button aria-label="Trang trước" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>←</button><span>{safePage + 1}/{totalPages}</span><button aria-label="Trang sau" disabled={safePage + 1 >= totalPages} onClick={() => setPage(safePage + 1)}>→</button></div></footer>}
@@ -147,7 +162,7 @@ export default function ShiftCalendar({ role }) {
       </main>
     </div>
     {admin && draft && <ShiftForm draft={draft} data={{ ...data, shifts: data.shifts || [] }} onClose={() => setDraft(null)} onSaved={saved} onRefresh={refresh} />}
-    {admin && action && <ShiftTransition action={action} onClose={() => setAction(null)} onSaved={saved} onRefresh={refresh} />}
+    {admin && shiftToCancel && <ShiftCancellation shift={shiftToCancel} onClose={() => setShiftToCancel(null)} onSaved={saved} onRefresh={refresh} />}
     {detail && <ShiftDetails shift={detail} data={data} now={now} onClose={() => setDetailId(null)} />}
   </section>;
 }

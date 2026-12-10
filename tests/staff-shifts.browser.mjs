@@ -52,8 +52,9 @@ try {
   const f = await fixture(); await f.start();
   assert.equal(await f.page.getByLabel('Phòng phụ trách', { exact: true }).locator(`option[value="${id(12)}"]`).count(), 0, 'Old-map room is excluded from operational room filters');
   assert.equal(await f.page.locator('.ss-shift').count(), 6, 'each shift must appear once');
-  assert.equal(await f.card(3).getByRole('button', { name: 'Bắt đầu trực' }).count(), 0, 'expired shifts cannot start');
-  await f.card(1).getByRole('button', { name: 'Bắt đầu trực' }).waitFor();
+  await f.card(1).getByText('Đến giờ · chờ check-in', { exact: true }).waitFor();
+  await f.card(3).getByText('Quá giờ · chưa check-in', { exact: true }).waitFor();
+  assert.equal(await f.page.getByRole('button', { name: /^Bắt đầu (ca )?trực$/ }).count(), 0, 'Admin cannot start a shift on behalf of staff');
   await f.page.screenshot({ path: `${output}/desktop.png`, fullPage: true });
   await f.page.getByRole('tab', { name: 'Độ phủ phòng' }).click();
   const coverage = f.page.locator('.ss-room-coverage').filter({ hasText: 'Phòng tiếp nhận' });
@@ -65,28 +66,27 @@ try {
   await f.page.getByLabel('Khung hiển thị').selectOption('8');
   assert.equal(await coverage.locator('.ss-coverage-cell').count(), 3);
   await f.page.getByRole('tab', { name: 'Danh sách ca' }).click();
-  await f.card(1).getByRole('button', { name: 'Bắt đầu trực' }).click();
-  let dialog = f.page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Bắt đầu ca trực', exact: true }).click();
-  await dialog.waitFor({ state: 'hidden' });
-  assert.equal(f.writes[0].body.status, 'ACTIVE');
-  await f.card(1).getByRole('button', { name: 'Kết thúc ca' }).click();
-  dialog = f.page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Kết thúc ca trực', exact: true }).click();
-  await dialog.getByRole('alert').waitFor(); assert.equal(f.writes.length, 1, 'early completion requires a reason');
-  await dialog.getByLabel('Lý do *').fill('Đã bàn giao trực cho người thay thế.');
-  await dialog.getByRole('button', { name: 'Kết thúc ca trực', exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
-  assert.match(f.writes[1].body.note, /Ghi chú ban đầu/); assert.match(f.writes[1].body.note, /bàn giao/);
+  // Staff check-in activates the shift on the backend. The admin only refreshes it.
+  Object.assign(f.state.rows.find(r => r.shiftId === id(1)), { status: 'ACTIVE', checkedInAt: instant(3, 10) });
+  await f.page.getByRole('button', { name: 'Tải lại', exact: true }).click();
+  await f.card(1).getByText('Đã check-in', { exact: true }).waitFor();
+  assert.equal(f.writes.length, 0, 'Admin reads the check-in without activating the shift');
+  assert.equal(await f.page.getByRole('button', { name: /^Kết thúc ca( trực)?$/ }).count(), 0, 'Admin cannot complete a shift on behalf of staff');
   await f.card(3).getByRole('button', { name: 'Hủy ca', exact: true }).click();
-  dialog = f.page.getByRole('dialog'); await dialog.getByLabel('Lý do *').fill('Ca chưa thực hiện, điều chỉnh lại lịch.');
+  let dialog = f.page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Hủy ca trực', exact: true }).click();
+  await dialog.getByRole('alert').filter({ hasText: 'Vui lòng nhập lý do hủy ca.' }).waitFor();
+  assert.equal(f.writes.length, 0, 'Cancellation requires a reason');
+  await dialog.getByLabel('Lý do *').fill('Ca chưa thực hiện, điều chỉnh lại lịch.');
   await dialog.getByRole('button', { name: 'Hủy ca trực', exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
-  assert.equal(f.writes[2].body.status, 'CANCELLED');
+  assert.equal(f.writes[0].body.status, 'CANCELLED');
+  assert.match(f.writes[0].body.note, /Ghi chú ban đầu\n\[Hủy ca trực\] Ca chưa thực hiện/);
   await f.page.getByRole('tab', { name: 'Danh sách ca' }).focus();
   await f.page.keyboard.press('ArrowRight');
   assert.equal(await f.page.getByRole('tab', { name: 'Độ phủ phòng' }).getAttribute('aria-selected'), 'true');
   await coverage.locator('summary').click();
   assert.equal(await coverage.locator('.ss-coverage-cell.is-empty').count(), 1, 'cancelled shifts leave the 00:00–08:00 block uncovered');
-  await coverage.getByText('Chưa phân · 10:00–16:00', { exact: false }).waitFor();
+  await coverage.getByText('Chưa phân · 12:00–16:00', { exact: false }).waitFor();
   await f.page.getByRole('tab', { name: 'Độ phủ phòng' }).focus();
   await f.page.keyboard.press('ArrowLeft');
   // Server state changes between opening a dialog and submitting it.
@@ -94,7 +94,7 @@ try {
   f.state.rows.find(r => r.shiftId === id(6)).status = 'CANCELLED';
   dialog = f.page.getByRole('dialog'); await dialog.getByLabel('Lý do *').fill('Kiểm tra cập nhật đồng thời.');
   await dialog.getByRole('button', { name: 'Hủy ca trực', exact: true }).click();
-  await dialog.getByRole('alert').filter({ hasText: 'Ca trực đã thay đổi' }).waitFor(); assert.equal(f.writes.length, 3);
+  await dialog.getByRole('alert').filter({ hasText: 'Ca trực đã thay đổi' }).waitFor(); assert.equal(f.writes.length, 1);
   await dialog.getByRole('button', { name: 'Đóng biểu mẫu' }).click();
   // Editing assignment must not alter legacy times, name, or existing slots.
   await f.page.getByRole('button', { name: '2026-11-04, 1 ca trực', exact: true }).click();
@@ -110,7 +110,7 @@ try {
   await f.card(7).getByRole('button', { name: 'Chỉnh sửa', exact: true }).click(); dialog = f.page.getByRole('dialog');
   f.state.rows.find(r => r.shiftId === id(7)).note = 'Nội dung đã đổi trên máy khác';
   await dialog.getByRole('button', { name: 'Lưu thay đổi' }).click();
-  await dialog.getByRole('alert').filter({ hasText: 'Ca trực đã thay đổi' }).waitFor(); assert.equal(f.writes.length, 4);
+  await dialog.getByRole('alert').filter({ hasText: 'Ca trực đã thay đổi' }).waitFor(); assert.equal(f.writes.length, 2);
   await dialog.getByRole('button', { name: 'Đóng biểu mẫu' }).click();
   // Coverage scale is 8h, but gap assignment must still use fixed 6h ca.
   await f.page.getByRole('tab', { name: 'Độ phủ phòng' }).click();
@@ -165,6 +165,11 @@ try {
   assert.equal(await onDuty.innerText(), '1');
   await attendance.card(2).getByText('Đã check-in', { exact: true }).waitFor();
   await attendance.page.getByLabel('Tự đồng bộ mỗi 30 giây').check();
+  await attendance.page.clock.setFixedTime(new Date('2026-11-03T03:00:00Z'));
+  await attendance.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await attendance.card(2).getByText('Hết giờ · chờ check-out', { exact: true }).waitFor();
+  assert.equal(await onDuty.innerText(), '0');
+  assert.equal(await attendance.card(2).getByRole('button', { name: 'Kết thúc ca', exact: true }).count(), 0);
   const beforeFocus = attendance.reads.filter(path => path === '/api/v1/admin/shifts').length;
   attended.checkedOutAt = instant(3, 10 + 1 / 60);
   await attendance.page.clock.setFixedTime(new Date('2026-11-03T03:01:00Z'));
