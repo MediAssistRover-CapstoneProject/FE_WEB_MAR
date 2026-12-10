@@ -4,6 +4,7 @@ import AdminNotificationLink from '../../app/layouts/AdminNotificationLink.jsx';
 import { workflowApi } from '../../features/workflows/workflowApi.js';
 import { facilityApi, allFacilityPages } from '../../features/facility/facilityApi.js';
 import { API_BASE_URL } from '../../shared/api/client.js';
+import { toast } from '../../shared/notifications/toast.js';
 import { getSession } from '../../shared/session/session.js';
 import { loadAllPages } from '../../features/workflows/patrolWorkflowModel.js';
 import { readLocalDesigns } from '../../features/workflows/localPatrolDesign.js';
@@ -23,19 +24,26 @@ import ApplyQrDeliveryDialog from './designer/ApplyQrDeliveryDialog.jsx';
 import './designer/workflowDesigner.css';
 
 const statuses = { DRAFT: 'Bản nháp', VALIDATED: 'Đã kiểm tra', PUBLISHED: 'Đã publish', ARCHIVED: 'Đã ngừng' };
+const actionFailureTitles = {
+  'Lưu lên máy chủ': 'Không thể lưu quy trình',
+  'Kiểm tra': 'Không thể kiểm tra quy trình',
+  'Publish': 'Không thể phát hành quy trình',
+  'Tạo phiên bản mới': 'Không thể tạo phiên bản',
+  'Ngừng sử dụng': 'Không thể ngừng quy trình',
+};
 export default function WorkflowDesignerPage({ sidebar }) {
   const [params, setParams] = useSearchParams();
   const storageKey = designerStorageKey(API_BASE_URL, getSession()?.account);
   const [entry, setEntry] = useState(null), current = useRef(null);
   const [remote, setRemote] = useState([]), [drafts, setDrafts] = useState([]), [legacy, setLegacy] = useState([]);
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(''), busyRef = useRef(false);
-  const [error, setError] = useState(''), [message, setMessage] = useState(''), [storageError, setStorageError] = useState('');
+  const [error, setError] = useState(''), [storageError, setStorageError] = useState('');
   const [search, setSearch] = useState(''), [statusFilter, setStatusFilter] = useState('');
   const [selectedNode, setSelectedNode] = useState(null), [selectedEdge, setSelectedEdge] = useState(null);
   const [errors, setErrors] = useState([]), [preview, setPreview] = useState(false), [savedAt, setSavedAt] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [qrDraftConfirmOpen, setQrDraftConfirmOpen] = useState(false);
-  const [workflowDeleteTarget, setWorkflowDeleteTarget] = useState(null), [workflowDeleteError, setWorkflowDeleteError] = useState('');
+  const [workflowDeleteTarget, setWorkflowDeleteTarget] = useState(null);
   const [catalog, setCatalog] = useState({ maps: [], endpoints: [], rooms: [] }), [catalogError, setCatalogError] = useState(''), [catalogLoading, setCatalogLoading] = useState(true), [catalogRevision, setCatalogRevision] = useState(0);
   const past = useRef([]), future = useRef([]), openToken = useRef(0), lastRequested = useRef(null), [historyTick, setHistoryTick] = useState(0);
   const document = entry?.document;
@@ -54,7 +62,7 @@ export default function WorkflowDesignerPage({ sidebar }) {
     const previous = current.current.document, next = typeof update === 'function' ? update(previous) : update;
     if (next === previous) return;
     if (record) recordHistory();
-    assign({ ...current.current, document: next, syncFingerprint: null }); setErrors([]); setMessage('');
+    assign({ ...current.current, document: next, syncFingerprint: null }); setErrors([]);
   }
   function undo() {
     if (!past.current.length || readOnly) return;
@@ -67,8 +75,16 @@ export default function WorkflowDesignerPage({ sidebar }) {
     assign({ ...current.current, document: next, syncFingerprint: null }); select(null, null); setErrors([]); setHistoryTick(t => t + 1);
   }
   function persist(value, explicit = false) {
-    try { const saved = writeDraft(localStorage, storageKey, value); setDrafts(readDrafts(localStorage, storageKey)); setSavedAt(saved.savedAt); setStorageError(''); if (explicit) setMessage('Đã lưu bản thiết kế trên thiết bị này.'); return true; }
-    catch (e) { setStorageError('Không lưu được trên thiết bị: ' + e.message); return false; }
+    try {
+      const saved = writeDraft(localStorage, storageKey, value);
+      setDrafts(readDrafts(localStorage, storageKey)); setSavedAt(saved.savedAt); setStorageError('');
+      if (explicit) toast.success('Đã lưu bản thiết kế trên thiết bị này.');
+      return true;
+    } catch (e) {
+      if (explicit) toast.error('Không lưu được trên thiết bị', e.message);
+      else setStorageError('Không lưu được trên thiết bị: ' + e.message);
+      return false;
+    }
   }
   async function reload() {
     setLoading(true);
@@ -110,7 +126,7 @@ export default function WorkflowDesignerPage({ sidebar }) {
     window.addEventListener('keydown', keydown); return () => window.removeEventListener('keydown', keydown);
   }, [selectedNode, selectedEdge, readOnly, preview, deleteTarget, workflowDeleteTarget, qrDraftConfirmOpen, historyTick]);
   async function openDefinition(definition, preferLocal = true) {
-    const token = ++openToken.current; setError(''); setMessage(''); setBusy('Đang mở…'); busyRef.current = true;
+    const token = ++openToken.current; setError(''); setBusy('Đang mở…'); busyRef.current = true;
     try {
       let saved;
       try { saved = preferLocal && readDrafts(localStorage, storageKey).find(d => d.document.localId === definition.workflowId || d.document.workflow.workflowId === definition.workflowId); }
@@ -118,7 +134,7 @@ export default function WorkflowDesignerPage({ sidebar }) {
       const local = legacy.find(d => d.workflow.workflowId === definition.workflowId);
       const detail = saved ? null : local ?? await workflowApi.get(definition.workflowId);
       if (token !== openToken.current) return;
-      if (saved) { assign(copy(saved)); setSavedAt(saved.savedAt); setMessage('Đã khôi phục bản trên thiết bị. Lưu và kiểm tra lại trước khi publish.'); assign({ ...copy(saved), syncFingerprint: null }); }
+      if (saved) { setSavedAt(saved.savedAt); toast.info('Đã khôi phục bản trên thiết bị', 'Lưu và kiểm tra lại trước khi phát hành.'); assign({ ...copy(saved), syncFingerprint: null }); }
       else { const next = fromDetail(detail); assign({ document: next, syncFingerprint: detail.workflow.localOnly ? null : fingerprint(next) }); setSavedAt(''); }
       resetHistory();
     } catch (e) { setError(e.message); }
@@ -126,13 +142,13 @@ export default function WorkflowDesignerPage({ sidebar }) {
   }
   const requestedId = params.get('workflowId');
   useEffect(() => { if (!requestedId) lastRequested.current = null; else if (!loading && lastRequested.current !== requestedId) { lastRequested.current = requestedId; openDefinition({ workflowId: requestedId }); } }, [requestedId, loading]);
-  function createNew() { if (busyRef.current) return; ++openToken.current; assign({ document: newDocument(), syncFingerprint: null }); resetHistory(); setError(''); setMessage(''); setSavedAt(''); if (requestedId) setParams({}); }
+  function createNew() { if (busyRef.current) return; ++openToken.current; assign({ document: newDocument(), syncFingerprint: null }); resetHistory(); setError(''); setSavedAt(''); if (requestedId) setParams({}); toast.success('Đã tạo bản nháp'); }
   function applyQrDeliveryDraft() {
     if (readOnly) return;
     change(rebuildQrDeliveryDraft(current.current.document));
     setQrDraftConfirmOpen(false);
-    select(null, null); setError(''); persist(current.current);
-    setMessage('Đã dựng lại 10 bước nhận/giao hàng qua QR. ' + QR_DELIVERY_DRAFT_NOTICE);
+    select(null, null); setError('');
+    if (persist(current.current)) toast.success('Đã dựng lại quy trình giao hàng QR', 'Đã lưu 10 bước nhận và giao hàng.');
   }
   function remove(kind, id) {
     if (readOnly || !current.current || kind === 'node' && id === 'start') return;
@@ -153,13 +169,12 @@ export default function WorkflowDesignerPage({ sidebar }) {
   }
   function requestWorkflowDelete(workflow, localId, deviceOnly = false) {
     if (busyRef.current || workflow.localOnly) return;
-    setWorkflowDeleteError('');
     setWorkflowDeleteTarget({ ...workflow, localId, serverId: deviceOnly ? null : workflow.workflowId });
   }
   async function confirmWorkflowDelete() {
     if (!workflowDeleteTarget || busyRef.current) return;
     const target = workflowDeleteTarget;
-    busyRef.current = true; setBusy('Đang xóa…'); setWorkflowDeleteError(''); setError(''); setMessage('');
+    busyRef.current = true; setBusy('Đang xóa…'); setError('');
     try {
       if (target.serverId) await workflowApi.forceDelete(target.serverId);
       if (target.serverId) setRemote(items => items.filter(w => w.workflowId !== target.serverId));
@@ -177,15 +192,15 @@ export default function WorkflowDesignerPage({ sidebar }) {
         ++openToken.current; assign(null); resetHistory(); setPreview(false); setSavedAt(''); setParams({});
       }
       setWorkflowDeleteTarget(null);
-      setMessage(target.serverId ? 'Đã xóa vĩnh viễn quy trình và dữ liệu liên quan trên máy chủ.' : 'Đã xóa bản thiết kế trên thiết bị.');
-    } catch (e) { setWorkflowDeleteError(e.message); }
+      toast.success(target.serverId ? 'Đã xóa quy trình' : 'Đã xóa bản thiết bị', target.workflowName);
+    } catch (e) { toast.error('Không thể xóa quy trình', e.message); }
     finally { busyRef.current = false; setBusy(''); }
   }
   async function run(action) {
     if (busyRef.current) return;
-    busyRef.current = true; setBusy(action); setError(''); setMessage('');
+    busyRef.current = true; setBusy(action); setError('');
     try { await actionHandlers[action](); }
-    catch (e) { setError(e.message); }
+    catch (e) { toast.error(actionFailureTitles[action], e.message); }
     finally { busyRef.current = false; setBusy(''); }
   }
   async function saveRemote() {
@@ -198,18 +213,26 @@ export default function WorkflowDesignerPage({ sidebar }) {
     const pending = { ...value, syncFingerprint: null }; assign(pending); persist(pending);
     try {
       const saved = await saveDesign(value.document, workflowApi);
-      assign(saved); persist(saved); setMessage('Đã lưu đầy đủ workflow lên máy chủ.'); return saved;
+      assign(saved); persist(saved); return saved;
     } catch (e) { assign(pending); persist(pending); throw new Error('Chưa đồng bộ đầy đủ lên máy chủ. Bản thiết kế được giữ trên thiết bị; cần lưu lại trước khi publish. ' + e.message); }
   }
   const actionHandlers = {
-    'Lưu lên máy chủ': saveRemote,
-    'Kiểm tra': async () => { const saved = await saveRemote(); const result = await workflowApi.validate(saved.document.workflow.workflowId); const next = { ...saved, document: { ...saved.document, workflow: { ...saved.document.workflow, status: result.status, definitionHash: result.definitionHash } } }; next.syncFingerprint = fingerprint(next.document); assign(next); persist(next); setMessage(saved.document.workflow.inputUiJson?.deliveryDraft?.runtimeReady === false ? 'BE đã kiểm tra cấu trúc workflow. ' + QR_DELIVERY_DRAFT_NOTICE : 'BE đã xác thực workflow.' + (result.warnings?.length ? ' ' + result.warnings.join(' · ') : ' Có thể publish.')); },
-    'Publish': async () => { if (current.current.document.workflow.inputUiJson?.deliveryDraft?.runtimeReady === false) throw new Error(QR_DELIVERY_DRAFT_NOTICE); const workflow = await publishDesign(current.current, workflowApi); const next = { ...current.current, document: { ...current.current.document, workflow: { ...current.current.document.workflow, ...workflow } } }; next.syncFingerprint = fingerprint(next.document); assign(next); persist(next); setMessage('Đã publish workflow.'); await reload(); },
-    'Tạo phiên bản mới': async () => { const detail = await workflowApi.clone(current.current.document.workflow.workflowId, {}); const next = fromDetail(detail); assign({ document: next, syncFingerprint: fingerprint(next) }); resetHistory(); setMessage('Đã tạo phiên bản mới trên máy chủ.'); },
-    'Ngừng sử dụng': async () => { const workflow = await workflowApi.archive(current.current.document.workflow.workflowId); const next = { ...current.current, document: { ...current.current.document, workflow: { ...current.current.document.workflow, ...workflow } } }; assign(next); persist(next); setMessage('Đã ngừng nhận nhiệm vụ mới.'); await reload(); },
+    'Lưu lên máy chủ': async () => { await saveRemote(); toast.success('Đã lưu quy trình lên máy chủ'); },
+    'Kiểm tra': async () => {
+      const saved = await saveRemote();
+      const result = await workflowApi.validate(saved.document.workflow.workflowId);
+      const next = { ...saved, document: { ...saved.document, workflow: { ...saved.document.workflow, status: result.status, definitionHash: result.definitionHash } } };
+      next.syncFingerprint = fingerprint(next.document); assign(next); persist(next);
+      if (saved.document.workflow.inputUiJson?.deliveryDraft?.runtimeReady === false) toast.warning('Đã kiểm tra cấu trúc', 'Bản giao hàng QR còn cần cấu hình.');
+      else if (result.warnings?.length) toast.warning('Đã kiểm tra quy trình', result.warnings.join(' · '));
+      else toast.success('Đã kiểm tra quy trình', 'Có thể phát hành.');
+    },
+    'Publish': async () => { if (current.current.document.workflow.inputUiJson?.deliveryDraft?.runtimeReady === false) throw new Error(QR_DELIVERY_DRAFT_NOTICE); const workflow = await publishDesign(current.current, workflowApi); const next = { ...current.current, document: { ...current.current.document, workflow: { ...current.current.document.workflow, ...workflow } } }; next.syncFingerprint = fingerprint(next.document); assign(next); persist(next); toast.success('Đã phát hành quy trình'); await reload(); },
+    'Tạo phiên bản mới': async () => { const detail = await workflowApi.clone(current.current.document.workflow.workflowId, {}); const next = fromDetail(detail); assign({ document: next, syncFingerprint: fingerprint(next) }); resetHistory(); toast.success('Đã tạo phiên bản mới'); },
+    'Ngừng sử dụng': async () => { const workflow = await workflowApi.archive(current.current.document.workflow.workflowId); const next = { ...current.current, document: { ...current.current.document, workflow: { ...current.current.document.workflow, ...workflow } } }; assign(next); persist(next); toast.success('Đã ngừng nhận nhiệm vụ mới'); await reload(); },
   };
   function backToLibrary() { if (entry && !immutable && !persist(current.current)) return; ++openToken.current; assign(null); resetHistory(); setParams({}); reload(); }
-  function convert() { const next = convertLocal(current.current.document); assign({ document: next, syncFingerprint: null }); resetHistory(); persist(current.current); setMessage('Đã tạo bản sao dùng biến điểm đến. Bản tuần tra cục bộ gốc vẫn được giữ.'); }
+  function convert() { const next = convertLocal(current.current.document); assign({ document: next, syncFingerprint: null }); resetHistory(); if (persist(current.current)) toast.success('Đã tạo bản sao dùng biến điểm đến'); }
   const library = [
     ...drafts.map(d => ({ ...d.document.workflow, workflowId: d.document.workflow.workflowId ?? d.document.localId, localEntry: d, source: d.document.workflow.workflowId ? 'Máy chủ · có bản trên thiết bị' : 'Thiết bị', savedAt: d.savedAt })),
     ...remote.filter(w => !drafts.some(d => d.document.workflow.workflowId === w.workflowId)).map(w => ({ ...w, source: 'Máy chủ' })),
@@ -264,7 +287,6 @@ export default function WorkflowDesignerPage({ sidebar }) {
           </div>
         )}
         {storageError && <div role="alert" className="wfd-banner error">{storageError}</div>}
-        {message && <div role="status" className="wfd-banner success">{message}</div>}
 
         {document ? (
           <>
@@ -353,7 +375,6 @@ export default function WorkflowDesignerPage({ sidebar }) {
           <DeleteWorkflowDialog
             target={workflowDeleteTarget}
             busy={!!busy}
-            error={workflowDeleteError}
             onCancel={() => setWorkflowDeleteTarget(null)}
             onConfirm={confirmWorkflowDelete}
           />

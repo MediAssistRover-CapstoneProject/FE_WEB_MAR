@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { toast } from '../../../shared/notifications/toast.js';
 import { callBackend } from '../../../shared/api/contractRequest.js';
 import { readCatalog } from '../../../features/facility/operationalCatalog.js';
 import { dateLabel, dayKey, fixedShiftPeriods, shiftActions, shiftAttendance, shiftFingerprint, shiftState, timeLabel, validateShift } from '../../../features/operations/staffShifts.js';
@@ -48,10 +49,10 @@ export function ShiftForm({ draft, data, onClose, onSaved, onRefresh }) {
         if (current.status !== 'PLANNED' || shiftFingerprint(current) !== shiftFingerprint(original)) { onRefresh(); throw Error('Ca trực đã thay đổi. Đóng biểu mẫu và mở lại để xem dữ liệu mới nhất.'); }
       }
       const currentError = validateShift(body, data.shifts, original, Date.now());
-      if (currentError) throw Error(currentError);
+      if (currentError) { setError(currentError); return; }
       const saved = await callBackend(original ? 'PUT /api/v1/admin/shifts/{shiftId}' : 'POST /api/v1/admin/shifts', { path: original ? { shiftId: original.shiftId } : {}, body });
-      onSaved(saved, original ? 'Đã cập nhật ca trực.' : 'Đã phân ca. Đến giờ, nhân viên cần check-in trên ứng dụng để nhận việc và SOS.');
-    } catch (cause) { setError(cause.message || 'Không lưu được ca trực.'); }
+      onSaved(saved, original ? 'Đã cập nhật ca trực.' : 'Đã phân ca.', original ? undefined : 'Đến giờ, nhân viên cần check-in trên ứng dụng để nhận việc và SOS.');
+    } catch (cause) { toast.error('Không lưu được ca trực.', cause.message); }
     finally { lock.current = false; setBusy(false); }
   };
   return <Modal title={original ? 'Chỉnh sửa ca trực' : 'Phân ca trực'} subtitle={original ? 'Điều chỉnh nhân viên, phòng và ghi chú. Giữ nguyên ca và thời gian đã phân.' : 'Chọn ca có sẵn để phân công. Giờ trực tự lấy theo ca, theo giờ Việt Nam (UTC+7).'} busy={busy} onClose={onClose}>
@@ -88,7 +89,7 @@ export function ShiftCancellation({ shift, onClose, onSaved, onRefresh }) {
       if (combinedNote?.length > 4000) throw Error('Tổng ghi chú vượt quá 4.000 ký tự. Hãy rút gọn lý do trước khi xác nhận.');
       const saved = await callBackend('POST /api/v1/admin/shifts/{shiftId}/transition', { path: { shiftId: shift.shiftId }, body: { status: 'CANCELLED', note: combinedNote } });
       onSaved(saved, `${title} thành công.`);
-    } catch (cause) { setError(cause.message || 'Không hủy được ca trực.'); }
+    } catch (cause) { toast.error('Không hủy được ca trực.', cause.message); }
     finally { lock.current = false; setBusy(false); }
   };
   return <Modal title={title} busy={busy} onClose={onClose}>

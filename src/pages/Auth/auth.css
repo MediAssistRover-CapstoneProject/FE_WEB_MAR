@@ -489,7 +489,7 @@
 
 /* Alerts & Hints */
 
-.auth-error,.auth-success {
+.auth-error {
   margin: 0;
   padding: 11px 14px;
   border-radius: 12px;
@@ -502,13 +502,6 @@
   background: #fff1f2;
   color: #9b2c2c;
   font-weight: 600;
-}
-
-.auth-success {
-  border: 1px solid #9bd9c3;
-  background: #e8f8f1;
-  color: #116553;
-  font-weight: 700;
 }
 
 .auth-hint {

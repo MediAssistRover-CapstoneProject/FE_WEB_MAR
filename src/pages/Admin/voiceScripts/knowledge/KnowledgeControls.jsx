@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { documentFileTypes } from '../../../../features/knowledge/knowledgeDocuments.js';
+import { documentFileError, documentFileTypes } from '../../../../features/knowledge/knowledgeDocuments.js';
 
 export function QueryFeedback({ query, children }) {
   if (query.loading) return <p role="status">Đang tải…</p>;
@@ -24,12 +24,20 @@ export function Pagination({ page, size, total, onPage, onSize }) {
 
 export function FileForm({ replace = false, busy, onSubmit, onCancel }) {
   const [file, setFile] = useState(null);
-  return <form className="ai-file-form" onSubmit={event => { event.preventDefault(); onSubmit(file); }}>
+  const [error, setError] = useState('');
+  function submit(event) {
+    event.preventDefault();
+    const error = documentFileError(file);
+    setError(error);
+    if (!error) onSubmit(file);
+  }
+  return <form className="ai-file-form" onSubmit={submit}>
     <fieldset disabled={busy} className="ai-form">
       <label>{replace ? 'Tệp nguồn mới' : 'Tài liệu'}<input required type="file" accept={documentFileTypes}
-        onChange={event => setFile(event.target.files[0] || null)} /></label>
+        onChange={event => { setFile(event.target.files[0] || null); setError(''); }} /></label>
       <p className="ai-note">PDF, DOCX, DOC, TXT hoặc MD · tối đa 20 MB. Tệp TXT và MD dùng UTF-8.</p>
       {replace && <p className="ai-note">Robot tiếp tục dùng phiên bản hiện tại cho đến khi tệp mới được xử lý xong.</p>}
+      {error && <p role="alert" className="be-error">{error}</p>}
       <div className="be-actions">
         <button className="primary" type="submit" disabled={!file}>{busy ? 'Đang gửi tệp…' : replace ? 'Thay tệp nguồn' : 'Tải tài liệu lên AI'}</button>
         <button type="button" onClick={onCancel}>Hủy</button>

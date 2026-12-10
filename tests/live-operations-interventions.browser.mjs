@@ -207,9 +207,10 @@ try {
   await rerun.page.getByRole('button', { name: 'Tạo lượt chạy mới' }).click();
   const review = rerun.page.getByRole('region', { name: 'Tạo lượt chạy mới' });
   await review.getByRole('button', { name: 'Xác nhận tạo lượt' }).click();
-  await review.getByRole('alert').waitFor();
+  await rerun.page.locator('.mar-toast-error').getByText('Chưa tạo được lượt chạy mới', { exact: true }).waitFor();
   await review.getByRole('button', { name: 'Xác nhận tạo lượt' }).click();
   await rerun.page.getByRole('link', { name: 'Mở chi tiết công việc' }).waitFor();
+  await rerun.page.locator('.mar-toast-success').getByText('Đã tạo lượt chạy mới', { exact: true }).waitFor();
   assert.equal(rerunWrites.length, 1);
   assert.ok(rerunWrites[0].key);
   assert.deepEqual(rerunWrites[0].body, { robotId: id(2), mapId: id(8), navigationSessionId: id(9), inputs: { destination: 'room-a' }, priority: 10 });

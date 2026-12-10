@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { toast } from '../../shared/notifications/toast.js';
 import { getSession } from '../../shared/session/session.js';
 import { jobPath, post, readTracking, request, writeTracking } from '../robotOperations/api.js';
-import { isOperator, terminalJobs } from '../robotOperations/model.js';
+import { friendlyError, isOperator, terminalJobs } from '../robotOperations/model.js';
 import { ErrorNotice, Field, JobStatus, Picker, useCatalog } from '../robotOperations/components/RobotOperationControls.jsx';
 
 const delay = (ms, signal) => new Promise((resolve, reject) => {
@@ -16,8 +17,8 @@ export default function SpeechAnnouncement() {
   const [robotId, setRobotId] = useState(() => readTracking('speech')?.robotId || ''), [workflowId, setWorkflowId] = useState('');
   const [text, setText] = useState(''), [languageCode, setLanguageCode] = useState('vi');
   const [jobId, setJobId] = useState(() => readTracking('speech')?.jobId || ''), [detail, setDetail] = useState(null);
-  const [snapshot, setSnapshot] = useState(null), [error, setError] = useState(null), [pollError, setPollError] = useState(null);
-  const [phase, setPhase] = useState(''), [message, setMessage] = useState(''), [revision, setRevision] = useState(0);
+  const [snapshot, setSnapshot] = useState(null), [pollError, setPollError] = useState(null);
+  const [phase, setPhase] = useState(''), [revision, setRevision] = useState(0);
   const [recent, setRecent] = useState([]), [uncertain, setUncertain] = useState(false);
   const operation = useRef(null), locked = useRef(false), mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; operation.current?.abort(); }; }, []);
@@ -46,7 +47,7 @@ export default function SpeechAnnouncement() {
     e.preventDefault();
     if (locked.current || !operator || !robotReady || active || uncertain || !text.trim() || text.length > 500) return;
     locked.current = true; const controller = new AbortController(); operation.current = controller;
-    setError(null); setPhase('prepare'); setMessage('Đang chuẩn bị giọng đọc…'); let creating = false;
+    setPhase('prepare'); let creating = false;
     // Freeze the phrase/robot/workflow for the whole preparation transaction.
     const payload = { workflowId, robotId, text: text.trim(), languageCode };
     try {
@@ -66,12 +67,17 @@ export default function SpeechAnnouncement() {
       setPhase('create'); creating = true;
       const result = await post('/api/v1/speech-jobs', payload, { signal: controller.signal, retry: false });
       writeTracking('speech', { jobId: result.jobId, robotId });
-      if (mounted.current) { setJobId(result.jobId); setMessage('Đã tạo nhiệm vụ phát thông báo. Đang chờ phản hồi từ robot.'); }
+      if (mounted.current) {
+        setJobId(result.jobId);
+        toast.info('Đã tạo nhiệm vụ phát thông báo.', 'Đang chờ phản hồi từ robot.');
+      }
     } catch (e) {
       if (mounted.current) {
-        if (creating && (!e.status || e.status >= 500)) { setUncertain(true); setMessage('Chưa xác nhận kết quả tạo nhiệm vụ. Chọn nhiệm vụ trong danh sách gần đây để theo dõi; không gửi lặp.'); }
-        else if (e.name === 'AbortError') setMessage('Đã dừng chuẩn bị. Chưa gửi nhiệm vụ phát loa.');
-        else { setError(e); setMessage('Chưa hoàn tất yêu cầu phát thông báo.'); }
+        if (creating && (!e.status || e.status >= 500)) {
+          setUncertain(true);
+          toast.warning('Chưa xác nhận được kết quả tạo nhiệm vụ.');
+        } else if (e.name === 'AbortError') toast.info('Đã dừng chuẩn bị giọng đọc.');
+        else toast.error('Không gửi được thông báo.', friendlyError(e));
       }
     } finally { locked.current = false; if (mounted.current) { setPhase(''); setRevision(v => v + 1); } }
   };
@@ -86,7 +92,8 @@ export default function SpeechAnnouncement() {
       </div></fieldset><div className="ro-actions"><button className="primary" type="submit" disabled={!!phase || loading || !!active || !robotReady || !workflowId || !text.trim() || uncertain}>Gửi thông báo tới robot</button>{phase === 'prepare' && <button type="button" onClick={() => operation.current?.abort()}>Dừng chuẩn bị</button>}</div></form>
       {loading && <p role="status">Đang tải danh mục…</p>}{!loading && !catalog.workflows.length && <p className="ro-help">Chưa có quy trình phát loa đã phát hành phù hợp. Kiểm tra mục Quản lý quy trình.</p>}
       {!robotReady && robotId && <p className="ro-help">Robot chưa sẵn sàng hoặc đang có nhiệm vụ. Hãy kết thúc phiên quét và chờ robot rảnh trước khi phát thông báo.</p>}
-      {message && <p className="ro-status" role="status">{message}</p>}<ErrorNotice error={error} />
+      {phase && <p className="ro-status" role="status">{phase === 'prepare' ? 'Đang chuẩn bị giọng đọc…' : 'Đang tạo nhiệm vụ phát thông báo…'}</p>}
+      {uncertain && <p className="ro-help">Chọn nhiệm vụ trong danh sách gần đây để kiểm tra kết quả trước khi gửi lại.</p>}
       <details className="ro-details" open={uncertain || undefined}><summary>Nhiệm vụ phát thông báo gần đây</summary><Field label="Theo dõi thông báo"><select value={jobId} disabled={!!phase} onChange={e => track(e.target.value)}><option value="">Chọn nhiệm vụ</option>{jobId && !recent.some(j => j.jobId === jobId) && <option value={jobId}>Nhiệm vụ đang theo dõi</option>}{recent.map(j => <option key={j.jobId} value={j.jobId}>{j.inputJson.speech_text.slice(0, 60)} · {new Date(j.queuedAt).toLocaleString('vi-VN')}</option>)}</select></Field></details>
       </section><JobStatus title="Kết quả phát thông báo" detail={detail} error={pollError} /></div>
     </>}

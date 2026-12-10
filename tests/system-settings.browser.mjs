@@ -70,7 +70,7 @@ try {
   assert.equal(writes.length, 0, 'Out-of-range offline threshold cannot be submitted');
   await offline.getByRole('spinbutton').fill('60');
   await offline.evaluate(node => { node.requestSubmit(); node.requestSubmit(); });
-  await expect(offline.getByRole('status')).toHaveText('Đã lưu cấu hình.');
+  await expect(page.locator('.mar-toast').filter({ hasText: 'Đã lưu cấu hình.' })).toBeVisible();
   assert.equal(writes.length, 1, 'Duplicate submissions must not send duplicate writes');
   assert.deepEqual(writes[0].body, { settingValue: { value: 60 }, dataType: 'NUMBER', category: 'OPERATIONS', description: 'Backend description', publicSetting: false });
   const sos = page.getByRole('region', { name: 'Phòng tiếp nhận SOS', exact: true });
@@ -87,11 +87,11 @@ try {
   await page.getByLabel('Lý do thay đổi').fill('Bảo trì kết nối');
   conflict = true;
   await button('Lưu điều phối').click();
-  await expect(page.getByRole('alert')).toContainText('Cấu hình đã được thay đổi ở nơi khác');
+  await expect(page.locator('.mar-toast').filter({ hasText: 'Cấu hình đã được thay đổi ở nơi khác' })).toBeVisible();
   await page.getByLabel('Tạm ngừng phát lệnh mới').check();
   await page.getByLabel('Lý do thay đổi').fill('Bảo trì sau khi tải lại');
   await button('Lưu điều phối').click();
-  await expect(page.getByRole('status')).toContainText('Đã cập nhật điều phối MQTT.');
+  await expect(page.locator('.mar-toast').filter({ hasText: 'Đã cập nhật điều phối MQTT.' })).toBeVisible();
   assert.equal(writes.at(-1).body.expectedRevision, 8);
   await page.getByText('Chuyển chế độ tương thích', { exact: true }).click();
   await expect(page.getByLabel('Chế độ vận hành').locator('option[value="LEGACY_COMPATIBLE"]')).toHaveAttribute('disabled', '');
@@ -137,7 +137,7 @@ try {
   }
   failSettings = true;
   await page.goto(`${base}/admin/system-settings`);
-  await expect(page.getByRole('alert')).toContainText('Không tải được cấu hình thử nghiệm');
+  await expect(page.getByRole('alert').filter({ hasText: 'Không tải được cấu hình thử nghiệm' })).toBeVisible();
   await expect(offline).toHaveCount(0);
   failSettings = false; await button('Tải lại').click();
   await expect(offline.getByRole('spinbutton')).toHaveValue('60');

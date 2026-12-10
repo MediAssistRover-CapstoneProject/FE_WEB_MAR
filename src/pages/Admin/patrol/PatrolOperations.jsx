@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { API_BASE_URL } from '../../../shared/api/client.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { Button, Icon, Modal } from '../../../shared/ui/WorkspaceControls.jsx';
 import { useJobFeed } from '../../../features/operations/useJobFeed.js';
 import { allPatrolPages, patrolApi } from '../../../features/patrol/patrolApi.js';
@@ -46,12 +47,12 @@ function usePoll(load, deps, interval = 8000, enabled = true) {
   return { data, error, updatedAt };
 }
 
-export default function PatrolOperations({ catalog, view, loading, catalogError, workflowId, revision, refresh, writable, session, setNotice, openQueue, pendingTemplate, onConfigure, onSchedule, createdJobId }) {
+export default function PatrolOperations({ catalog, view, loading, catalogError, workflowId, revision, refresh, writable, session, openQueue, pendingTemplate, onConfigure, onSchedule, createdJobId }) {
   const storageKey = `mediassist.patrol.dispatch.v1:${API_BASE_URL}:${session.account.accountId}`;
   const [attempt, setAttempt] = useState(() => restoreAttempt(storageKey));
   const [robotId, setRobotId] = useState(() => restoreAttempt(storageKey)?.body.robotId || '');
   const [priority, setPriority] = useState(() => restoreAttempt(storageKey)?.body.priority ?? 0);
-  const [review, setReview] = useState(false), [busy, setBusy] = useState(false), [actionError, setActionError] = useState('');
+  const [review, setReview] = useState(false), [busy, setBusy] = useState(false);
   const [retiredSchedules, setRetiredSchedules] = useState(false);
   const [queueRobotId, setQueueRobotId] = useState('');
   const queueRobotFilter = view === 'queue' ? queueRobotId : '';
@@ -144,13 +145,18 @@ export default function PatrolOperations({ catalog, view, loading, catalogError,
   }, [jobs, monitoredId, queueRobotFilter]);
   useEffect(() => { if (createdJobId) setMonitoredId(createdJobId); }, [createdJobId]);
   useEffect(() => {
-    if (!attempt?.scheduleId) return;
+    if (!attempt?.scheduleId || attemptRef.current?.scheduleId !== attempt.scheduleId) return;
     const job = jobs.find(item => item.scheduleId === attempt.scheduleId) || dispatchedJobPoll.data;
-    if (job?.scheduleId === attempt.scheduleId) { setMonitoredId(job.jobId); saveAttempt(null); setNotice(OPEN_PATROL_STATUSES.has(job.status) ? 'Robot đã có nhiệm vụ tuần tra. Theo dõi trạng thái trong hàng đợi.' : `Lượt tuần tra đã được xử lý: ${jobStatus(job).label.toLocaleLowerCase('vi')}. Xem chi tiết trong hàng đợi.`); }
+    if (job?.scheduleId === attempt.scheduleId) {
+      setMonitoredId(job.jobId); saveAttempt(null);
+      if (OPEN_PATROL_STATUSES.has(job.status)) toast.success('Đã tạo nhiệm vụ tuần tra', 'Theo dõi robot trong hàng đợi.');
+      else if (job.status === 'FAILED') toast.error('Nhiệm vụ tuần tra thất bại', 'Xem chi tiết trong hàng đợi.');
+      else toast.info('Đã xử lý lượt tuần tra', jobStatus(job).label);
+    }
   }, [jobs, attempt?.scheduleId, dispatchedJobPoll.data]);
   const dispatch = async () => {
     if (actionLock.current || (!attemptRef.current && blocked)) return;
-    actionLock.current = true; setBusy(true); setActionError('');
+    actionLock.current = true; setBusy(true);
     try {
       const result = await dispatchFixedPatrol(attemptRef.current, {
         workflow: route.workflow, robotId, mapId: route.mapId, navigationSessionId: snapshot?.navigationSession?.sessionId,
@@ -158,11 +164,13 @@ export default function PatrolOperations({ catalog, view, loading, catalogError,
       }, saveAttempt);
       if (result.jobId) {
         setMonitoredId(result.jobId); saveAttempt(null); setReview(false); refresh(); openQueue();
-        setNotice('Đã tạo nhiệm vụ tuần tra. Bạn có thể theo dõi robot trong hàng đợi.');
+        toast.success('Đã tạo nhiệm vụ tuần tra', 'Theo dõi robot trong hàng đợi.');
         return;
       }
-      setReview(false); refresh(); setNotice(result.status === 'RETIRED' ? 'Lượt điều phối đã được xử lý. Hãy kiểm tra nhiệm vụ; lượt có thể bị bỏ qua nếu robot chưa đủ điều kiện.' : 'Đã gửi lượt tuần tra. Đang chờ hệ thống tạo và giao nhiệm vụ cho robot.');
-    } catch (cause) { setActionError(`${cause.message}${attemptRef.current ? ' Dùng “Kiểm tra lượt gửi” để kiểm tra cùng lượt.' : ''}`); setReview(false); }
+      setReview(false); refresh();
+      if (result.status === 'RETIRED') toast.info('Đã xử lý lượt gửi', 'Kiểm tra nhiệm vụ trong hàng đợi.');
+      else toast.info('Đã gửi lượt tuần tra', 'Đang chờ hệ thống tạo nhiệm vụ.');
+    } catch (cause) { toast.error('Không thể gửi lượt tuần tra', `${cause.message}${attemptRef.current ? ' Dùng “Kiểm tra lượt gửi” để kiểm tra cùng lượt.' : ''}`); setReview(false); }
     finally { actionLock.current = false; setBusy(false); }
   };
   const detailBehind = monitored && Number(observedJob?.rowVersion) > Number(monitored.job.rowVersion);
@@ -173,13 +181,12 @@ export default function PatrolOperations({ catalog, view, loading, catalogError,
     {view === 'routes' && <>
       {workflowId && <div className="pt-workspace pt-planning-workspace">
         <RouteMapPanel workflowId={workflowId} detail={detail} route={route} map={map} catalog={catalog} error={detailPoll.error} loading={!detail} snapshot={snapshotPoll.error && snapshot ? { ...snapshot, heartbeatFresh: false } : snapshot} robot={snapshot?.robot || robot} targetEndpointId={targetEndpointId} onRefresh={refresh}/>
-        {isPatrolWorkflow(detail?.workflow) && route.managed && route.published && !detailPoll.error && <DispatchPanel catalog={catalog} route={route} map={map} robotId={robotId} onRobotChange={id => { setRobotId(id); setActionError(''); }} priority={priority} onPriorityChange={setPriority} robot={robot} snapshot={snapshot} blocked={blocked} reasons={reasons} busy={busy} pending={!!attempt || (route.template && !!pendingTemplate)} onReview={() => setReview(true)} onConfigure={() => onConfigure(catalog.templates.find(item => item.workflowId === workflowId)?.checkpointCount ?? route.checkpointCount, workflowId)} onSchedule={() => onSchedule(route, robotId)} writable={writable && !loading && !catalogError} updatedAt={robotId ? snapshotPoll.updatedAt : null}/>}
+        {isPatrolWorkflow(detail?.workflow) && route.managed && route.published && !detailPoll.error && <DispatchPanel catalog={catalog} route={route} map={map} robotId={robotId} onRobotChange={setRobotId} priority={priority} onPriorityChange={setPriority} robot={robot} snapshot={snapshot} blocked={blocked} reasons={reasons} busy={busy} pending={!!attempt || (route.template && !!pendingTemplate)} onReview={() => setReview(true)} onConfigure={() => onConfigure(catalog.templates.find(item => item.workflowId === workflowId)?.checkpointCount ?? route.checkpointCount, workflowId)} onSchedule={() => onSchedule(route, robotId)} writable={writable && !loading && !catalogError} updatedAt={robotId ? snapshotPoll.updatedAt : null}/>}
       </div>}
     </>}
     {attempt && <div className="pt-pending" role="status"><span className="pt-pending-icon"><Icon name="clock"/></span><div><strong>{observedAttempt?.status === 'RETIRED' ? 'Lượt gửi đã được xử lý' : 'Đang xác nhận lượt gửi'}</strong><p>{attempt.workflowName} · {robotName(catalog.robots.find(item => item.robotId === attempt.body.robotId))}</p><p>{observedAttempt?.status === 'RETIRED' ? 'Chưa xác nhận được nhiệm vụ tương ứng. Lượt có thể bị bỏ qua nếu robot chưa đủ điều kiện; kiểm tra hàng đợi trước khi gửi lượt mới.' : 'Đang chờ hệ thống tạo nhiệm vụ. Chưa xác nhận robot đã bắt đầu.'}</p>{(attemptPoll.error || dispatchedJobPoll.error) && <p>{attemptPoll.error || dispatchedJobPoll.error}</p>}</div><div className="pt-actions"><Button icon="refresh" disabled={busy || !writable} onClick={dispatch}>Kiểm tra lượt gửi</Button>{observedAttempt?.status === 'RETIRED' && <Button disabled={busy} onClick={() => saveAttempt(null)}>Đóng lượt theo dõi</Button>}</div></div>}
-    {actionError && <p className="pt-alert" role="alert">{actionError}</p>}
     {view === 'schedules' && <PatrolSchedules loading={loading || !schedulesPoll.updatedAt && !schedulesPoll.error} schedules={schedulesPoll.data || []} catalog={catalog} error={schedulesPoll.error} writable={writable}
-      retired={retiredSchedules} onViewChange={setRetiredSchedules} onRefresh={refresh} onNotice={setNotice}/>}
+      retired={retiredSchedules} onViewChange={setRetiredSchedules} onRefresh={refresh}/>}
     {view === 'queue' && <>
     <PatrolQueuePanel jobs={jobs} historyJobs={historyPoll.data || []} loading={!jobsPoll.updatedAt && !jobsPoll.error} error={jobsPoll.error} historyLoading={!historyPoll.updatedAt && !historyPoll.error} historyError={historyPoll.error} updatedAt={jobsPoll.updatedAt} catalog={catalog} snapshot={snapshotPoll.error ? null : snapshot} selectedId={monitoredId} detail={monitored} detailError={detailError} liveStatus={liveStatus} writable={controlFresh} onSelect={setMonitoredId} onAction={kind => setJobAction({ kind, detail: monitored })} onRefresh={refresh}
       robotId={queueRobotId} onRobotChange={id => { setQueueRobotId(id); if (id && monitored?.job.robotId !== id) setMonitoredId(''); }}/>
@@ -205,6 +212,6 @@ export default function PatrolOperations({ catalog, view, loading, catalogError,
         </footer>
       </Modal>
     )}
-    {jobAction && <JobAction kind={jobAction.kind} detail={monitored?.job.jobId === jobAction.detail.job.jobId ? monitored : jobAction.detail} canAct={controlFresh && monitored?.job.jobId === jobAction.detail.job.jobId} onClose={() => setJobAction(null)} onSaved={message => { setJobAction(null); setNotice(message); refresh(); }}/ >}
+    {jobAction && <JobAction kind={jobAction.kind} detail={monitored?.job.jobId === jobAction.detail.job.jobId ? monitored : jobAction.detail} canAct={controlFresh && monitored?.job.jobId === jobAction.detail.job.jobId} onClose={() => setJobAction(null)} onSaved={() => { setJobAction(null); refresh(); }}/ >}
   </>;
 }

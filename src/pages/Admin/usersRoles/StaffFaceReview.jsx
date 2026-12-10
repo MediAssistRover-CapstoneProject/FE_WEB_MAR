@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { toast } from '../../../shared/notifications/toast.js';
 import { adminApi } from '../../../features/admin/adminApi.js';
 import { staffError } from '../../../features/admin/staff/staffManagement.js';
 import { Dialog } from './StaffDialogs.jsx';
@@ -36,9 +37,7 @@ export function StaffFaceReview({ accountId, name, staffCode, disabled }) {
   const [status, setStatus] = useState(null);
   const [revision, setRevision] = useState(0);
   const [loadError, setLoadError] = useState('');
-  const [notice, setNotice] = useState('');
   const [review, setReview] = useState(null);
-  const [reviewError, setReviewError] = useState('');
   const [imageState, setImageState] = useState('loading');
   const [busy, setBusy] = useState(false);
   const pendingRequest = useRef(null);
@@ -55,10 +54,9 @@ export function StaffFaceReview({ accountId, name, staffCode, disabled }) {
 
   useEffect(() => () => pendingRequest.current?.abort(), []);
 
-  const refresh = (message = '') => {
+  const refresh = () => {
     setStatus(null);
     setLoadError('');
-    setNotice(message);
     setRevision(value => value + 1);
   };
 
@@ -69,7 +67,6 @@ export function StaffFaceReview({ accountId, name, staffCode, disabled }) {
   const [label, tone] = STATUS_LABELS[status?.status] || ['Chưa xác định', 'muted'];
 
   const openReview = approve => {
-    setReviewError('');
     setImageState('loading');
     setReview({ avatarVersion: status.avatarVersion, avatarUrl: imageUrl, approve });
   };
@@ -81,7 +78,6 @@ export function StaffFaceReview({ accountId, name, staffCode, disabled }) {
     const controller = new AbortController();
     pendingRequest.current = controller;
     setBusy(true);
-    setReviewError('');
     try {
       const result = await adminApi.reviewStaffFace(accountId, {
         avatarVersion: review.avatarVersion,
@@ -90,18 +86,26 @@ export function StaffFaceReview({ accountId, name, staffCode, disabled }) {
       if (controller.signal.aborted) return;
       const next = sameAccount(result, accountId);
       setStatus(next);
-      setNotice('');
       setReview(null);
+      if (next.status === (review.approve ? 'READY' : 'REJECTED')) {
+        toast.success(review.approve ? 'Đã duyệt ảnh đại diện.' : 'Đã từ chối ảnh đại diện.');
+      } else if (next.status === 'INVALID') {
+        toast.error('Ảnh đại diện chưa đạt yêu cầu.');
+      } else {
+        toast.warning('Chưa xác nhận được kết quả duyệt ảnh.', 'Kiểm tra trạng thái ảnh trước khi thử lại.');
+      }
     } catch (error) {
       if (controller.signal.aborted) return;
       if (error.status === 409 || error.message?.includes('FACE_AVATAR_CHANGED')) {
         setReview(null);
-        refresh('Ảnh đã thay đổi. Hãy kiểm tra ảnh mới trước khi duyệt.');
+        refresh();
+        toast.warning('Ảnh đã thay đổi. Hãy kiểm tra ảnh mới trước khi duyệt.');
       } else if (error.status === 0 || error.status >= 500) {
         setReview(null);
-        refresh('Chưa nhận được kết quả duyệt. Hãy kiểm tra lại trạng thái ảnh.');
+        refresh();
+        toast.warning('Chưa nhận được kết quả duyệt. Hãy kiểm tra lại trạng thái ảnh.');
       } else {
-        setReviewError(REVIEW_ERRORS[error.message?.split(':')[0]] || staffError(error));
+        toast.error(review.approve ? 'Không duyệt được ảnh đại diện.' : 'Không từ chối được ảnh đại diện.', REVIEW_ERRORS[error.message?.split(':')[0]] || staffError(error));
       }
     } finally {
       pendingRequest.current = null;
@@ -114,7 +118,6 @@ export function StaffFaceReview({ accountId, name, staffCode, disabled }) {
       <h4>Duyệt ảnh đại diện</h4>
       {status && <span className={`um-badge um-${tone}`} role="status">{label}</span>}
     </header>
-    {notice && <p className="um-face-review-feedback" role="status">{notice}</p>}
     {loadError ? <p className="um-face-review-feedback um-face-review-error" role="alert">{loadError}</p>
       : !status ? <p role="status">Đang tải trạng thái ảnh…</p>
         : <div className="um-face-review-preview">
@@ -153,7 +156,6 @@ export function StaffFaceReview({ accountId, name, staffCode, disabled }) {
             ? 'Đối chiếu ảnh với nhân viên trước khi xác nhận duyệt.'
             : 'Sau khi từ chối, ảnh này sẽ không dùng được để xác thực khuôn mặt.'}</p>}
         </div>
-        {reviewError && <p className="um-notice um-error" role="alert">{reviewError}</p>}
         <footer className="um-dialog-footer">
           <button type="button" disabled={busy} onClick={() => setReview(null)}>Quay lại</button>
           <button type="submit" className={review.approve ? 'um-primary' : 'um-danger'} disabled={disabled || busy || imageState !== 'ready'}>

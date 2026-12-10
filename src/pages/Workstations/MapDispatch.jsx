@@ -1,4 +1,5 @@
 import { vi } from '../../shared/i18n/vi.js';
+import { toast } from '../../shared/notifications/toast.js';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import LidarMap from '../../features/maps/components/LidarMap.jsx';
@@ -45,7 +46,14 @@ export default function MapDispatch({definitions=[],loading,error}){
     setMessage(compatible?'Đã nạp ánh xạ điểm dừng đã lưu cho quy trình này.':saved?'Bản đồ đã thay đổi. Hãy kiểm tra và lưu lại ánh xạ điểm dừng.':'');
   },[map,workflow]);
   useEffect(()=>{if(state!=='running'||!plan)return;let frame,previous=performance.now();const tick=now=>{const delta=(now-previous)/1000;previous=now;setElapsed(t=>Math.min(plan.duration,t+delta*speed));frame=requestAnimationFrame(tick);};frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame);},[state,plan,speed]);
-  useEffect(()=>{if(state==='running'&&plan&&elapsed>=plan.duration){setState(plan.outcome==='blocked'?'blocked':'done');setHistory(h=>[new Date().toLocaleTimeString('vi-VN')+' · '+(plan.blocked||'Hoàn tất '+plan.resolved.map(e=>e.name).join(' → ')),...h].slice(0,20));}},[elapsed,state,plan]);
+  useEffect(()=>{
+    if(state!=='running'||!plan||elapsed<plan.duration)return;
+    const blocked=plan.outcome==='blocked';
+    setState(blocked?'blocked':'done');
+    setHistory(h=>[new Date().toLocaleTimeString('vi-VN')+' · '+(plan.blocked||'Hoàn tất '+plan.resolved.map(e=>e.name).join(' → ')),...h].slice(0,20));
+    if(blocked)toast.warning('Mô phỏng đã dừng', plan.blocked);
+    else toast.success('Hoàn tất mô phỏng.');
+  },[elapsed,state,plan]);
   useEffect(()=>{if(state!=='running'||!plan)return;const completed=plan.resolved.filter((e,i)=>{if(e.at>elapsed||counted.current.has(i))return false;counted.current.add(i);return true;});if(completed.length)setVisits(old=>{const next={...old};for(const e of completed)next[e.id]=(next[e.id]||0)+1;return next;});},[elapsed,state,plan]);
   const sample=useMemo(()=>plan?samplePlan(plan,elapsed):null,[plan,elapsed]);
   const traffic=useMemo(()=>plan?trafficState(map,plan,elapsed):null,[map,plan,elapsed]);
@@ -55,8 +63,21 @@ export default function MapDispatch({definitions=[],loading,error}){
   const currentWorkflow=workflows.find(w=>String(w.workflowId||w.id||w.workflowCode)===workflow);
   const reset=()=>{setPlan(null);setElapsed(0);setState('ready');setMessage('');counted.current=new Set();};
   const reload=()=>{setMap(draft.saved?.snapshot||null);setStart('');setStops([]);setNext('');setScenario({});setVisits({});reset();};
-  const build=()=>{try{const result=applyTrafficScenario(map,createDispatchPlan(map,start,stops,{visits}),scenario);counted.current=new Set();setPlan(result);setElapsed(0);setState('ready');setMessage(['Tuyến hợp lệ: đã kiểm tra tường, vùng cấm, hướng đi và điểm dừng.',...result.notes].join(' '));return result;}catch(e){setMessage(e.message);setPlan(null);return null;}};
-  const saveBinding=()=>{if(!build())return;try{localStorage.setItem(BINDINGS_KEY,JSON.stringify({...bindings(),[workflow]:{mapRevision:map.revision,mapName:map.name,start,stops}}));setMessage('Đã lưu ánh xạ bản đồ và điểm dừng cho quy trình này trên trình duyệt.');}catch{setMessage('Trình duyệt không cho lưu ánh xạ. Bạn vẫn có thể chạy mô phỏng trong phiên này.');}};
+  const build=()=>{
+    try{
+      const result=applyTrafficScenario(map,createDispatchPlan(map,start,stops,{visits}),scenario);
+      counted.current=new Set();setPlan(result);setElapsed(0);setState('ready');setMessage(result.notes.join(' '));
+      return result;
+    }catch(e){toast.error('Không lập được tuyến', vi(e.message));setMessage('');setPlan(null);return null;}
+  };
+  const checkRoute=()=>{if(build())toast.success('Tuyến hợp lệ: đã kiểm tra tường, vùng cấm, hướng đi và điểm dừng.');};
+  const saveBinding=()=>{
+    if(!build())return;
+    try{
+      localStorage.setItem(BINDINGS_KEY,JSON.stringify({...bindings(),[workflow]:{mapRevision:map.revision,mapName:map.name,start,stops}}));
+      toast.success('Đã lưu ánh xạ quy trình', 'Bản đồ và điểm dừng đã được lưu trên trình duyệt này.');
+    }catch{toast.error('Trình duyệt không lưu được ánh xạ.', 'Bạn vẫn có thể chạy mô phỏng trong phiên này.');}
+  };
   if(!map)return <section className="ls-studio map-dispatch"><div className="ls-panel"><h2>{vi("Chưa có bản đồ đã lưu")}</h2><p>{vi("Hoàn tất Quét → Phân vùng → Điểm đích và lưu cấu hình trong Bản đồ. Điều phối sẽ dùng đúng bản đồ đó, không thay bằng ảnh minh họa.")}</p><Button onClick={()=>navigate('/admin/map')}>{vi("Mở Bản đồ")}</Button>{vi(draft.saved&&<Button onClick={reload}>{vi("Nạp bản đồ đã lưu")}</Button>)}</div></section>;
   return <section className="ls-studio map-dispatch">
     <div className="md-notice"><strong>Mô phỏng cục bộ · {vi(map.name)} · bản {map.revision}</strong><br/>Dùng vùng và nhóm điểm đã lưu. Chi phí hướng 1 chặn chiều đi; thử chờ/nhường vùng trong “Tình huống thử nghiệm”. Không gửi lệnh đến robot thật.{vi(draft.revision!==map.revision&&<p>{vi(draft.saved?.revision!==map.revision?'Có bản đã lưu mới.':'Bản nháp đã thay đổi, cần lưu trong Bản đồ để áp dụng.')} <Button disabled={active||draft.saved?.revision===map.revision} onClick={reload}>{vi("Nạp bản đã lưu mới")}</Button></p>)}
@@ -70,7 +91,7 @@ export default function MapDispatch({definitions=[],loading,error}){
       <label className="ls-field">{vi("Điểm tiếp theo")}<select aria-label="Điểm tiếp theo" disabled={active} value={next} onChange={e=>setNext(e.target.value)}><option value="">{vi("Chọn điểm hoặc nhóm")}</option>{vi(endpoints.map(e=><option value={e.id} key={e.id}>{vi(e.name)}{vi(e.occupancy==='BUSY'?' · đang bận':'')}</option>))}{vi(groups.map(g=><option key={g.id} value={'group:'+g.id}>Nhóm: {g.name} · {SELECTION_POLICIES[g.selectionPolicy]}</option>))}</select></label>
       <Button disabled={active||!next||stops.length>=12} onClick={()=>{setStops(s=>[...s,next]);setNext('');reset();}}>{vi("+ Thêm điểm dừng")}</Button>
       {vi(stops.map((id,i)=><div className="md-stop" key={i}><span>{vi(i+1)}{". "}{vi(id.startsWith('group:')?'Nhóm: '+(groups.find(g=>g.id===id.slice(6))?.name||'không còn khả dụng'):endpoints.find(e=>e.id===id)?.name||'Điểm không tồn tại')}</span><Button disabled={active||i===0} aria-label={vi('Đưa điểm '+(i+1)+' lên')} onClick={()=>{setStops(s=>{const a=[...s];[a[i-1],a[i]]=[a[i],a[i-1]];return a;});reset();}}>{vi("↑")}</Button><Button disabled={active} aria-label={vi('Xóa điểm dừng '+(i+1))} onClick={()=>{setStops(s=>s.filter((_,n)=>n!==i));reset();}}>{vi("×")}</Button></div>))}
-      <div className="ls-actions"><Button disabled={active||!stops.length} onClick={build}>{vi("Kiểm tra tuyến")}</Button><Button disabled={active} onClick={()=>navigate('/admin/map')}>{vi("Sửa bản đồ")}</Button></div>
+      <div className="ls-actions"><Button disabled={active||!stops.length} onClick={checkRoute}>{vi("Kiểm tra tuyến")}</Button><Button disabled={active} onClick={()=>navigate('/admin/map')}>{vi("Sửa bản đồ")}</Button></div>
       <Button disabled={active||!stops.length||!start} onClick={saveBinding}>Lưu ánh xạ quy trình</Button>
       {plan&&<div className="md-steps">{plan.resolved.map((e,i)=><span key={i} className="ls-badge">{elapsed>=e.at?'✓':'○'} {e.name}</span>)}</div>}
       {plan?.selections?.map((choice,i)=><p key={i} data-testid="group-choice"><strong>{choice.groupName} → {choice.endpointName}</strong><br/>{SELECTION_POLICIES[choice.policy]}{choice.attempts.map(a=><small key={a.id} style={{display:'block'}}>Bỏ qua {a.name}: {a.reason}</small>)}</p>)}

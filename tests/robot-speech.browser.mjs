@@ -77,7 +77,7 @@ try {
   await confirmation1;
   await expect(panel).toBeVisible();
   await save.click();
-  await expect(panel).toContainText('Đã lưu giọng robot.');
+  await expect(page.locator('.mar-toast').filter({ hasText: 'Đã lưu giọng robot.' })).toBeVisible();
   await expect(panel.locator('.rv-stage-profile strong')).toHaveText('cedar');
   const write = requests.find(item => item.method === 'PUT');
   assert.deepEqual(write.body, { voice: 'cedar', speedMultiplier: 1.4, instructions: 'Đọc rõ ràng, thân thiện.' });
@@ -105,14 +105,14 @@ try {
 
   ttsFail = true;
   await preview.click();
-  await expect(panel.getByRole('alert')).toContainText('hết hạn mức');
+  await expect(page.locator('.mar-toast').filter({ hasText: 'hết hạn mức' })).toBeVisible();
   ttsFail = false;
   await panel.getByLabel('Tốc độ nói (lần)').fill('0.1');
   await expect(save).toBeDisabled();
   await panel.getByLabel('Tốc độ nói (lần)').fill('1.5');
   saveFail = true;
   await save.click();
-  await expect(panel.getByRole('alert')).toContainText('Không lưu được cấu hình.');
+  await expect(page.locator('.mar-toast').filter({ hasText: 'Không lưu được cấu hình.' })).toBeVisible();
   await expect(panel.getByLabel('Tốc độ nói (lần)')).toHaveValue('1.5');
   await expect(preview).toBeDisabled();
   saveFail = false;

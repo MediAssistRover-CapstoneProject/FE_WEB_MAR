@@ -139,11 +139,11 @@ try{
  await page.getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();
  assert.equal(await activateZone().isEnabled(),true);
  zoneStateResponse='error';await activateZone().click();
- await page.getByRole('status').filter({hasText:'HTTP 503'}).waitFor();
+ await page.locator('.mar-toast').filter({hasText:'HTTP 503'}).waitFor();
  assert.equal(await activateZone().count(),1,'Failed requests keep the inactive state');
  assert.deepEqual(state.zones.find(zone=>zone.zoneId==='zone-existing'),savedZone);
  zoneStateResponse='mismatch';await activateZone().click();
- await page.getByRole('status').filter({hasText:'đúng vùng'}).waitFor();
+ await page.locator('.mar-toast').filter({hasText:'đúng vùng'}).waitFor();
  assert.equal(await activateZone().count(),1,'A different map response cannot update the selected zone');
  zoneStateResponse='';await activateZone().click();await deactivateZone().waitFor();
  assert.equal(await inactiveShape().getAttribute('data-zone-state'),'active');
@@ -280,7 +280,7 @@ try{
  await page.getByLabel('X (m)',{exact:true}).fill('-1');await page.getByLabel('Y (m)',{exact:true}).fill('1.25');
  const beforeNetworkFailure=writes.length;failPointNetwork=true;
  await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
- await page.getByRole('status').filter({hasText:'Cannot reach the MediAssistRover API'}).waitFor();
+ await page.locator('.mar-toast').filter({hasText:'Cannot reach the MediAssistRover API'}).waitFor();
  assert.equal(writes.length,beforeNetworkFailure+1,'DNS failure during validation never sends an endpoint update');
  assert.equal(state.endpoints.find(p=>p.endpointId==='end-a').xM,draggedX,'Failed save keeps the persisted coordinates');
  assert.equal(Number(await page.getByLabel('X (m)',{exact:true}).inputValue()),-1,'Failed save retains the draft X');
@@ -303,7 +303,7 @@ try{
  assert.equal(Number(await page.getByLabel('Y (m)',{exact:true}).inputValue()),movedY,'Saved Y survives reload');
  const writesBeforeRejectedPoint=writes.length;rejectPoint=true;
  await page.getByLabel('Tên điểm',{exact:true}).fill('Điểm không được lưu');
- await page.getByRole('button',{name:/Lưu điểm đích|Lưu thay đổi/}).click();await page.getByRole('status').filter({hasText:'Point is occupied or unknown'}).waitFor();
+ await page.getByRole('button',{name:/Lưu điểm đích|Lưu thay đổi/}).click();await page.locator('.mar-toast').filter({hasText:'Point is occupied or unknown'}).waitFor();
  assert.equal(writes.length,writesBeforeRejectedPoint+1,'Occupied point only calls verification');assert.equal(writes.at(-1).path,'/api/v1/maps/map-a/validate-navigation-point');
  assert.notEqual(state.endpoints.find(p=>p.endpointId==='end-new').endpointName,'Điểm không được lưu');
  rejectPoint=false;await page.getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();
@@ -318,7 +318,7 @@ try{
  await page.getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();
  rejectEndpointState=true;
  await pointState.getByRole('button',{name:'Ngừng sử dụng điểm',exact:true}).click();
- await page.getByRole('status').filter({hasText:'Endpoint state temporarily unavailable'}).waitFor();
+ await page.locator('.mar-toast').filter({hasText:'Endpoint state temporarily unavailable'}).waitFor();
  assert.equal(state.endpoints.find(p=>p.endpointId==='end-new').active,true);
  await pointState.getByText('Đang hoạt động',{exact:true}).waitFor();
  const beforeDisable=writes.length,savedPoint=structuredClone(state.endpoints.find(p=>p.endpointId==='end-new'));
@@ -371,7 +371,7 @@ try{
  await page.getByText('Map cần bản sao tương thích dẫn đường',{exact:true}).waitFor();
  const beforeUncertain=writes.length;
  await page.getByRole('button',{name:'Tạo bản đồ tương thích dẫn đường',exact:true}).click();
- await page.getByRole('status').filter({hasText:'Chưa xác nhận được kết quả tạo bản sao'}).waitFor();
+ await page.locator('.mar-toast').filter({hasText:'Chưa xác nhận được kết quả tạo bản sao'}).waitFor();
  assert.equal(writes.length,beforeUncertain+1);assert.equal(await page.getByRole('button',{name:'Tạo bản đồ tương thích dẫn đường',exact:true}).isDisabled(),true);
  // Exercise placement on the production route with a rotated source at non-default zoom.
  const yaw=Math.PI/6,rotated=state.maps.find(m=>m.mapId==='map-a');

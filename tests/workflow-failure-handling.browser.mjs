@@ -43,7 +43,7 @@ try {
   await page.getByLabel('Báo Admin ngay khi có lỗi').check();
   await page.locator('.wfd-palette-list button').filter({ has: page.locator('strong', { hasText: /^Chờ$/ }) }).click();
   await page.getByRole('button', { name: 'Lưu lên máy chủ', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Đã lưu đầy đủ');
+  await expect(page.locator('.mar-toast-success').filter({ hasText: 'Đã lưu quy trình lên máy chủ' })).toBeVisible();
   const policy = writes[0].body.workflow.inputUiJson.failureHandling;
   assert.deepEqual(policy, { version: 1, enabled: true, acknowledgeTimeoutSec: 90, resolutionTimeoutSec: 300, notifyAdminImmediately: true });
   await page.getByRole('button', { name: 'Thông tin & biến', exact: true }).click();

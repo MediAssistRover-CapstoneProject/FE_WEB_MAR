@@ -34,7 +34,7 @@ function PatrolWorkspace({ session }) {
   const [catalog, setCatalog] = useState(blankCatalog), [loading, setLoading] = useState(true), [routeError, setRouteError] = useState('');
   const [loadingSaved, setLoadingSaved] = useState(true), [savedError, setSavedError] = useState('');
   const [loadingResources, setLoadingResources] = useState(true), [resourceError, setResourceError] = useState('');
-  const [search, setSearch] = useState(''), [mapFilter, setMapFilter] = useState(''), [notice, setNotice] = useState('');
+  const [search, setSearch] = useState(''), [mapFilter, setMapFilter] = useState('');
   const templateStorageKey = `mediassist.patrol.template-run.v1:${API_BASE_URL}:${session.account.accountId}`;
   const [pendingTemplate, setPendingTemplate] = useState(() => readPatrolRun(templateStorageKey));
   const [createdJobId, setCreatedJobId] = useState('');
@@ -145,7 +145,6 @@ function PatrolWorkspace({ session }) {
     setLoading(true); closeForm(); clearFilters();
     setParams(locationFor(result.jobId ? 'queue' : result.scheduleId ? 'schedules' : 'routes', result.workflowId, result.routeId || ''));
     if (result.jobId) setCreatedJobId(result.jobId);
-    setNotice(result.message);
   };
   const library = <RouteLibrary catalog={catalog} loading={loading || loadingSaved} error={[routeError, savedError].filter(Boolean).join(' ')} entries={visibleRoutes} selected={selected}
     selectRoute={selectRoute} mapFilter={mapFilter} changeMap={setMapFilter} search={search} setSearch={setSearch}
@@ -172,7 +171,6 @@ function PatrolWorkspace({ session }) {
     {!writable && <p className="pt-notice">Bạn đang ở chế độ xem thử. Đăng nhập tài khoản quản trị để tạo tuyến và điều khiển robot.</p>}
     {resourceError && <div className="pt-notice" role="status"><span>{resourceError}</span> <Button onClick={refresh}>Tải lại danh mục</Button></div>}
     {routeError && view !== 'routes' && <div className="pt-alert" role="alert">Chưa tải được danh sách tuyến tuần tra. <Button onClick={refresh}>Thử lại</Button></div>}
-    {notice && <div className="pt-success" role="status"><Icon name="check"/><span>{notice}</span><Button className="pt-icon-btn" icon="close" aria-label="Ẩn thông báo" onClick={() => setNotice('')}/></div>}
     {pendingTemplate && <div className="pt-pending" role="status"><div><strong>Lượt tuần tra đang chờ xác nhận</strong><p>{pendingTemplate.workflowName}</p></div>
       <Button disabled={!writable} icon="refresh" onClick={() => setCreating({ kind: 'template', count: pendingTemplate.draft.checkpointCount, templateId: pendingTemplate.workflowId })}>Kiểm tra lượt đã gửi</Button>
     </div>}
@@ -188,7 +186,7 @@ function PatrolWorkspace({ session }) {
       ? 'Không tìm thấy tuyến đã lưu từ liên kết này.' : 'Không tìm thấy tuyến đã phát hành từ liên kết này.'} Chọn một tuyến trong thư viện để tiếp tục.</div>}
     <PatrolOperations catalog={catalog} view={view} loading={loading || loadingResources}
       catalogError={routeError || resourceError} workflowId={workflowId} revision={revision} refresh={refresh} writable={writable} session={session}
-      setNotice={setNotice} openQueue={() => setParams(locationFor('queue', workflowId || requestedId))}
+      openQueue={() => setParams(locationFor('queue', workflowId || requestedId))}
       pendingTemplate={pendingTemplate} onConfigure={(count, templateId) => setCreating({ kind: 'template', count, templateId })}
       onSchedule={(route, robotId) => setCreating({ kind: 'schedule', route, robotId })} createdJobId={createdJobId}/>
     {creating?.kind === 'publish' && <PublishPatrolRoute catalog={catalog} onClose={closeForm} onCreated={onCreated}/>}

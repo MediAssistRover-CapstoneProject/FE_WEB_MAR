@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { toast } from '../../../shared/notifications/toast.js';
 import { callBackend } from '../../../shared/api/contractRequest.js';
 import { prepareBody } from '../../../shared/api/contract.js';
 import { passwordError, staffActions, staffDisplayName, staffError, staffFingerprint } from '../../../features/admin/staff/staffManagement.js';
@@ -74,8 +75,12 @@ export function StaffForm({ member, actorId, onClose, onSaved, onRefresh }) {
         finally { setUploading(false); }
       }
       const saved = await callBackend(key, { path: member ? { id: member.staffProfileId } : {}, body });
-      onSaved(saved, member ? 'Đã cập nhật hồ sơ nhân viên.' : 'Đã tạo tài khoản staff. Nhân viên phải đổi mật khẩu trong lần đăng nhập đầu tiên.', !member);
-    } catch (cause) { setError(staffError(cause)); }
+      onSaved(saved, member ? 'Đã cập nhật hồ sơ nhân viên.' : 'Đã tạo tài khoản nhân viên.', !member);
+    } catch (cause) {
+      const detail = staffError(cause);
+      if (lock.current) toast.error(member ? 'Không lưu được hồ sơ nhân viên.' : 'Không tạo được tài khoản nhân viên.', detail);
+      else setError(detail);
+    }
     finally { lock.current = false; setBusy(false); }
   };
   return <Dialog title={member ? 'Chỉnh sửa hồ sơ nhân viên' : 'Tạo tài khoản nhân viên'} description={member ? `Điều chỉnh thông tin của ${staffDisplayName(member)}. Tên đăng nhập và vai trò được giữ nguyên.` : 'Tạo tài khoản Staff và hồ sơ nhân viên. Các trường có dấu * là bắt buộc.'} busy={busy} onClose={onClose}>
@@ -148,7 +153,11 @@ export function StaffActionDialog({ action, actorId, onClose, onSaved, onRefresh
         saved = { ...current, account: kind === 'reset' ? { ...current.account, mustChangePassword: true } : account };
       }
       onSaved(saved, `${title} thành công.`, false);
-    } catch (cause) { setError(staffError(cause)); }
+    } catch (cause) {
+      const detail = staffError(cause);
+      if (lock.current) toast.error('Không cập nhật được tài khoản nhân viên.', detail);
+      else setError(detail);
+    }
     finally { lock.current = false; setBusy(false); }
   };
   return <Dialog title={title} description={description} busy={busy} onClose={onClose}>

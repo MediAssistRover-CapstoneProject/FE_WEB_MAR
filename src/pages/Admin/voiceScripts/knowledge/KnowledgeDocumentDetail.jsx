@@ -4,7 +4,7 @@ import { confirmAction } from '../../../../shared/ui/appDialog.js';
 import { documentPending, documentStatuses, knowledgeApi } from '../../../../features/knowledge/knowledgeDocuments.js';
 import { FileForm, Pagination, QueryFeedback } from './KnowledgeControls.jsx';
 
-function ContentEditor({ edit, busy, error, onSave, onClose }) {
+function ContentEditor({ edit, busy, onSave, onClose }) {
   const dialog = useRef(null);
   const [content, setContent] = useState(edit.content);
   const dirty = content !== edit.content;
@@ -27,7 +27,6 @@ function ContentEditor({ edit, busy, error, onSave, onClose }) {
       <p>{isChunk ? 'Thay đổi này tạo một phiên bản mới của tài liệu.' : 'Khi lưu, hệ thống sẽ lập chỉ mục lại toàn bộ văn bản để robot dùng phiên bản mới.'}</p>
       <label>{isChunk ? 'Nội dung đoạn' : 'Nội dung OCR'}<textarea autoFocus rows={14} disabled={busy}
         maxLength={isChunk ? 20000 : 3000000} value={content} onChange={event => setContent(event.target.value)} /></label>
-      {error && <p role="alert" className="be-error">{error}</p>}
       <footer className="be-actions">
         <button type="button" disabled={busy} onClick={onClose}>Hủy chỉnh sửa</button>
         <button className="primary" type="submit" disabled={busy || !dirty || !content.trim()}>
@@ -107,7 +106,7 @@ function DocumentChunks({ doc, revision, initialChunkId, busy, mutate, onEdit })
 
 const views = { status: 'Trạng thái', ocr: 'Văn bản OCR', chunks: 'Các đoạn (chunk)' };
 
-export default function KnowledgeDocumentDetail({ target, revision, busy, error, clearFeedback, mutate, onOpen, onBack }) {
+export default function KnowledgeDocumentDetail({ target, revision, busy, mutate, onOpen, onBack }) {
   const [view, setView] = useState(target.view);
   const [edit, setEdit] = useState(null);
   const [replacing, setReplacing] = useState(false);
@@ -130,10 +129,6 @@ export default function KnowledgeDocumentDetail({ target, revision, busy, error,
     if (await confirmAction(`Xóa tài liệu “${doc.filename}” và toàn bộ các đoạn của tài liệu này?`)) {
       mutate(signal => knowledgeApi.deleteDocument(doc.id, signal), 'Đã xóa tài liệu và các đoạn.', onBack);
     }
-  }
-  function openEditor(value) {
-    clearFeedback();
-    setEdit(value);
   }
   return <section className="be-card ai-detail" aria-labelledby="ai-document-title">
     <header className="ai-heading"><h3 id="ai-document-title">{doc?.filename || target.filename}</h3>
@@ -160,9 +155,9 @@ export default function KnowledgeDocumentDetail({ target, revision, busy, error,
         {replacing && doc.status === 'COMPLETED' && <FileForm replace busy={busy} onCancel={() => setReplacing(false)}
           onSubmit={file => mutate(signal => knowledgeApi.replace(doc.id, file, signal), 'Đã nhận tệp nguồn thay thế.', followRevision)} />}
       </>}
-      {view === 'ocr' && <ExtractedText doc={doc} revision={revision} busy={busy} onEdit={openEditor} />}
-      {view === 'chunks' && <DocumentChunks doc={doc} revision={revision} initialChunkId={target.chunkId} busy={busy} mutate={mutate} onEdit={openEditor} />}
-      {edit && <ContentEditor edit={edit} busy={busy} error={error} onSave={save} onClose={() => { setEdit(null); clearFeedback(); }} />}
+      {view === 'ocr' && <ExtractedText doc={doc} revision={revision} busy={busy} onEdit={setEdit} />}
+      {view === 'chunks' && <DocumentChunks doc={doc} revision={revision} initialChunkId={target.chunkId} busy={busy} mutate={mutate} onEdit={setEdit} />}
+      {edit && <ContentEditor edit={edit} busy={busy} onSave={save} onClose={() => setEdit(null)} />}
     </>}
   </section>;
 }

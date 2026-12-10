@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { getSession } from '../../../shared/session/session.js';
 import { apiRequest } from '../../../shared/api/client.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { jobPath, post, readTracking, request, writeTracking } from '../../../features/robotOperations/api.js';
 import { consumeSetupEvents } from '../../../features/robotOperations/robotSetupStream.js';
-import { committedMapId, isOperator, jobLabels, movementBlock, terminalJobs } from '../../../features/robotOperations/model.js';
+import { committedMapId, friendlyError, isOperator, jobLabels, movementBlock, terminalJobs } from '../../../features/robotOperations/model.js';
 import { ErrorNotice, Field, JobStatus, Picker, useCatalog } from '../../../features/robotOperations/components/RobotOperationControls.jsx';
 import { hasMapPose, mapPose, mappingHeartbeatPose } from '../../../features/robotOperations/mapPose.js';
 import SavedMappingImage from './SavedMappingImage.jsx';
@@ -147,13 +148,13 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
   const [detail, setDetail] = useState(null), [session, setSession] = useState(null), [snapshot, setSnapshot] = useState(null);
   const [previewSession, setPreviewSession] = useState(null);
   const [checkedAt, setCheckedAt] = useState(0), [error, setError] = useState(null), [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState(null);
+  const [saveUnconfirmed, setSaveUnconfirmed] = useState(false);
   const [saving, setSaving] = useState(() => Boolean(readTracking('mapping')?.saving));
   const [recent, setRecent] = useState([]), [recentError, setRecentError] = useState(null);
   const [revision, setRevision] = useState(0), [uncertain, setUncertain] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [autoSeconds, setAutoSeconds] = useState('180'), [autoReturn, setAutoReturn] = useState(false), [autoSave, setAutoSave] = useState(false), [autoMessage, setAutoMessage] = useState('Chờ phiên quét và cấu hình tự quét từ Pi.');
-  const [prepareMessage, setPrepareMessage] = useState('');
+  const [preparing, setPreparing] = useState(false);
   const current = useRef({}), mounted = useRef(true), writeLock = useRef(false), controlSequence = useRef(0), controlSessionId = useRef(crypto.randomUUID());
   const autonomy = useRef(null), autoSavePending = useRef(null), saveAction = useRef(null);
   const jobId = tracking?.jobId || '';
@@ -243,6 +244,11 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
         } : null);
         const next = { ...current.current, detail: info, session: state, snapshot: snap, checkedAt: Date.now() };
         if (info && terminalJobs.has(info.job.status) && !state?.potentially_open) {
+          if (next.saving) {
+            if (committedMapId(info)) toast.success('Đã lưu bản đồ.');
+            else if (info.job.status === 'SUCCEEDED') toast.warning('Chưa xác nhận được bản đồ đã lưu', 'Kiểm tra mã bản đồ trong chi tiết nhiệm vụ.');
+            else toast.error('Nhiệm vụ lưu bản đồ chưa hoàn tất', jobLabels[info.job.status]);
+          }
           next.saving = false; setSaving(false);
           writeTracking('mapping', { ...readTracking('mapping'), jobId, robotId, saving: false });
         }
@@ -287,7 +293,7 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
     if (value?.floorId) setFloorId(value.floorId);
     if (value?.workflowId) setWorkflowId(value.workflowId);
     if (value?.mapName) setMapName(value.mapName);
-    setActionError(null);
+    setSaveUnconfirmed(false);
     setTracking(value); writeTracking('mapping', value); setUncertain(false);
     if(value?.jobId)setSetupOpen(false);
   };
@@ -306,11 +312,18 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
   const create = async e => {
     e.preventDefault();
     if (writeLock.current || !operator || activeJob || !ready || uncertain) return;
-    writeLock.current = true; setBusy(true); setActionError(null);
+    writeLock.current = true; setBusy(true);
     try {
       const result = await post('/api/v1/mapping-jobs', { workflowId, robotId, floorId, mapName: mapName.trim() }, { retry: false });
+      if (!result?.jobId) throw Error('Máy chủ chưa trả mã nhiệm vụ quét.');
       track({ jobId: result.jobId, robotId, floorId, workflowId, mapName: mapName.trim() });
-    } catch (e) { setActionError(e); if (!e.status || e.name === 'TimeoutError' || e.status >= 500) setUncertain(true); setRevision(v => v + 1); }
+      toast.success('Đã tạo nhiệm vụ quét.', 'Theo dõi phiên để xem robot bắt đầu quét.');
+    } catch (e) {
+      if (!e.status || e.name === 'TimeoutError' || e.status >= 500) {
+        setUncertain(true); toast.warning('Chưa xác nhận tạo nhiệm vụ quét', friendlyError(e));
+      } else toast.error('Không tạo được nhiệm vụ quét', e.message || friendlyError(e));
+      setRevision(v => v + 1);
+    }
     finally { writeLock.current = false; setBusy(false); }
   };
   const sendZeroVelocity = (id, sessionId) => post(`${jobPath(id)}/mapping-control`, {
@@ -326,7 +339,7 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
     const completedRun = finishedRunId || (retrySave && priorEvent ? tracking.saveRunId : null);
     const eligibility = { ...state, saving: retrySave ? false : state.saving };
     if (mappingSaveBlock(eligibility, completedRun)) return;
-    writeLock.current = true; setBusy(true); setActionError(null); setSaving(true); state.saving = true;
+    writeLock.current = true; setBusy(true); setSaveUnconfirmed(false); setSaving(true); state.saving = true;
     const event = priorEvent || { eventId: crypto.randomUUID(), eventType: 'MAPPING_SAVE_REQUESTED', correlationKey: sessionId, occurredAt: new Date().toISOString(), data: {} };
     const next = { ...tracking, saving: true, saveEvent: event, saveRunId: completedRun }; setTracking(next); writeTracking('mapping', next);
     try {
@@ -336,20 +349,24 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
       // An explicit retry reuses the entire event, including occurredAt, as BE
       // checks payload equality before accepting a duplicate eventId.
       await post(`${jobPath(state.jobId)}/events`, event, { timeoutMs: 30000, retry: false });
-    } catch (e) { setActionError(e); /* Keep controls locked until the server outcome is known. */ }
+    } catch (e) {
+      setSaveUnconfirmed(true);
+      toast.warning('Chưa xác nhận yêu cầu lưu bản đồ', friendlyError(e));
+      // Keep controls locked until the server outcome is known.
+    }
     finally { writeLock.current = false; if (mounted.current) { setBusy(false); setRevision(v => v + 1); } }
   };
   saveAction.current = save;
   const prepare = async () => {
     if (writeLock.current || activeJob || !operator) return;
-    writeLock.current = true; setBusy(true); setActionError(null); setPrepareMessage('Đang kiểm tra quy trình quét trên BE…');
+    writeLock.current = true; setBusy(true); setPreparing(true);
     try {
       const response = await fetch('/robot-console/mapping-workflow.json');
       if (!response.ok) throw Error('Không tải được mẫu quy trình quét.');
       const id = await prepareMappingWorkflow({ request, post, definition: await response.json() });
-      setWorkflowId(id); reload(); setPrepareMessage('Quy trình quét và lưu map đã sẵn sàng. Thao tác này chưa tạo nhiệm vụ hoặc di chuyển robot.');
-    } catch (e) { setActionError(e); setPrepareMessage('Chưa hoàn tất chuẩn bị quy trình. Tải lại danh mục trước khi thử lại.'); }
-    finally { writeLock.current = false; if (mounted.current) setBusy(false); }
+      setWorkflowId(id); reload(); toast.success('Quy trình quét và lưu bản đồ đã sẵn sàng.');
+    } catch (e) { toast.error('Chưa hoàn tất chuẩn bị quy trình', e.message || friendlyError(e)); }
+    finally { writeLock.current = false; if (mounted.current) { setBusy(false); setPreparing(false); } }
   };
   const startAutonomy = () => {
     if (busy || writeLock.current || autoOwned) return;
@@ -358,7 +375,7 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
       const seconds = Number(autoSeconds);
       if (seconds > maxAutoSeconds) throw Error(`Cấu hình Pi chỉ cho tự quét tối đa ${maxAutoSeconds} giây.`);
       autonomy.current.start({ jobId, sessionId: session?.mapping_session_id }, seconds, session?.autonomy?.exploration_mode === 'frontier' ? false : autoReturn, autoSave);
-    } catch (e) { setAutoMessage(e.message); }
+    } catch (e) { toast.error('Không bắt đầu được tự quét', e.message); }
   };
   const stopAutonomy = async () => {
     const sessionId = session?.mapping_session_id;
@@ -374,8 +391,16 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
       } finally {
         await sendZeroVelocity(jobId, sessionId);
       }
-      if (mounted.current) setAutoMessage('Đã gửi yêu cầu dừng tự quét. Đang chờ trạng thái từ Pi.');
-    } catch (e) { if (mounted.current) setAutoMessage('Chưa xác nhận Pi dừng: ' + e.message); }
+      if (mounted.current) {
+        setAutoMessage('Đang chờ trạng thái dừng từ Pi.');
+        toast.info('Đã gửi yêu cầu dừng tự quét.');
+      }
+    } catch (e) {
+      if (mounted.current) {
+        setAutoMessage('Chưa xác nhận Pi dừng: ' + e.message);
+        toast.warning('Chưa xác nhận Pi dừng', e.message);
+      }
+    }
     finally { writeLock.current = false; if (mounted.current) setBusy(false); }
   };
   const mapId = committedMapId(detail);
@@ -405,7 +430,7 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
       {saving && tracking?.saveEvent && <button type="button" disabled={busy || autonomy.current.active || !!mappingSaveBlock({ ...current.current, saving: false }, tracking.saveRunId)} onClick={() => save(true)}>Gửi lại yêu cầu lưu đã tạo</button>}
     </div>
     {activeJob && !saving && saveBlock && <p className="ro-help">{saveBlock}</p>}
-    {saving && <p className="ro-muted" role="status">{actionError
+    {saving && <p className="ro-muted" role="status">{saveUnconfirmed
       ? 'Chưa xác nhận được yêu cầu lưu. Có thể gửi lại cùng yêu cầu khi phiên vẫn đang quét.'
       : 'Đang chờ máy chủ xác nhận lưu bản đồ.'}</p>}
   </section>;
@@ -423,13 +448,12 @@ export default function LiveMapping({ onMapSaved, embedded = false }) {
           <Picker label="Quy trình quét đã phát hành" value={workflowId} onChange={setWorkflowId} items={catalog.workflows} idKey="workflowId" nameKey="workflowName" empty="Chưa có quy trình quét phù hợp" />
         </div></fieldset><div className="ro-actions"><button type="submit" className="primary" disabled={busy || loading || !!activeJob || !ready || snapshot?.robot?.status !== 'IDLE' || !robotId || !floorId || !workflowId || !mapName.trim() || uncertain}>Tạo nhiệm vụ quét</button>{robotId && <small>{ready ? (snapshot.robot?.status === 'IDLE' ? 'Robot sẵn sàng' : 'Robot đang có công việc hoặc chưa rảnh') : 'Chưa có Pi sẵn sàng kết nối'}</small>}</div></form>
         {!loading && (!catalog.robots.length || !catalog.floors.length || !catalog.workflows.length) && <p className="ro-help">Cần robot đã đăng ký, tầng đang hoạt động và quy trình quét đã phát hành. Kiểm tra mục Trạng thái robot, Danh mục bệnh viện và Quản lý quy trình.</p>}
-        <div className="ro-actions"><button type="button" disabled={busy || !!activeJob} onClick={prepare}>Chuẩn bị quy trình quét và lưu</button></div>{prepareMessage && <p role="status">{prepareMessage}</p>}
+        <div className="ro-actions"><button type="button" disabled={busy || !!activeJob} onClick={prepare}>{preparing ? 'Đang chuẩn bị quy trình quét…' : 'Chuẩn bị quy trình quét và lưu'}</button></div>
         {uncertain && <p className="ro-error">Chưa xác nhận được việc tạo nhiệm vụ. Tải lại danh sách bên dưới và chọn nhiệm vụ đã tạo; không gửi lặp lại.</p>}
         <details className="ro-details"><summary>Tiếp tục phiên quét trước</summary><div className="ro-actions"><Field label="Tiếp tục theo dõi phiên quét"><select value={jobId} disabled={busy || autoOwned} onChange={e => { const value = recent.find(j => j.jobId === e.target.value); if (value) track({ jobId: value.jobId, robotId, floorId: value.inputJson.floor_id, mapName: value.inputJson.map_name, workflowId: value.workflowId }); }}><option value="">Chọn phiên quét gần đây</option>{jobId && !recent.some(j => j.jobId === jobId) && <option value={jobId}>Phiên đang theo dõi</option>}{recent.map(j => <option key={j.jobId} value={j.jobId}>{j.inputJson.map_name} · {new Date(j.queuedAt).toLocaleString('vi-VN')}</option>)}</select></Field></div><ErrorNotice error={recentError} /></details>
         </div>
        </details>
       <ErrorNotice error={error} />
-      <ErrorNotice error={actionError} />
       <div className="ro-session-bar">
         <div className="ro-session-meta"><span><ScanIcon name="robot" /><strong>{catalog.robots.find(r => r.robotId === robotId)?.robotName || 'Chưa chọn robot'}</strong></span><span><ScanIcon name="layers" />{catalog.floors.find(f => f.floorId === floorId)?.floorName || 'Chưa chọn tầng'}</span><span className={'ro-connection ' + (ready && !error ? 'is-ready' : '')}><i />{ready && !error ? 'Robot đã kết nối' : robotId ? 'Chờ kết nối robot' : 'Chưa có kết nối'}</span></div>
         <div className="ro-actions ro-session-actions"><button disabled={busy || autonomy.current.active} onClick={() => { reload(); setRevision(v => v + 1); }}><ScanIcon name="refresh" />Tải lại trạng thái</button>{jobId && !activeJob && <button disabled={busy} onClick={() => {track(null);setSetupOpen(true);}}>Thiết lập phiên mới</button>}</div>

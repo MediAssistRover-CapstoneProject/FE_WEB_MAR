@@ -570,7 +570,7 @@ try {
   await expect(review).toContainText('3 điểm · 3 vòng');
   await review.getByRole('button', { name: 'Xác nhận bắt đầu', exact: true }).click();
   await expect(page.locator('.pt-pending')).toBeVisible();
-  await expect(page.locator('.pt-page')).toContainText('Cannot reach the MediAssistRover API');
+  await expect(page.locator('.mar-toast-error').filter({ hasText: 'Cannot reach the MediAssistRover API' })).toBeVisible();
   assert.equal(schedules.length, 1, 'The server accepted the first dispatch before the response was lost');
   await page.locator('.pt-pending').getByRole('button', { name: 'Kiểm tra lượt gửi', exact: true }).click();
   await expect.poll(() => schedules[0]?.status).toBe('ACTIVE');
@@ -844,7 +844,7 @@ try {
   modernBackend = false;
   await page.reload();
   await page.locator('.pt-pending').getByRole('button', { name: 'Kiểm tra lượt gửi' }).click();
-  await expect(page.locator('.pt-page')).toContainText('Route not found');
+  await expect(page.locator('.mar-toast-error').filter({ hasText: 'Route not found' })).toBeVisible();
   assert.equal(schedules.length, 1, 'A missing lookup during recovery must not create a legacy schedule');
   modernBackend = true;
   await page.locator('.pt-pending').getByRole('button', { name: 'Kiểm tra lượt gửi' }).click();
@@ -948,6 +948,9 @@ try {
   await firstRoute.getByLabel('Điểm đến 1').selectOption(endpoints[0].endpointId);
   await firstRoute.getByLabel('Hoạt động tại điểm 1').selectOption('PATROL_FALL');
   await firstRoute.getByRole('button', { name: 'Tạo & phát hành tuyến' }).click();
+  const publishedToast = page.locator('.mar-toast-success').filter({ hasText: 'Đã phát hành tuyến tuần tra' });
+  await expect(publishedToast).toBeVisible();
+  await publishedToast.getByRole('button', { name: 'Đóng thông báo', exact: true }).click();
   await expect(library.locator('button[aria-pressed="true"]')).toContainText('Tuần tra sảnh chính');
   await expect(page.locator('.pt-route-detail')).toContainText(endpoints[0].endpointName);
   await expect(page).toHaveURL(new RegExp(`workflowId=${savedRoutes[0].workflow.workflowId}`));
@@ -966,7 +969,6 @@ try {
   await expect(page.locator('.pt-route-detail')).toContainText('Tuần tra sảnh chính');
   await library.getByLabel('Tìm tuyến tuần tra').fill('');
 
-  await page.getByRole('button', { name: 'Ẩn thông báo' }).click();
   await expect(page.locator('.pt-route-detail')).toContainText('Tuần tra sảnh chính');
   await page.screenshot({ path: `${output}/routes-desktop.png` });
   await page.setViewportSize({ width: 390, height: 844 });

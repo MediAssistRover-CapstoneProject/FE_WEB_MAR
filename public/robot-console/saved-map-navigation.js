@@ -244,6 +244,10 @@
       workflow: null, template: null, pending: null, job: null, request: null, dragging: null,seed:null,
       zones:[],zoneEditing:null,zonePoints:[],zoneSyncAt:0,zoneAck:null,route:[],seedEndpointId:'',pickSeed:false,placingEndpoint:false,launchSession:null};
     const say = (message, error = false) => { $('navAction').textContent = message; $('navAction').classList.toggle('nav-error', error); };
+    const announce = (tone, title, detail) => {
+      if (options.onResult?.(tone, title, detail)) say('');
+      else say([title, detail].filter(Boolean).join(' '), tone === 'error');
+    };
     const active = () => state.pending && !state.pending.done;
     let endpointRequestSerial=0;
     function persist() {
@@ -377,10 +381,13 @@
         $('navRouteList').append(li);
       });
     }
-    async function mutate(operation) {
+    async function mutate(operation, failureTitle) {
       if (state.busy) return;
       state.busy = true; controls();
-      try { await operation(); } catch (error) { say(error.message, true); }
+      try { await operation(); } catch (error) {
+        if (failureTitle) announce('error', failureTitle, error.message);
+        else say(error.message, true);
+      }
       finally { state.busy = false; controls(); }
     }
     function endpointBody() {
@@ -535,7 +542,7 @@
         z.active=saved.active;
         await zones(z.zoneId);$('navZones').onchange();
         for(const [id,value] of Object.entries(draft))$(id).value=value;zoneDraft(true);
-        say('BE đã '+(enabled?'bật':'tắt')+' zone '+z.zoneCode+'. Chờ Pi ACK profile mới trước MOVE.');
+        announce('success', 'BE đã '+(enabled?'bật':'tắt')+' zone '+z.zoneCode+'.', 'Chờ Pi ACK profile mới trước MOVE.');
       }catch(e){$('navZoneActive').checked=z.active;zoneDraft();throw e;}
     }
     async function loadMap() {
@@ -595,16 +602,19 @@
     async function copyText(id){
       const text=$(id).value??$(id).textContent;
       if(!state.launchSession||Date.parse(state.launchSession.expiresAt)<=Date.now())return;
+      $('navCopyStatus').textContent='';
       try{
         if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);
         else{
           const field=document.createElement('textarea');field.value=text;field.style.position='fixed';field.style.opacity='0';host.append(field);field.select();
           const copied=document.execCommand('copy');field.remove();if(!copied)throw Error('Copy unavailable');
         }
-        $('navCopyStatus').textContent=id==='navSessionId'?'Đã sao chép ID phiên.':'Đã sao chép lệnh chạy Pi.';
+        const message=id==='navSessionId'?'Đã sao chép ID phiên.':'Đã sao chép lệnh chạy Pi.';
+        if(!options.onResult?.('success',message))$('navCopyStatus').textContent=message;
       }catch(_){
         if($(id).select)$(id).select();else{const range=document.createRange();range.selectNodeContents($(id));const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);}
-        $('navCopyStatus').textContent='Nội dung đã được chọn. Nhấn Ctrl+C để sao chép.';
+        const message='Nội dung đã được chọn. Nhấn Ctrl+C để sao chép.';
+        if(!options.onResult?.('warning','Không sao chép tự động được.',message))$('navCopyStatus').textContent=message;
       }
     }
     $('navCopySession').onclick=()=>copyText('navSessionId');
@@ -672,22 +682,28 @@
       if(request.serviceRequestId!==p.requestId)throw Error('BE trả yêu cầu khác yêu cầu đang theo dõi.');
       state.request = request;
       if (jobs.some(j => j.serviceRequestId !== p.requestId)) throw Error('BE trả job khác request đang theo dõi.');
-      const job = jobs[0]; let detail = null;
+      const job = jobs[0]; let detail = null, finishedNow = false;
       if (job) {
         detail = await api('/api/v1/jobs/' + job.jobId);
         if (detail.job.serviceRequestId !== p.requestId) throw Error('Chi tiết job khác request đang theo dõi.');
         if(p.body.robotId&&detail.job.robotId&&detail.job.robotId!==p.body.robotId)throw Error('Job khác robot của phiên đã chọn; kiểm tra BE trước khi tiếp tục.');
         if (detail.job.robotId) state.robotId = detail.job.robotId;
         state.job=detail.job;
-        if (TERMINAL.has(detail.job.status)) { p.done = true; p.retryable = false; persist(); }
+        if (TERMINAL.has(detail.job.status)) { finishedNow = !p.done; p.done = true; p.retryable = false; persist(); }
         else if (detail.job.status === 'RECOVERY_REQUIRED') say('Job cần khôi phục. Không tạo thêm MOVE; xem errorCode và bằng chứng dừng trong chi tiết.', true);
-      } else if (['CANCELLED', 'FAILED', 'COMPLETED'].includes(request.status)) { p.done = true; p.retryable = false; persist(); }
+      } else if (['CANCELLED', 'FAILED', 'COMPLETED'].includes(request.status)) { finishedNow = !p.done; p.done = true; p.retryable = false; persist(); }
       $('navReceipt').textContent = JSON.stringify({request, job: detail?.job ?? null, steps: detail?.steps ?? []}, null, 2);
       if(p.kind==='ROUTE'){
         const rows=(detail?.steps||[]).filter(s=>/^MOVE_\d+$/.test(s.stepCodeSnapshot)).sort((a,b)=>a.stepCodeSnapshot.localeCompare(b.stepCodeSnapshot));
         $('navRouteProgress').textContent=rows.length?rows.map(s=>{const i=Number(s.stepCodeSnapshot.slice(5))-1,e=state.endpoints.find(e=>e.endpointId===p.body.endpointIds[i]);return (i+1)+'. '+(e?.endpointCode||'endpoint')+': '+s.status;}).join(' → '):'Đã gửi tuyến; chờ BE tạo/dispatch job.';
       }
-      if (p.done) say('Yêu cầu ' + p.requestId + ' · Job ' + (detail?.job.status ?? request.status) + (detail?.job.errorCode ? ' · ' + detail.job.errorCode : ''));
+      const status = detail?.job.status ?? request.status;
+      if (p.done) say('Yêu cầu ' + p.requestId + ' · Job ' + status + (detail?.job.errorCode ? ' · ' + detail.job.errorCode : ''));
+      if (finishedNow) {
+        if (status === 'SUCCEEDED' || status === 'COMPLETED') options.onResult?.('success', 'Robot đã hoàn tất dẫn đường.');
+        else if (status === 'CANCELLED') options.onResult?.('info', 'Đã hủy yêu cầu dẫn đường.');
+        else options.onResult?.('error', 'Robot chưa hoàn tất dẫn đường', 'Xem kết quả dẫn đường để kiểm tra.');
+      }
       controls();
     }
     let streamController=null,streamGeneration=-1,streamLastAt=-Infinity,streamRetryAt=0;
@@ -756,7 +772,7 @@
         await api('/api/v1/admin/workflows/' + id + '/validate', {method: 'POST', body: {}});
         await api('/api/v1/admin/workflows/' + id + '/publish', {method: 'POST', body: {}});
       }
-      await requireWorkflow(id); say('Workflow MOVE đã sẵn sàng: ' + id + '. Chưa tạo job hay di chuyển robot.');
+      await requireWorkflow(id); announce('success', 'Quy trình dẫn đường đã sẵn sàng.');
     }
     async function move() {
       if(active()&&state.pending.kind==='ROUTE')throw Error('Tiếp tục hoặc hủy tuyến đang theo dõi trước.');
@@ -796,7 +812,7 @@
         const request = await api('/api/v1/service-requests/' + pending.requestId);
         if (request.status === 'DRAFT') await api('/api/v1/service-requests/' + pending.requestId + '/submit', {method: 'POST', body: {}});
         pending.retryable = false; persist();
-        say('Đã gửi yêu cầu ' + pending.requestId + '. BE phân công robot và dispatch step MOVE; đang chờ phản hồi Pi.');
+        announce('info', 'Đã gửi yêu cầu dẫn đường.', 'Đang chờ phản hồi từ Pi.');
         await trackRequest(); await snapshot();
       } catch (error) {
         if(!pending.requestId&&error.status>=400&&error.status<500&&error.status!==408&&error.status!==429){pending.done=true;pending.retryable=false;}
@@ -837,7 +853,8 @@
           if(!UUID.test(result.request?.serviceRequestId||''))throw Error('BE chưa trả request ID; dùng nút tiếp tục để gửi lại cùng key.');
           pending.requestId=result.request.serviceRequestId;pending.workflowId=result.workflowId;persist();
         }
-        pending.retryable=false;persist();say('Đã gửi tuyến '+pending.body.endpointIds.length+' điểm sau '+((performance.now()-routeStarted)/1000).toFixed(1)+' giây. Đang chờ Pi nhận bước MOVE. Request '+pending.requestId+'.');
+        pending.retryable=false;persist();announce('info','Đã gửi tuyến '+pending.body.endpointIds.length+' điểm.',
+          'Đang chờ Pi nhận lệnh sau '+((performance.now()-routeStarted)/1000).toFixed(1)+' giây chuẩn bị tuyến.');
         await trackRequest();await snapshot();
       }catch(error){
         // A definitive validation/auth conflict created no route. Release the
@@ -850,7 +867,7 @@
     $('navRouteAdd').onclick=()=>{if(state.busy||active())return;const e=selected();if(!e?.active||!e.accessible||state.route.length>=20)return;state.route.push(e.endpointId);renderRoute();controls();};
     $('navRouteClear').onclick=()=>{if(state.busy||active())return;state.route=[];renderRoute();controls();};
     $('navRouteSpeed').oninput=controls;
-    $('navRouteRun').onclick=()=>mutate(runRoute);
+    $('navRouteRun').onclick=()=>mutate(runRoute,'Chưa xác nhận được yêu cầu chạy tuyến');
 
     $('navLoad').onclick = () => mutate(loadMap);
     $('navUseSaved').onclick = () => mutate(async () => { const id = options.getSavedMapId(); if (!UUID.test(id)) throw Error('Xem map đã lưu của job ở trên trước.'); $('navMapId').value = id; await loadMap(); });
@@ -874,9 +891,9 @@
     for(const id of ['navZoneCode','navZoneName','navZoneType','navZoneSpeed','navZoneActive'])$(id).addEventListener('input',()=>zoneDraft());
     $('navZonePoints').addEventListener('input',()=>zoneDraft(true));
     $('navZoneUndo').onclick=()=>{state.zonePoints=state.zonePoints.slice(0,-1);zoneDraft();};
-    $('navSaveZone').onclick=()=>mutate(async()=>{const body=zoneBody();if(!body.zoneCode||!body.zoneName)throw Error('Cần mã và tên zone.');const saved=await api('/api/v1/zones'+(state.zoneEditing?'/'+state.zoneEditing.zoneId:''),{method:state.zoneEditing?'PUT':'POST',body});await zones(saved.zoneId);$('navZones').onchange();$('navZoneMode').checked=false;say('Đã lưu zone. Chờ Pi ACK profile mới khi rảnh trước khi thử MOVE.');});
-    $('navZoneActive').onchange=()=>{if(state.zoneEditing)return mutate(()=>setSavedZoneActive($('navZoneActive').checked));zoneDraft();};
-    $('navToggleZone').onclick=()=>mutate(async()=>{const z=state.zoneEditing;if(!z)throw Error('Chọn zone trước.');await setSavedZoneActive(!z.active);});
+    $('navSaveZone').onclick=()=>mutate(async()=>{const body=zoneBody();if(!body.zoneCode||!body.zoneName)throw Error('Cần mã và tên zone.');const saved=await api('/api/v1/zones'+(state.zoneEditing?'/'+state.zoneEditing.zoneId:''),{method:state.zoneEditing?'PUT':'POST',body});await zones(saved.zoneId);$('navZones').onchange();$('navZoneMode').checked=false;announce('success','Đã lưu zone.', 'Chờ Pi ACK profile mới khi rảnh trước khi thử MOVE.');},'Chưa lưu được vùng');
+    $('navZoneActive').onchange=()=>{if(state.zoneEditing)return mutate(()=>setSavedZoneActive($('navZoneActive').checked),'Chưa cập nhật được vùng');zoneDraft();};
+    $('navToggleZone').onclick=()=>mutate(async()=>{const z=state.zoneEditing;if(!z)throw Error('Chọn zone trước.');await setSavedZoneActive(!z.active);},'Chưa cập nhật được vùng');
     $('navSavePoint').onclick = () => mutate(async () => {
       if (active()) throw Error('Không sửa endpoint trong khi yêu cầu đang chạy.');
       const body = endpointBody(); if (!body.endpointCode || !body.endpointName) throw Error('Cần mã và tên endpoint.');
@@ -884,32 +901,32 @@
       const existing = state.editing;
       const saved = await api('/api/v1/endpoints' + (existing ? '/' + existing.endpointId : ''), {method: existing ? 'PUT' : 'POST', body});
       await endpoints(saved.endpointId); $('navEndpoints').onchange();
-      say('Đã lưu endpoint ' + saved.endpointId + '. Chưa gửi MOVE; Nav2 sẽ kiểm tra khả năng đi tới khi chạy.');
-    });
+      announce('success', 'Đã lưu điểm đích.', saved.endpointName || 'Nav2 sẽ kiểm tra khả năng đi tới khi chạy.');
+    }, 'Chưa lưu được điểm đích');
     $('navActivate').onclick = () => mutate(async () => {
       if (options.isMappingActive()) throw Error('Kết thúc phiên quét trước khi đổi map active.');
       await api('/api/v1/maps/' + mapId() + '/activate', {method: 'POST', body: {}});
-      await loadMap(); say('Map đã ACTIVE trên BE. Cần gán map và nạp vào Pi trước khi chạy.');
-    });
+      await loadMap(); announce('success', 'Đã kích hoạt bản đồ.', 'Gán bản đồ và nạp vào Pi trước khi chạy.');
+    }, 'Chưa xác nhận kích hoạt bản đồ');
     $('navAssign').onclick = () => mutate(async () => {
       if (options.isMappingActive()) throw Error('Kết thúc phiên quét trước khi gán map.');
       state.robotId = options.getRobotId().trim(); const id = robotId();
       const current = await api('/api/v1/robots/' + id + '/snapshot');
       if (current.activeJobId) throw Error('Robot còn job đang chạy/khôi phục. Chưa đổi map.');
       await api('/api/v1/robots/'+id+'/navigation-session',{method:'POST',body:{mapId:mapId(),durationSec:7200}});
-      await snapshot();say('Đã mở phiên map tạm. Chạy lệnh Pi bên trên, rồi chọn vị trí khởi tạo hoặc tìm toàn cục.');
-    });
+      await snapshot();announce('success', 'Đã mở phiên bản đồ.', 'Chạy lệnh Pi bên trên rồi chọn vị trí khởi tạo.');
+    }, 'Chưa xác nhận mở phiên bản đồ');
     $('navNormalize').onclick=()=>mutate(async()=>{
       const copy=await api('/api/v1/maps/'+mapId()+'/navigation-copy',{method:'POST',body:{}});
-      $('navMapId').value=copy.mapId;await loadMap();say('Đã tạo bản map có ngưỡng unknown đúng và sao chép endpoint. Kích hoạt map mới trước khi mở phiên.');
-    });
+      $('navMapId').value=copy.mapId;await loadMap();announce('success', 'Đã tạo bản đồ tương thích dẫn đường.', 'Kích hoạt bản đồ mới trước khi mở phiên.');
+    }, 'Chưa xác nhận bản đồ tương thích');
     $('navCloseSession').onclick=()=>mutate(async()=>{
       const expected=state.snapshot?.navigationSession?.sessionId,current=await snapshot(),session=current.navigationSession;
       if(!session?.sessionId||session.sessionId!==expected)throw Error('Phiên robot đã thay đổi. Kiểm tra lại phiên trước khi đóng.');
       if(current.activeJobId)throw Error('Robot còn công việc đang chạy hoặc cần phục hồi; chưa đóng phiên.');
       await api('/api/v1/robots/'+robotId()+'/navigation-session/close',{method:'POST',body:{sessionId:session.sessionId}});
-      await snapshot();say('Đã đóng phiên. Dừng terminal navigation; robot.zsh run bình thường vẫn dùng cấu hình quét map ban đầu.');
-    });
+      await snapshot();announce('success', 'Đã đóng phiên.', 'Dừng tiến trình navigation trên Pi khi kết thúc sử dụng.');
+    }, 'Chưa xác nhận đóng phiên');
     $('navRecheck').onclick=()=>mutate(async()=>{
       if(!state.meta)await loadMap();
       await snapshot();await trackRequest(true);
@@ -962,19 +979,19 @@
       }
       await api('/api/v1/robots/'+robotId()+'/navigation-session/initialization',{method:'POST',body:{sessionId:session.sessionId,mode,...(mode==='SEED'?seed:{})}});
       if(mode==='GLOBAL')clearSeed();
-      state.snapshot=null;state.remembered=null;state.livePose=null;state.zoneAck=null;state.zoneSyncAt=-Infinity;draw();await snapshot();say('Đã yêu cầu khởi tạo. Chờ robot xác minh vị trí trước khi di chuyển.');
+      state.snapshot=null;state.remembered=null;state.livePose=null;state.zoneAck=null;state.zoneSyncAt=-Infinity;draw();await snapshot();announce('info','Đã yêu cầu khởi tạo.', 'Chờ robot xác minh vị trí trước khi di chuyển.');
     }
-    $('navSendSeed').onclick=()=>mutate(()=>initialize('SEED'));
-    $('navGlobal').onclick=()=>mutate(()=>initialize('GLOBAL'));
-    $('navPrepare').onclick = () => mutate(prepareWorkflow);
-    $('navMove').onclick = () => mutate(move);
+    $('navSendSeed').onclick=()=>mutate(()=>initialize('SEED'),'Chưa xác nhận yêu cầu khởi tạo vị trí');
+    $('navGlobal').onclick=()=>mutate(()=>initialize('GLOBAL'),'Chưa xác nhận yêu cầu khởi tạo vị trí');
+    $('navPrepare').onclick = () => mutate(prepareWorkflow,'Chưa chuẩn bị được quy trình dẫn đường');
+    $('navMove').onclick = () => mutate(move,'Chưa xác nhận được yêu cầu dẫn đường');
     $('navCancel').onclick = () => mutate(async () => {
       if (!state.pending?.requestId || state.pending.done) throw Error('Chưa có yêu cầu đang chạy để hủy.');
       await api('/api/v1/service-requests/' + state.pending.requestId + '/cancel', {method: 'POST', body: {reason: 'Người vận hành hủy dẫn đường từ trang map'}});
       state.pending.retryable = false; persist();
-      say('BE đã nhận yêu cầu hủy. Chờ job/Pi xác nhận dừng; không coi HTTP thành công là robot đã dừng.');
+      announce('info','BE đã nhận yêu cầu hủy.', 'Chờ Pi xác nhận dừng.');
       await trackRequest();
-    });
+    }, 'Chưa xác nhận yêu cầu hủy dẫn đường');
     $('navRefresh').onclick = () => mutate(async () => {
       mapId(); await endpoints(selected()?.endpointId||'');await trackRequest(); const current=await snapshot();await syncZoneStatus(current,state.generation,robotId(),true);
       clearTimeout(state.timer); state.timer = setTimeout(() => poll(state.generation), 1000);

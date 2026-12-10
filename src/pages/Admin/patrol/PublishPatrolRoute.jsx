@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { patrolApi } from '../../../features/patrol/patrolApi.js';
 import { endpointAvailable, patrolDraftErrors, patrolTemplateErrors, patrolTemplateInputs, SENSING_OPTIONS } from '../../../features/patrol/patrolModel.js';
 import { Button, Icon, Modal } from '../../../shared/ui/WorkspaceControls.jsx';
+import { toast } from '../../../shared/notifications/toast.js';
 import { API_BASE_URL } from '../../../shared/api/client.js';
 import { getSession } from '../../../shared/session/session.js';
 import NamedPatrolFields from './NamedPatrolFields.jsx';
@@ -91,10 +92,11 @@ export default function PublishPatrolRoute({ catalog, onClose, onCreated,
       const result = await patrolApi.createRoute(current.body, { headers: { 'Idempotency-Key': current.key } });
       if (!result?.routeId || !result.workflowId) throw new Error('Máy chủ chưa xác nhận mã tuyến đã lưu.');
       recordAttempt(null);
-      onCreated({ routeId: result.routeId, workflowId: result.workflowId, message: `Đã lưu tuyến tuần tra “${result.name || current.body.name}”.` });
+      onCreated({ routeId: result.routeId, workflowId: result.workflowId });
+      toast.success('Đã lưu tuyến tuần tra', result.name || current.body.name);
     } catch (cause) {
       if (cause.status >= 400 && cause.status < 500 && ![408, 429].includes(cause.status)) recordAttempt(null);
-      setErrors([cause.message]);
+      toast.error('Không thể lưu tuyến tuần tra', cause.message);
     } finally {
       lock.current = false; setBusy(false);
     }
@@ -118,11 +120,12 @@ export default function PublishPatrolRoute({ catalog, onClose, onCreated,
         })),
       });
       if (!result?.workflowId) throw new Error('Máy chủ chưa trả mã tuyến.');
-      onCreated({ workflowId: result.workflowId, message: 'Đã lưu và phát hành tuyến tuần tra.' });
+      onCreated({ workflowId: result.workflowId });
+      toast.success('Đã phát hành tuyến tuần tra', draft.name.trim());
     } catch (error) {
       const unknown = !error.status || error.status >= 500;
       setUncertain(unknown);
-      setErrors([error.message + (unknown ? ' Đóng hộp thoại để kiểm tra danh sách tuyến đã phát hành trước khi gửi lại.' : '')]);
+      toast.error('Không thể phát hành tuyến tuần tra', error.message);
     } finally { lock.current = false; setBusy(false); }
   }
 
@@ -202,6 +205,7 @@ export default function PublishPatrolRoute({ catalog, onClose, onCreated,
           </div>
         </>}
         {attempt && <p className="pt-notice" role="status">Lượt lưu đang chờ xác nhận. Kiểm tra lại để nhận kết quả cho cùng tuyến.</p>}
+        {uncertain && <p className="pt-notice" role="status">Kiểm tra danh sách tuyến đã phát hành trước khi gửi lại.</p>}
         {errors.length > 0 && <div className="pt-alert" role="alert"><ul>{errors.map((error, index) => <li key={index}>{error}</li>)}</ul></div>}
       </div>
       <footer className="pt-dialog-footer">

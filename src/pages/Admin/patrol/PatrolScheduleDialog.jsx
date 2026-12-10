@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { allPatrolPages, patrolApi } from '../../../features/patrol/patrolApi.js';
 import { jobStatus, patrolCheckpointLabel, scheduleTime } from '../../../features/patrol/patrolModel.js';
 import { Button, Modal } from '../../../shared/ui/WorkspaceControls.jsx';
+import { toast } from '../../../shared/notifications/toast.js';
 import './patrolRunDetails.css';
 
 const statuses = { ACTIVE: 'Đang kích hoạt', PAUSED: 'Tạm dừng', RETIRED: 'Đã ngừng sử dụng' };
@@ -81,22 +82,23 @@ export default function PatrolScheduleDialog({ scheduleId, retiring, writable, c
   }, [scheduleId, revision]);
 
   const canRetire = writable && retiring && ['PAUSED', 'ACTIVE'].includes(schedule?.status) && reason.trim().length >= 5;
+  const retired = () => { toast.success('Đã ngừng sử dụng lịch tuần tra'); onRetired(); };
   const retire = async () => {
     if (lock.current || !canRetire) return;
     lock.current = true; setBusy(true); setError('');
     try {
       const result = await patrolApi.retireSchedule(scheduleId, reason.trim());
       if (result?.scheduleId !== scheduleId || result.status !== 'RETIRED') throw new Error('Chưa xác nhận được trạng thái lịch.');
-      onRetired();
+      retired();
     } catch (cause) {
       // A timeout can follow a successful retirement. Read the record before offering another write.
       try {
         const latest = await patrolApi.getSchedule(scheduleId);
         if (latest?.scheduleId !== scheduleId) throw new Error();
-        if (latest.status === 'RETIRED') { onRetired(); return; }
+        if (latest.status === 'RETIRED') { retired(); return; }
         setSchedule(latest);
-      } catch { setSchedule(null); }
-      setError(cause.message);
+      } catch { setSchedule(null); setError('Chưa đọc được trạng thái lịch.'); }
+      toast.error('Không thể ngừng lịch tuần tra', cause.message);
     } finally { lock.current = false; setBusy(false); }
   };
 

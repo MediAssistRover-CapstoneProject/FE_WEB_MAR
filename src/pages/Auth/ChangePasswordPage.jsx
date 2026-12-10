@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { changePassword } from '../../features/auth/authApi.js';
 import { logoutSession } from '../../features/auth/logoutSession.js';
 import { clearSession } from '../../shared/session/session.js';
+import { clearToasts, toast } from '../../shared/notifications/toast.js';
 import { AuthButton, AuthField } from './components/AuthControls.jsx';
 import AuthShell from './components/AuthShell.jsx';
 
@@ -20,8 +21,10 @@ export default function ChangePasswordPage() {
     try {
       await changePassword({ currentPassword, newPassword });
       clearSession();
-      navigate('/login', { replace: true, state: { passwordChanged: true } });
-    } catch (e) { setError(e.message || 'Không đổi được mật khẩu.'); }
+      clearToasts();
+      toast.success('Đã đổi mật khẩu. Hãy đăng nhập lại bằng mật khẩu mới.');
+      navigate('/login', { replace: true });
+    } catch (e) { toast.error('Không đổi được mật khẩu', e.message); }
     finally { lock.current = false; setBusy(false); }
   };
   const signOut = async () => {

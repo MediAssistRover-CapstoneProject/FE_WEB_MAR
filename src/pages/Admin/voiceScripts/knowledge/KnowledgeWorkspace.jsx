@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { toast } from '../../../../shared/notifications/toast.js';
+import { documentPending } from '../../../../features/knowledge/knowledgeDocuments.js';
 import { getSession } from '../../../../shared/session/session.js';
 import { knowledgeError } from '../../../../features/knowledge/knowledgeErrors.js';
 import KnowledgeLibrary from './KnowledgeLibrary.jsx';
@@ -22,21 +24,16 @@ function KnowledgeEditor() {
   const [target, setTarget] = useState(null);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
   const active = useRef(null);
   useEffect(() => () => {
     active.current?.abort();
     active.current = null;
   }, []);
 
-  function clearFeedback() { setError(''); setMessage(''); }
   function open(doc, view = 'status', chunkId = null) {
-    clearFeedback();
     setTarget({ id: doc.id, filename: doc.filename, view, chunkId });
   }
   function back() {
-    clearFeedback();
     setTarget(null);
   }
   async function mutate(request, successMessage, onSuccess) {
@@ -44,27 +41,27 @@ function KnowledgeEditor() {
     const controller = new AbortController();
     active.current = controller;
     setBusy(true);
-    clearFeedback();
     const timer = setTimeout(() => controller.abort(), 95000);
     try {
       const result = await request(controller.signal);
       controller.signal.throwIfAborted();
       onSuccess(result);
       setRevision(value => value + 1);
-      setMessage(successMessage);
+      if (documentPending(result)) toast.info(successMessage, 'Theo dõi trạng thái xử lý trong chi tiết tài liệu.');
+      else toast.success(successMessage);
     } catch (cause) {
-      if (active.current === controller) setError(controller.signal.aborted
-        ? 'Yêu cầu đã hết thời gian chờ. Hãy làm mới để kiểm tra kết quả.' : knowledgeError(cause));
+      if (active.current === controller) {
+        if (controller.signal.aborted) toast.warning('Yêu cầu đã hết thời gian chờ.', 'Làm mới để kiểm tra kết quả.');
+        else toast.error('Không cập nhật được dữ liệu AI.', knowledgeError(cause));
+      }
     } finally {
       clearTimeout(timer);
       if (active.current === controller) { active.current = null; setBusy(false); }
     }
   }
   return <>
-    {message && <p role="status" className="be-success">{message}</p>}
-    {error && <p role="alert" className="be-error">{error}</p>}
     <KnowledgeLibrary visible={!target} revision={revision} busy={busy} mutate={mutate} onOpen={open} />
     {target && <KnowledgeDocumentDetail key={target.id} target={target} revision={revision} busy={busy}
-      error={error} clearFeedback={clearFeedback} mutate={mutate} onOpen={open} onBack={back} />}
+      mutate={mutate} onOpen={open} onBack={back} />}
   </>;
 }

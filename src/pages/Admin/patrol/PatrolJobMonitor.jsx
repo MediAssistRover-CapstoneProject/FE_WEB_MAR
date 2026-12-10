@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { callBackend } from '../../../shared/api/contractRequest.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { restrictedAlertsUrl } from '../../../features/monitoring/monitoringModel.js';
 import { needsRecovery, selectedStep } from '../../../features/operations/liveOperations.js';
 import { patrolApi } from '../../../features/patrol/patrolApi.js';
@@ -175,28 +176,29 @@ export function JobAction({ kind, detail, canAct = true, onClose, onSaved }) {
       const response = await method(detail.job.jobId, explanation);
       const job = kind === 'cancel' ? response : response?.job;
       if (job?.jobId !== detail.job.jobId || !job.status) throw new Error('Phản hồi chưa xác nhận đúng lượt tuần tra.');
-      const confirmation = kind === 'cancel' ? 'Máy chủ đã nhận yêu cầu kết thúc' : 'Máy chủ đã ghi nhận yêu cầu và lý do';
-      receipt = `${confirmation}. ${job.jobCode || detail.job.jobCode || job.jobId} · ${jobStatus(job).label}.`;
+      receipt = `${job.jobCode || detail.job.jobCode || job.jobId} · ${jobStatus(job).label}.`;
       if (kind === 'resume' && patrolHoldSummary(response.patrol).external) receipt += ' Còn yêu cầu tạm dừng từ công việc ưu tiên.';
     } catch (failure) {
-      setError(failure?.message || 'Chưa xác nhận được kết quả thao tác.');
-      setFailureState(submitted ? ([400, 401, 403, 404, 409, 422].includes(failure?.status) ? 'rejected' : 'uncertain') : 'refresh');
+      const rejected = [400, 401, 403, 404, 409, 422].includes(failure?.status);
+      setFailureState(!submitted ? 'refresh' : rejected ? 'rejected' : 'uncertain');
+      toast.error(submitted && !rejected ? 'Chưa xác nhận được yêu cầu' : 'Không thể cập nhật lượt tuần tra', failure?.message);
     } finally {
       locked.current = false;
       setBusy(false);
     }
-    if (receipt) onSaved(receipt);
+    if (receipt) {
+      const title = { suspend: 'Đã gửi yêu cầu tạm dừng', resume: 'Đã gửi yêu cầu tiếp tục', cancel: 'Đã gửi yêu cầu hủy' }[kind];
+      toast.info(title, receipt);
+      onSaved();
+    }
   };
   return <Modal title={copy.title} subtitle={detail.job.jobCode || shortId(detail.job.jobId)} onClose={onClose} busy={busy}>
     <form onSubmit={submit}>
       <div className="pt-form-body"><p className="pt-job-action-copy">{copy.description}</p>
       <label className="pt-field"><span>Lý do <span aria-hidden="true">*</span></span><textarea aria-label="Lý do" autoFocus value={reason} onChange={event => setReason(event.target.value)} disabled={busy || !!failureState} maxLength={1000} required rows={3} placeholder="Ghi lý do thao tác để tiện theo dõi"/></label>
-      {!allowed && !failureState && <p className="pt-alert" role="status">Trạng thái nhiệm vụ đã thay đổi. Hãy tải lại trước khi thao tác.</p>}
-      {error && <div className="pt-alert pt-alert-error" role="alert"><p>{error}</p>
-        {failureState === 'uncertain' && <p>Yêu cầu có thể đã được máy chủ xử lý. Tải lại trạng thái trước khi thao tác tiếp.</p>}
-        {failureState === 'rejected' && <p>Máy chủ đã từ chối yêu cầu. Tải lại để xem trạng thái hiện tại.</p>}
-      </div>}</div>
-      <div className="pt-dialog-footer"><Button disabled={busy} onClick={onClose}>Đóng</Button>{failureState || !allowed ? <Button icon="refresh" tone="primary" onClick={() => onSaved('Đang tải lại trạng thái nhiệm vụ.')} disabled={busy}>Tải lại trạng thái</Button> : <Button type="submit" tone={kind === 'cancel' ? 'danger' : 'primary'} icon={copy.icon} disabled={busy || !reason.trim()}>{busy ? 'Đang gửi yêu cầu…' : copy.button}</Button>}</div>
+       {(!allowed || failureState) && <p className="pt-alert" role="status">{failureState === 'uncertain' ? 'Yêu cầu có thể đã được máy chủ xử lý. Tải lại trạng thái trước khi thao tác tiếp.' : 'Tải lại để xem trạng thái nhiệm vụ hiện tại.'}</p>}
+       {error && <div className="pt-alert pt-alert-error" role="alert"><p>{error}</p></div>}</div>
+       <div className="pt-dialog-footer"><Button disabled={busy} onClick={onClose}>Đóng</Button>{failureState || !allowed ? <Button icon="refresh" tone="primary" onClick={() => onSaved()} disabled={busy}>Tải lại trạng thái</Button> : <Button type="submit" tone={kind === 'cancel' ? 'danger' : 'primary'} icon={copy.icon} disabled={busy || !reason.trim()}>{busy ? 'Đang gửi yêu cầu…' : copy.button}</Button>}</div>
     </form>
   </Modal>;
 }

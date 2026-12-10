@@ -196,7 +196,7 @@ async function checkAdmin() {
   mock.timeoutOnReturn = true;
   await button(page, 'Yêu cầu về sạc').click();
   await confirm(page, 'Xác nhận');
-  await expect(page.locator('.bp-chargers [role="alert"]')).toBeVisible();
+  await expect(page.locator('.mar-toast').filter({ hasText: 'Không xác nhận được yêu cầu về sạc' })).toBeVisible();
   await expect(page.locator('.bp-state')).toHaveText('Đã yêu cầu về sạc');
   await expect(page.locator('.bp-target')).toHaveText(charger.endpointName);
   await expect(button(page, 'Yêu cầu về sạc')).toBeDisabled();

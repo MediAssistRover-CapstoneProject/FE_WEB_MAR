@@ -59,12 +59,18 @@ export async function loadKnowledgeDocuments(signal, request = apiRequest) {
   }
 }
 
-export function documentUploadBody(file) {
-  if (!file || !file.size) throw new Error('Chọn tài liệu có nội dung để tải lên.');
+export function documentFileError(file) {
+  if (!file || !file.size) return 'Chọn tài liệu có nội dung để tải lên.';
   if (!documentFileTypes.split(',').some(extension => file.name.toLowerCase().endsWith(extension))) {
-    throw new Error('Chỉ hỗ trợ PDF, DOCX, DOC, TXT hoặc MD.');
+    return 'Chỉ hỗ trợ PDF, DOCX, DOC, TXT hoặc MD.';
   }
-  if (file.size > 20 * 1024 * 1024) throw new Error('Tệp phải nhỏ hơn hoặc bằng 20 MB.');
+  if (file.size > 20 * 1024 * 1024) return 'Tệp phải nhỏ hơn hoặc bằng 20 MB.';
+  return '';
+}
+
+export function documentUploadBody(file) {
+  const error = documentFileError(file);
+  if (error) throw new Error(error);
   const body = new FormData();
   body.append('file', file);
   return body;

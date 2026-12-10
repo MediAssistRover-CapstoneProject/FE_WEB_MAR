@@ -244,7 +244,7 @@ try {
   await memberForm.getByLabel('Thứ tự ưu tiên').fill('4');
   rejectMemberEdit = true;
   await button(memberForm, 'Lưu thành viên').click();
-  await expect(memberForm.getByRole('alert')).toBeVisible();
+  await expect(page.locator('.mar-toast').filter({ hasText: 'Không lưu được' })).toBeVisible();
   assert.equal(members.find(item => item.endpointGroupId === 'created' && item.endpointId === 'hallway').sequenceNo, 3);
   await button(memberForm, 'Lưu thành viên').click();
   await expect(memberForm).toHaveCount(0);

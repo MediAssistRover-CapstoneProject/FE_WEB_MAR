@@ -1,4 +1,5 @@
 import { confirmAction } from '../../../shared/ui/appDialog.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest } from '../../../shared/api/client.js';
 import { getSession } from '../../../shared/session/session.js';
@@ -65,7 +66,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
   const [zoneRetry, setZoneRetry] = useState(0);
   const [targetCatalog, setTargetCatalog] = useState({ groups: [], members: [], failed: false });
   const [endpoints, setEndpoints] = useState([]), [rooms, setRooms] = useState([]), [imageUrl, setImageUrl] = useState(''), [imageError, setImageError] = useState('');
-  const [error, setError] = useState(''), [notice, setNotice] = useState(''), [saving, setSaving] = useState(false), [loading, setLoading] = useState(true);
+  const [error, setError] = useState(''), [saving, setSaving] = useState(false), [loading, setLoading] = useState(true);
   const [tracingWalls, setTracingWalls] = useState(false);
   const traceRequest = useRef(null);
   const busy = saving || tracingWalls;
@@ -98,7 +99,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     if (entry.revision || draft?.features.length || draft?.rotationDegrees || !imageAngle) return;
     const next = { ...draft, rotationDegrees: imageAngle };
     current.current = next; setDocument(next);
-    setNotice('Đã căn thẳng góc nhìn theo map quét. Lưu nháp để giữ hướng này.');
+    toast.success('Đã căn thẳng góc nhìn theo map quét.', 'Lưu nháp để giữ hướng này.');
   }, [entry, imageAngle, mapId, reload]);
   const outline = opacity > 0 ? displayImage.outline : undefined;
   const source = entry?.source;
@@ -121,7 +122,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
   useEffect(() => { onDirtyChange?.(!!dirty); }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   useEffect(() => {
-    setTracingWalls(false); setNotice('');
+    setTracingWalls(false);
     if (!mapId) { setLoading(false); return; }
     const controller = new AbortController(); let url;
     setLoading(true); setError(''); setImageError(''); setEntry(null); setDocument(null); setImageUrl(''); setPoints([]); setSelectedId(''); setHistory([]); setFuture([]);
@@ -187,7 +188,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     const warn = e => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
-  const change = next => { const previous = current.current, normalized = preserveRoomColors(previous, next); setHistory(h => [...h.slice(-49), previous]); setFuture([]); current.current = normalized; setDocument(normalized); setNotice(''); };
+  const change = next => { const previous = current.current, normalized = preserveRoomColors(previous, next); setHistory(h => [...h.slice(-49), previous]); setFuture([]); current.current = normalized; setDocument(normalized); };
   const beginRotation = () => { if (!rotationGesture.current) rotationGesture.current = current.current; };
   const endRotation = () => {
     const before = rotationGesture.current;
@@ -200,12 +201,12 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     if (angle === (current.current.rotationDegrees ?? 0)) return;
     const next = preserveRoomColors(current.current, { ...current.current, rotationDegrees: angle });
     drag.current = null; setPoints([]);
-    if (rotationGesture.current) { current.current = next; setDocument(next); setNotice(''); }
+    if (rotationGesture.current) { current.current = next; setDocument(next); }
     else change(next);
   };
   const update = patch => {
     if (isSosRoom(patch.roomType) && current.current.features.some(feature => feature.id !== selectedId && feature.type === 'ROOM' && isSosRoom(feature.roomType))) {
-      setNotice('Mỗi bản vẽ chỉ được có một phòng SOS. Đổi phòng SOS cũ về loại thường trước khi chọn phòng mới.');
+      toast.warning('Bản vẽ đã có phòng SOS', 'Đổi phòng SOS cũ về loại thường trước khi chọn phòng mới.');
       return;
     }
     if (selected?.type === 'ROOM' && Object.hasOwn(patch, 'roomType') && !Object.hasOwn(patch, 'roomCode')) {
@@ -216,7 +217,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     change({ ...document, features: document.features.map(f => f.id === selectedId ? next : f) });
   };
   const add = (type, values, { continueDrawing = false } = {}) => {
-    if (current.current.features.length >= 500) { setError('Tối đa 500 đối tượng.'); return false; }
+    if (current.current.features.length >= 500) { toast.warning('Tối đa 500 đối tượng.'); return false; }
     if (values.some(point => !insideMap(point, entry.source))) return false;
     if (type === 'WALL' && Math.hypot(values[1].x - values[0].x, values[1].y - values[0].y) < 1e-8) return false;
     const feature = newFeature(type, values, entry.source);
@@ -234,28 +235,27 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     if (!imageUrl || !source || source.mapId !== mapId || busy || preview || entry.sourceChanged
       || actionLock.current || traceRequest.current) return;
     if (current.current.features.length >= 500) {
-      setNotice('Bản vẽ đã đủ 500 đối tượng. Xóa bớt đối tượng để có thể thêm tường.');
+      toast.warning('Bản vẽ đã đủ 500 đối tượng.', 'Xóa bớt đối tượng để có thể thêm tường.');
       return;
     }
     const controller = new AbortController();
     traceRequest.current = controller;
-    setTracingWalls(true); setError(''); setNotice('');
+    setTracingWalls(true);
     try {
       const paths = await readScanWalls(imageUrl, source, controller.signal);
       if (controller.signal.aborted) return;
-      if (!paths.length) { setNotice('Không tìm thấy nét đen đủ rõ để vẽ tường.'); return; }
+      if (!paths.length) { toast.warning('Không tìm thấy nét đen đủ rõ để vẽ tường.'); return; }
       const draft = current.current;
       const { added, omitted } = buildScanWallFeatures(paths, draft.features, source);
-      if (!added.length && !omitted) { setNotice('Các nét tường nhận diện được đã có trong bản vẽ.'); return; }
+      if (!added.length && !omitted) { toast.info('Các nét tường nhận diện được đã có trong bản vẽ.'); return; }
       if (added.length) {
         change({ ...draft, features: [...draft.features, ...added] });
         setPoints([]); setSelectedId(''); setTool('select'); clearDrawingHints();
       }
-      setNotice(omitted
-        ? `Đã thêm ${added.length} nét tường. Còn ${omitted} nét vượt giới hạn 500 đối tượng của bản vẽ.`
-        : `Đã thêm ${added.length} nét tường theo bản quét. Bấm vào tường để chỉnh hoặc chọn Hoàn tác để bỏ lần vẽ này.`);
+      if (omitted) toast.warning(`Đã thêm ${added.length} nét tường.`, `Còn ${omitted} nét vượt giới hạn 500 đối tượng của bản vẽ.`);
+      else toast.success(`Đã thêm ${added.length} nét tường theo bản quét.`, 'Bấm vào tường để chỉnh hoặc chọn Hoàn tác để bỏ lần vẽ này.');
     } catch (cause) {
-      if (!controller.signal.aborted) setError(cause.message || 'Không thể nhận diện tường từ ảnh quét.');
+      if (!controller.signal.aborted) toast.error('Không thể nhận diện tường từ ảnh quét.', cause.message);
     } finally {
       if (traceRequest.current === controller) { traceRequest.current = null; setTracingWalls(false); }
     }
@@ -367,9 +367,9 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     if (tool === 'align') {
       if (!points.length) { setPoints([p]); return; }
       const angle = straightenRotation(points[0], p, entry.source, rotation);
-      if (angle === null) { setNotice('Chọn hai điểm cách xa nhau trên cùng một đoạn tường thẳng.'); return; }
+      if (angle === null) { toast.warning('Chọn hai điểm cách xa nhau trên cùng một đoạn tường thẳng.'); return; }
       rotate(angle); setPoints([]); setTool('select');
-      setNotice('Đã căn tường theo chiều ngang/dọc. Lưu nháp để giữ góc xoay.');
+      toast.success('Đã căn tường theo chiều ngang/dọc.', 'Lưu nháp để giữ góc xoay.');
       return;
     }
     if (tool === 'ROOM') { svgRef.current.setPointerCapture(event.pointerId); drag.current = { roomStart: p }; setPoints(viewRectangle(p, p, entry.source, rotation)); }
@@ -432,14 +432,14 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
       const values = result && viewRectangle(active.roomStart, result.point, entry.source, rotation);
       const area = values && Math.abs(values.reduce((sum, a, i) => { const b = values[(i + 1) % values.length]; return sum + a.x * b.y - b.x * a.y; }, 0));
       if (values && area > .000001 && values.every(point => insideMap(point, entry.source))) add('ROOM', values);
-      else { setPoints([]); if (values && area > .000001) setNotice('Vùng vẽ vượt ra ngoài ảnh quét. Kéo vùng nhỏ hơn hoặc dùng Đa giác sát mép map.'); }
+      else { setPoints([]); if (values && area > .000001) toast.warning('Vùng vẽ vượt ra ngoài ảnh quét.', 'Kéo vùng nhỏ hơn hoặc dùng Đa giác sát mép map.'); }
     } else if (JSON.stringify(active.before) !== JSON.stringify(current.current)) { setHistory(h => [...h.slice(-49), active.before]); setFuture([]); }
   };
   const action = async name => {
     if (actionLock.current || traceRequest.current) return;
     if (name === 'publish' && catalogStale) { setError('Đã áp dụng, chưa tải lại được dữ liệu. Tải lại bản vẽ trước khi áp dụng tiếp.'); return; }
     actionLock.current = true;
-    setSaving(true); setError(''); setNotice('');
+    setSaving(true); setError('');
     try {
       const snapshot = name === 'unpublish' ? current.current : persistRoomColors(current.current), changed = JSON.stringify(snapshot) !== saved;
       const issues = presentationIssues({ ...snapshot, features: snapshot.features.filter(isVisibleMapFeature) }, entry.source);
@@ -559,16 +559,22 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
           if (syncGroups) {
             window.dispatchEvent(new Event('mediassist-facility-updated'));
             setError(`Đã áp dụng bản đồ. Chưa lưu được nhóm điểm của phòng. Bấm Áp dụng bản đồ để thử lại. ${error.message}`);
+            toast.warning('Đã áp dụng bản đồ, còn nhóm điểm chưa lưu', 'Bấm Áp dụng bản đồ để thử lại bước đồng bộ.');
             return;
           }
           setCatalogStale(true);
           setError(`Đã áp dụng, chưa tải lại được dữ liệu: ${error.message}. Tải lại bản vẽ trước khi áp dụng tiếp.`);
+          toast.warning('Đã áp dụng bản đồ, chưa tải lại dữ liệu', 'Tải lại bản vẽ trước khi áp dụng tiếp.');
           return;
         }
       }
-      setNotice(name === 'publish' ? 'Đã áp dụng bản đồ và đồng bộ phòng, điểm đích vào database.' : name === 'unpublish' ? 'Đã bỏ áp dụng bản vẽ, giữ lại bản nháp.' : hasFallbacks || legacyRoomGroups.current && groupFeatures.length
-        ? 'Đã lưu bản nháp trên máy chủ. Lựa chọn nhóm được giữ trong tab này cho tới khi áp dụng.' : 'Đã lưu bản nháp trên máy chủ.');
-    } catch (e) { setError(e.message); } finally { actionLock.current = false; setSaving(false); }
+      if (name === 'publish') toast.success('Đã áp dụng bản đồ', 'Đã đồng bộ phòng và điểm đích.');
+      else if (name === 'unpublish') toast.success('Đã bỏ áp dụng bản vẽ', 'Bản nháp đã được giữ lại.');
+      else toast.success('Đã lưu bản nháp trên máy chủ.', hasFallbacks || legacyRoomGroups.current && groupFeatures.length
+        ? 'Lựa chọn nhóm được giữ trong tab này cho tới khi áp dụng.' : undefined);
+    } catch (e) {
+      toast.error(name === 'publish' ? 'Không áp dụng được bản đồ' : name === 'unpublish' ? 'Không thể bỏ áp dụng bản vẽ' : 'Không lưu được bản nháp', e.message);
+    } finally { actionLock.current = false; setSaving(false); }
   };
   const discardReload = async () => { if (!dirty || await confirmAction('Bỏ các chỉnh sửa chưa lưu và tải lại?')) setReload(v => v + 1); };
   const pointerCancel = event => {
@@ -581,7 +587,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
   const pointerLeave = () => { if (!drag.current) { lastPointer.current = null; clearDrawingHints(); } };
   const duplicateSelected = () => {
     if (!selected || busy || preview || entry.sourceChanged) return;
-    if (document.features.length >= 500) { setError('Tối đa 500 đối tượng.'); return; }
+    if (document.features.length >= 500) { toast.warning('Tối đa 500 đối tượng.'); return; }
     const dx = Math.min(.15, entry.source.widthM - Math.max(...selected.points.map(p => p.x)));
     const dy = Math.min(.15, entry.source.heightM - Math.max(...selected.points.map(p => p.y)));
     const kind = presentationFeatureKind(selected);
@@ -657,7 +663,7 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     destinationGroups, groupsLoadFailed: targetCatalog.failed, retryGroups: () => refreshRoomGroups.current?.(),
     traceWalls, tracingWalls, hasScanImage: !!imageUrl,
     zones, zoneLoadFailed: zoneCatalog.failed, retryZones: () => setZoneRetry(n => n + 1),
-    error, notice, removedRooms, history, future, undo, redo, action, discardReload, update, change,
+    error, removedRooms, history, future, undo, redo, action, discardReload, update, change,
     finish, zoom, view, setView, svgRef, pointerDown, pointerMove, pointerUp, featureDown, roomLabelKeyDown,
     pointerCancel, pointerLeave, expanded, setExpanded, spacePanning, showEndpoints, setShowEndpoints, duplicateSelected,
     rotation, rotate, beginRotation, endRotation, fitBounds, contentRef, showGrid, setShowGrid, autoRotation,

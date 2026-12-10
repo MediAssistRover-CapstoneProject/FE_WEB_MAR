@@ -63,7 +63,9 @@ try{
   for(const invalidPoints of [[],[{mapId:'a',active:true,accessible:true}],[{mapId:'b',active:false,accessible:true}],[{mapId:'b',active:true,accessible:false}]]){
     points=invalidPoints;
     await activate.click();
-    await expect(page.getByRole('alert')).toContainText('ít nhất một điểm đích');
+    const feedback = page.locator('.mar-toast').filter({ hasText: 'ít nhất một điểm đích' });
+    await expect(feedback).toBeVisible();
+    await feedback.getByRole('button', { name: 'Đóng thông báo' }).click();
     assert.equal(writes.length,0,'Invalid endpoints never activate the map');
     await expect(activate).toBeEnabled();
   }
@@ -71,14 +73,18 @@ try{
   for(const invalidMetadata of [{navigation_reload_safe:false},{navigation_reload_safe:undefined},{map_id:'other',navigation_reload_safe:true}]){
     metadata=invalidMetadata;
     await activate.click();
-    await expect(page.getByRole('alert')).toContainText('Chưa xác minh');
+    const feedback = page.locator('.mar-toast').filter({ hasText: 'Chưa xác minh' });
+    await expect(feedback).toBeVisible();
+    await feedback.getByRole('button', { name: 'Đóng thông báo' }).click();
     assert.equal(writes.length,0,'Unverified map never activates');
   }
   metadata={navigation_reload_safe:true};
   for(const mode of ['failure','mismatch']){
     responseMode=mode;
     await activate.click();
-    await expect(page.getByRole('alert')).toContainText(mode==='failure'?'Không thể kích hoạt lúc này':'chưa xác nhận');
+    const feedback = page.locator('.mar-toast').filter({ hasText: mode==='failure'?'Không thể kích hoạt lúc này':'chưa xác nhận' });
+    await expect(feedback).toBeVisible();
+    await feedback.getByRole('button', { name: 'Đóng thông báo' }).click();
     await expect(preview.locator('.sml-status')).toHaveText('Nháp');
     assert.equal(await page.evaluate(()=>window.facilityUpdates),0);
   }

@@ -1,3 +1,4 @@
+import { toast } from '../../../shared/notifications/toast.js';
 import { confirmAction } from '../../../shared/ui/appDialog.js';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -48,7 +49,6 @@ export default function HospitalInfoWorkspace() {
   const [roomBusy, setRoomBusy] = useState(false);
   const [roomsRefresh, setRoomsRefresh] = useState(0);
   const [search, setSearch] = useState('');
-  const [toast, setToast] = useState('');
 
   useEffect(() => {
     const nextTab = ['hospital', 'floors', 'rooms'].includes(queryTab) ? queryTab : 'hospital';
@@ -135,18 +135,20 @@ export default function HospitalInfoWorkspace() {
     return () => controller.abort();
   }, [tab, roomsRefresh, canManageRooms]);
 
-  function copyHospitalAddress() {
-    navigator.clipboard?.writeText(selectedHospital.address);
-    setToast('Đã sao chép địa chỉ bệnh viện.');
-    setTimeout(() => setToast(''), 3000);
+  async function copyHospitalAddress() {
+    try {
+      await navigator.clipboard.writeText(selectedHospital.address);
+      toast.success('Đã sao chép địa chỉ bệnh viện.');
+    } catch {
+      toast.error('Không sao chép được địa chỉ bệnh viện.');
+    }
   }
 
   function toggleFloor() {
     const nextStatus = !selectedFloor.active;
     setFloors(prev => prev.map(f => f.floorId === selectedFloor.floorId ? { ...f, active: nextStatus } : f));
     setSelectedFloor(prev => ({ ...prev, active: nextStatus }));
-    setToast(`Đã chuyển trạng thái tầng ${selectedFloor.floorCode} sang ${nextStatus ? 'Hoạt động' : 'Tạm dừng'}.`);
-    setTimeout(() => setToast(''), 3000);
+    toast.info(`Tầng ${selectedFloor.floorCode}: ${nextStatus ? 'Hoạt động' : 'Tạm dừng'}`, 'Trạng thái hiển thị trong phiên này.');
   }
 
   const metrics = [
@@ -185,14 +187,6 @@ export default function HospitalInfoWorkspace() {
         <span className="lo-connection" />
         {tab === 'rooms' ? 'Danh sách phòng theo bản đồ đang hoạt động' : 'Thông tin cơ sở y tế'}
       </div>
-
-      {toast && (
-        <div className="lo-notice lo-notice-success" role="status">
-          <FacilityIcon name="check" />
-          <p>{toast}</p>
-          <button className="lo-text-button" onClick={() => setToast('')}>Đóng</button>
-        </div>
-      )}
 
       {/* Metrics Bar */}
       <div className="lo-metrics">

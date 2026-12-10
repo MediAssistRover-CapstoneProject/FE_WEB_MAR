@@ -442,5 +442,5 @@ autoMapping=MappingAutonomy.mount({
   manualStop:()=>jog.stop(),save:requestSaveMap
 });buttons();
 </script>
-<script>SavedMapNavigation.mount({element:document.getElementById('mapNavigation'),getToken:()=>document.getElementById('token').value,getRobotId:()=>document.getElementById('robot').value,isMappingActive:()=>mapping||jog.active,getSavedMapId:()=>document.getElementById('savedMapId').value});</script>
+<script>SavedMapNavigation.mount({element:document.getElementById('mapNavigation'),getToken:()=>document.getElementById('token').value,getRobotId:()=>document.getElementById('robot').value,isMappingActive:()=>mapping||jog.active,getSavedMapId:()=>document.getElementById('savedMapId').value,onResult:(tone,title,detail)=>window.frameElement?.marNavigationResult?.(tone,title,detail)});</script>
 </html>

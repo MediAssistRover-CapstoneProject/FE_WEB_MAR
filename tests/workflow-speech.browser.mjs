@@ -99,11 +99,11 @@ try {
   await expect(workspace).toBeVisible();
   fail = true;
   await page.getByRole('button', { name: 'Lưu và áp dụng', exact: true }).click();
-  await expect(workspace.getByRole('alert')).toContainText('vẫn được giữ');
+  await expect(page.locator('.mar-toast').filter({ hasText: 'vẫn được giữ' })).toBeVisible();
   await expect(card('Nhận thuốc').getByLabel('Nội dung nói')).toHaveValue('Đặt thuốc vào ngăn rồi xác nhận.');
   fail = false; slow = true;
   await page.getByRole('button', { name: 'Lưu và áp dụng', exact: true }).dblclick({ force: true });
-  await expect(workspace.getByRole('status')).toContainText('Đã phát hành phiên bản 2');
+  await expect(page.locator('.mar-toast').filter({ hasText: 'Đã phát hành phiên bản 2' })).toBeVisible();
   await expect(page).toHaveURL(/workflowId=delivery-v2/);
   await expect(page.getByLabel('Workflow', { exact: true })).toHaveValue('delivery-v2');
   assert.equal(writes.length, 2, 'double click submits one successful request');
@@ -142,7 +142,7 @@ try {
   await card('Nhận thuốc').getByRole('button', { name: 'Sửa lời nói' }).click();
   await card('Nhận thuốc').getByLabel('Nội dung nói').fill('Nội dung bản nháp.');
   await page.getByRole('button', { name: 'Lưu bản nháp', exact: true }).click();
-  await expect(workspace.getByRole('status')).toContainText('Đã lưu lời nói vào bản nháp');
+  await expect(page.locator('.mar-toast').filter({ hasText: 'Đã lưu lời nói vào bản nháp' })).toBeVisible();
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem(window.__designerStorageKey)).drafts.length), 0);
   assert.equal(writes.at(-1).body.publish, false);
   await page.goto(base + '/admin/voice-scripts?tab=workflow-speech&workflowId=empty');

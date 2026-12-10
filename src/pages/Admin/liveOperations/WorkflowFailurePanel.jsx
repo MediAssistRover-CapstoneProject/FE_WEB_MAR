@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { workflowFailureApi } from '../../../features/operations/workflowFailureApi.js';
+import { toast } from '../../../shared/notifications/toast.js';
 
 const stamp = value => value ? new Date(value).toLocaleString('vi-VN') : 'Chưa có';
 export default function WorkflowFailurePanel({ job, refreshTick, disabled, onOpenRecovery, recoveryLabel = 'Kiểm tra để kết thúc job', onCancel, cancelLabel = 'Hủy job', onSaved }) {
@@ -28,8 +29,17 @@ export default function WorkflowFailurePanel({ job, refreshTick, disabled, onOpe
     lock.current = true; ++generation.current; setBusy(true); setError('');
     try {
       const value = action === 'acknowledge' ? await workflowFailureApi.acknowledge(job.jobId) : await workflowFailureApi.escalate(job.jobId, note.trim());
-      if (mounted.current) { setSnapshot(value); setNote(''); onSaved?.(action === 'acknowledge' ? 'Đã tiếp nhận xử lý lỗi. Job tiếp tục dừng.' : 'Đã chuyển lỗi lên Admin. Job tiếp tục dừng.'); }
-    } catch (cause) { if (mounted.current) setError(cause.message); }
+      if (mounted.current) {
+        setSnapshot(value); setNote('');
+        toast.success(action === 'acknowledge' ? 'Đã tiếp nhận xử lý lỗi' : 'Đã chuyển lỗi lên Admin', 'Công việc tiếp tục dừng.');
+        onSaved?.();
+      }
+    } catch (cause) {
+      if (mounted.current) {
+        toast.error('Không thể cập nhật xử lý lỗi', cause.message);
+        setError('Tải lại trạng thái xử lý trước khi thử lại.');
+      }
+    }
     finally { lock.current = false; if (mounted.current) setBusy(false); }
   }
   if (!snapshot?.enabled && !error && !onCancel && !onOpenRecovery) return null;
@@ -37,7 +47,7 @@ export default function WorkflowFailurePanel({ job, refreshTick, disabled, onOpe
   if (!f && !onCancel && !onOpenRecovery && !error) return null;
   return <section className="lo-recovery lo-failure-handling" aria-label="Tiếp nhận và chuyển cấp lỗi">
     <h4>Xử lý lỗi công việc</h4>
-    {error && <div role="alert" className="lo-notice lo-notice-error"><p>{error}</p><button className="lo-text-button" type="button" onClick={() => { setError(''); onSaved?.('Đang tải lại xử lý lỗi.'); }}>Tải lại</button></div>}
+    {error && <div role="alert" className="lo-notice lo-notice-error"><p>{error}</p><button className="lo-text-button" type="button" onClick={() => { setError(''); onSaved?.(); }}>Tải lại</button></div>}
     {!f ? !error && <p role="status">Công việc đang chờ xử lý phục hồi.</p> : <>
       <p><strong>{f.stepName || f.stepCode || 'Workflow'} · {f.errorCode}</strong></p>
       <p>{f.status === 'RESOLVED' ? 'Hồ sơ đã kết thúc sau khi công việc được đối soát.' : f.escalatedAt ? 'Đã chuyển Admin hỗ trợ.' : 'Đang chờ Staff phụ trách xử lý.'} {f.handlerName && `Người tiếp nhận: ${f.handlerName}.`}</p>

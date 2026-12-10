@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { callBackend } from '../../../shared/api/contractRequest.js';
 import { getSession } from '../../../shared/session/session.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { patrolApi } from '../../../features/patrol/patrolApi.js';
 
 const supported = ['NAVIGATION', 'ROBOT_TEST', 'SPEECH', 'MAPPING', 'PATROL', 'CUSTOM'];
@@ -39,7 +40,7 @@ export default function RerunJob({ detail, workflow, disabled }) {
   const eligible = !!job.robotId && workflow?.schemaVersion === 3 && workflow.acceptsNewJobs !== false && supported.includes(workflow.serviceType);
   const [ready, setReady] = useState(false), [review, setReview] = useState(false);
   const [proofError, setProofError] = useState(false), [revision, setRevision] = useState(0);
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [created, setCreated] = useState(null);
+  const [busy, setBusy] = useState(false), [created, setCreated] = useState(null);
   const lock = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
@@ -52,7 +53,7 @@ export default function RerunJob({ detail, workflow, disabled }) {
 
   async function submit() {
     if (lock.current || disabled || !ready) return;
-    lock.current = true; setBusy(true); setError('');
+    lock.current = true; setBusy(true);
     try {
       const account = getSession()?.account;
       const operatorId = account?.accountId || account?.username;
@@ -70,16 +71,16 @@ export default function RerunJob({ detail, workflow, disabled }) {
       }
       if (!result?.jobId || result.jobId === job.jobId || result.workflowId !== job.workflowId) throw Error('Chưa xác nhận được mã của lượt mới. Kiểm tra lại cùng yêu cầu.');
       setCreated(result.jobId); setReview(false); sessionStorage.removeItem(storageKey);
-    } catch (cause) { setError(cause.message || 'Chưa tạo được lượt mới.'); }
+      toast.success('Đã tạo lượt chạy mới', result.jobCode);
+    } catch (cause) { toast.error('Chưa tạo được lượt chạy mới', cause.message); }
     finally { lock.current = false; setBusy(false); }
   }
-  if (created) return <p role="status">Đã tạo lượt mới. <Link to={'/admin/live-operations?jobId=' + encodeURIComponent(created)}>Mở chi tiết công việc</Link></p>;
+  if (created) return <p><Link to={'/admin/live-operations?jobId=' + encodeURIComponent(created)}>Mở chi tiết công việc</Link></p>;
   if (eligible && proofError) return <p role="alert">Chưa tải được xác nhận dừng của lượt cũ. <button type="button" className="lo-text-button" onClick={() => setRevision(value => value + 1)}>Kiểm tra lại</button></p>;
   if (!eligible || !ready) return null;
   if (!review) return <button className="lo-button" type="button" disabled={disabled} onClick={() => setReview(true)}>Tạo lượt chạy mới</button>;
   return <section className="lo-recovery" aria-label="Tạo lượt chạy mới">
     <p>Tạo lượt mới cho {workflow.workflowName} với cùng robot và dữ liệu đầu vào của {job.jobCode || job.jobId}?</p>
-    {error && <p role="alert">{error}</p>}
     <div className="lo-recovery-actions"><button type="button" className="lo-button" disabled={busy} onClick={() => setReview(false)}>Quay lại</button>
       <button type="button" className="lo-button lo-primary" disabled={busy || disabled} onClick={submit}>{busy ? 'Đang kiểm tra…' : 'Xác nhận tạo lượt'}</button></div>
   </section>;

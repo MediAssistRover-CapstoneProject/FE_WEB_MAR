@@ -76,7 +76,7 @@ try{
   await f.locator('#navCopySession').click();assert.equal(await f.locator('body').evaluate(()=>window.copiedText),sessionId);
   await f.locator('#navCopyCommand').click();assert((await f.locator('body').evaluate(()=>window.copiedText)).includes('navigation_session.zsh --session-id '+sessionId));
   assert.deepEqual(writes()[0].body,{mapId,durationSec:7200});
-  changedStart=true;await f.locator('#navSendSeed').click();await f.locator('#navAction').filter({hasText:'Endpoint khởi tạo đã thay đổi'}).waitFor();assert.equal(calls.filter(c=>c.path.endsWith('/initialization')).length,0);
+  changedStart=true;await f.locator('#navSendSeed').click();await page.locator('.mar-toast').filter({hasText:'Endpoint khởi tạo đã thay đổi'}).waitFor();assert.equal(calls.filter(c=>c.path.endsWith('/initialization')).length,0);
   await f.locator('#navLoad').click();await wait(()=>!document.querySelector('iframe').contentDocument.querySelector('#navLoad').disabled);
   await f.locator('#navSeedEndpoint').selectOption(startId);await f.locator('#navSendSeed').click();await wait(()=>document.querySelector('iframe').contentDocument.querySelector('#navSessionStatus').dataset.state==='LOCALIZING');
   assert.deepEqual(calls.find(c=>c.path.endsWith('/initialization')).body,{sessionId,mode:'SEED',xM:.75,yM:.6,yawRad:.7});
@@ -88,9 +88,10 @@ try{
   profileAcknowledged=true;await f.locator('#navRefresh').click();await wait(()=>!document.querySelector('iframe').contentDocument.querySelector('#navMove').disabled);
   assert(await page.getByRole('button',{name:'Đổi robot hoặc bản đồ',exact:true}).isDisabled());
   for(const width of [1440,1024,390]){await page.setViewportSize({width,height:1000});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert(await f.locator('body').evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await f.locator('#mapNavigation').screenshot({path:`.workstation-build/navigation-dispatch/navigation-${width}.png`});}
-  await f.locator('#navMove').click();await f.locator('#navAction').filter({hasText:'409'}).waitFor();
+  await f.locator('#navMove').click();await page.locator('.mar-toast').filter({hasText:'409'}).waitFor();
   assert(await f.locator('#navEndpoints').isEnabled());assert(await f.locator('#navCloseSession').isEnabled());
   await f.locator('#navMove').click();await wait(()=>document.querySelector('iframe').contentDocument.querySelector('#navReceipt').textContent.includes('QUEUED'));
+  await page.locator('.mar-toast').filter({hasText:'Đã gửi yêu cầu dẫn đường'}).waitFor();
   const attempts=calls.filter(c=>c.path==='/api/v1/navigation-requests');assert.equal(attempts.length,2);assert.notEqual(attempts[0].headers['idempotency-key'],attempts[1].headers['idempotency-key']);
   const move=calls.find(c=>c.path==='/api/v1/navigation-requests');assert.equal(move.body.robotId,robotId);assert.equal(move.body.navigationSessionId,sessionId);assert.equal(move.body.mapId,mapId);assert.equal(move.body.destinationEndpointId,goalId);assert.equal(move.body.workflowId,workflowId);assert(move.headers['idempotency-key']);assert(calls.some(c=>c.path.endsWith('/submit')&&c.method==='POST'));
   assert(await page.getByRole('button',{name:'Đổi robot hoặc bản đồ',exact:true}).isDisabled());

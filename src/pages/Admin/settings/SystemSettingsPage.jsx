@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { toast } from '../../../shared/notifications/toast.js';
 import { getSession } from '../../../shared/session/session.js';
 import { systemSettingsApi as api } from '../../../features/admin/settings/systemSettingsApi.js';
 import { datasetLabels, mqttChange, mqttModes, retentionModes, retentionSpec, settingPayload, settingSpecs } from '../../../features/admin/settings/systemSettings.js';
@@ -38,8 +39,8 @@ function useResource(loader, revision = 0) {
   return { ...state, reload: () => setRetry(value => value + 1) };
 }
 
-function Feedback({ error, message }) {
-  return error ? <p className="sys-message is-error" role="alert">{error}</p> : message ? <p className="sys-message is-success" role="status">{message}</p> : null;
+function Feedback({ error }) {
+  return error ? <p className="sys-message is-error" role="alert">{error}</p> : null;
 }
 function Badge({ good, children }) { return <span className={`sys-badge${good === true ? ' is-good' : good === false ? ' is-warning' : ''}`}>{children}</span>; }
 function PanelHeader({ title, description, reload, loading }) {
@@ -69,30 +70,32 @@ function SettingForm({ rows, settingKey, spec = settingSpecs[settingKey], rooms,
   const row = rows.find(item => item.settingKey === settingKey);
   const current = row?.settingValue?.value;
   const initial = current ?? effective ?? '';
-  const [draft, setDraft] = useState(initial), [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
+  const [draft, setDraft] = useState(initial), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const lock = useRef(false), identity = JSON.stringify([row?.systemSettingId, current, effective]);
   useEffect(() => { setDraft(initial); setError(''); }, [identity]);
   const save = async event => {
     event.preventDefault(); if (lock.current || disabled) return;
-    setError(''); setMessage('');
+    setError('');
     try {
       const body = settingPayload(row, settingKey, spec, draft);
       if (spec.room && !rooms?.some(room => room.roomId === body.settingValue.value && room.active)) throw Error('Chọn phòng đang hoạt động để tiếp nhận SOS.');
       lock.current = true; setBusy(true); onBusy?.(true);
       const result = await api.saveSetting(row, body);
-      onSaved(result); setMessage('Đã lưu cấu hình.');
-    } catch (error) { setError(error.message); }
-    finally { lock.current = false; setBusy(false); onBusy?.(false); }
+      onSaved(result); toast.success('Đã lưu cấu hình.', spec.title);
+    } catch (error) {
+      if (lock.current) toast.error('Không lưu được cấu hình.', error.message);
+      else setError(error.message);
+    } finally { lock.current = false; setBusy(false); onBusy?.(false); }
   };
   const changed = row ? String(draft) !== String(current) : spec.type === 'BOOLEAN' ? typeof draft === 'boolean' : String(draft).trim() !== '';
   const controlId = `sys-${settingKey}`;
   return <form className="sys-setting" onSubmit={save} aria-label={spec.title}>
     <div className="sys-setting-copy"><label htmlFor={controlId}>{spec.title}</label>{spec.hint && <p>{spec.hint}</p>}{!row && effective === undefined && <small>Chưa có cấu hình riêng trên máy chủ.</small>}</div>
-    <div className="sys-setting-edit"><div className="sys-control">{spec.room ? <select id={controlId} value={draft} disabled={disabled || busy || !rooms} onChange={event => { setDraft(event.target.value); setMessage(''); }} required><option value="">Chọn phòng tiếp nhận</option>{current && !rooms?.some(room => room.roomId === current) && <option value={current} disabled>Phòng đã cấu hình không còn khả dụng</option>}{rooms?.map(room => <option key={room.roomId} value={room.roomId} disabled={!room.active}>{room.roomName || room.roomCode}{!room.active ? ' · Ngừng hoạt động' : ''}</option>)}</select>
-      : spec.options ? <select id={controlId} value={draft} disabled={disabled || busy} onChange={event => { setDraft(event.target.value); setMessage(''); }} required><option value="" disabled>Chọn cách xử lý</option>{Object.entries(spec.options).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-      : spec.type === 'BOOLEAN' ? !row ? <select id={controlId} value={draft === '' ? '' : String(draft)} disabled={disabled || busy} onChange={event => setDraft(event.target.value === 'true')} required><option value="" disabled>Chọn trạng thái</option><option value="true">Bật</option><option value="false">Tắt</option></select> : <label className="sys-switch"><input id={controlId} type="checkbox" checked={draft === true} disabled={disabled || busy} onChange={event => { setDraft(event.target.checked); setMessage(''); }} /><span aria-hidden="true" /><b>{draft ? 'Bật' : 'Tắt'}</b></label>
-      : <><input id={controlId} type="number" min={spec.min} max={spec.max} step="1" required value={draft} disabled={disabled || busy} placeholder={`${spec.min}–${spec.max}`} onChange={event => { setDraft(event.target.value); setMessage(''); }} />{spec.unit && <span className="sys-unit">{spec.unit}</span>}</>}</div><button type="submit" className="sys-button sys-primary" disabled={disabled || busy || !changed}>{busy ? 'Đang lưu…' : 'Lưu'}</button></div>
-    <Feedback error={error} message={message} />
+    <div className="sys-setting-edit"><div className="sys-control">{spec.room ? <select id={controlId} value={draft} disabled={disabled || busy || !rooms} onChange={event => setDraft(event.target.value)} required><option value="">Chọn phòng tiếp nhận</option>{current && !rooms?.some(room => room.roomId === current) && <option value={current} disabled>Phòng đã cấu hình không còn khả dụng</option>}{rooms?.map(room => <option key={room.roomId} value={room.roomId} disabled={!room.active}>{room.roomName || room.roomCode}{!room.active ? ' · Ngừng hoạt động' : ''}</option>)}</select>
+      : spec.options ? <select id={controlId} value={draft} disabled={disabled || busy} onChange={event => setDraft(event.target.value)} required><option value="" disabled>Chọn cách xử lý</option>{Object.entries(spec.options).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+      : spec.type === 'BOOLEAN' ? !row ? <select id={controlId} value={draft === '' ? '' : String(draft)} disabled={disabled || busy} onChange={event => setDraft(event.target.value === 'true')} required><option value="" disabled>Chọn trạng thái</option><option value="true">Bật</option><option value="false">Tắt</option></select> : <label className="sys-switch"><input id={controlId} type="checkbox" checked={draft === true} disabled={disabled || busy} onChange={event => setDraft(event.target.checked)} /><span aria-hidden="true" /><b>{draft ? 'Bật' : 'Tắt'}</b></label>
+      : <><input id={controlId} type="number" min={spec.min} max={spec.max} step="1" required value={draft} disabled={disabled || busy} placeholder={`${spec.min}–${spec.max}`} onChange={event => setDraft(event.target.value)} />{spec.unit && <span className="sys-unit">{spec.unit}</span>}</>}</div><button type="submit" className="sys-button sys-primary" disabled={disabled || busy || !changed}>{busy ? 'Đang lưu…' : 'Lưu'}</button></div>
+    <Feedback error={error} />
   </form>;
 }
 
@@ -124,22 +127,28 @@ function GeneralSettings() {
 
 function MqttSettings() {
   const status = useResource(api.mqttStatus), robots = useResource(api.listRobots);
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [mode, setMode] = useState(''), [halted, setHalted] = useState(false), [note, setNote] = useState('');
   const lock = useRef(false), data = status.data, rollout = data?.rollout;
   useEffect(() => { if (rollout) { setMode(rollout.mode); setHalted(rollout.dispatchHalted); setNote(''); } }, [rollout?.revision]);
   const submit = async event => {
     event.preventDefault(); if (lock.current || status.loading || status.error) return;
-    setError(''); setMessage('');
+    setError('');
     try {
       const body = mqttChange(data, mode, halted, note); lock.current = true; setBusy(true);
-      await api.changeMqtt(body); setMessage('Đã cập nhật điều phối MQTT.'); status.reload();
-    } catch (error) { setError(error.status === 409 ? 'Cấu hình đã được thay đổi ở nơi khác. Tải lại và kiểm tra trước khi lưu.' : error.message); if (error.status === 409) status.reload(); }
+      await api.changeMqtt(body); toast.success('Đã cập nhật điều phối MQTT.'); status.reload();
+    } catch (error) {
+      if (error.status === 409) {
+        toast.warning('Cấu hình đã được thay đổi ở nơi khác.', 'Kiểm tra trạng thái sau khi tải lại.');
+        status.reload();
+      } else if (lock.current) toast.error('Không cập nhật được điều phối MQTT.', error.message);
+      else setError(error.message);
+    }
     finally { lock.current = false; setBusy(false); }
   };
   return <>
     <PanelHeader title="Chẩn đoán MQTT" description="Kiểm tra đường truyền lệnh giữa máy chủ và robot." reload={() => { status.reload(); robots.reload(); }} loading={status.loading || busy} />
-    <ResourceMessage resource={status} /><Feedback error={error} message={message} />
+    <ResourceMessage resource={status} /><Feedback error={error} />
     {rollout && <><div className="sys-status-grid"><StatusCard title="Máy chủ MQTT" value={data.brokerConnected ? 'Đã kết nối' : 'Chưa kết nối'} good={data.brokerConnected} detail={data.mqttEnabled ? 'Dịch vụ MQTT đang bật' : 'Dịch vụ MQTT chưa bật'} /><StatusCard title="Phát lệnh cho robot" value={rollout.dispatchHalted ? 'Đang tạm ngừng' : data.dispatchEffective ? 'Sẵn sàng' : 'Chưa sẵn sàng'} good={data.dispatchEffective} detail={rollout.dispatchHalted ? 'Quản trị viên đã tạm ngừng phát lệnh' : data.dispatchConfigured ? 'Đã bật điều phối trên máy chủ' : 'Điều phối chưa được cấu hình'} /><StatusCard title="Robot sẵn sàng" value={`${(data.robots || []).filter(robot => robot.dispatchReady).length} / ${(data.robots || []).length}`} detail="Robot đã đăng ký MQTT" /></div>
       <section className="sys-card"><div className="sys-section-title"><div><h3>Trạng thái robot</h3><p>Tín hiệu và khả năng tiếp nhận lệnh mới.</p></div><span className="sys-updated">{timestamp(data.observedAt)}</span></div><div className="sys-table-scroll"><table className="sys-table"><thead><tr><th>Robot</th><th>Kết nối</th><th>Heartbeat gần nhất</th><th>Nhận lệnh</th></tr></thead><tbody>{(data.robots || []).map((robot, index) => <tr key={robot.robotId}><td><strong>{robots.data?.find(item => item.robotId === robot.robotId)?.robotName || robots.data?.find(item => item.robotId === robot.robotId)?.robotCode || `Robot ${index + 1}`}</strong>{robot.failureReason && <small>{vi(robot.failureReason)}</small>}</td><td><Badge good={robot.handshakeAccepted && robot.handshakeAcked}>{robot.handshakeAccepted && robot.handshakeAcked ? 'Đã xác nhận' : 'Chờ kết nối'}</Badge></td><td>{robot.heartbeatAgeSeconds == null ? 'Chưa có tín hiệu' : `${Math.round(robot.heartbeatAgeSeconds)} giây trước`}</td><td><Badge good={robot.dispatchReady}>{robot.dispatchReady ? 'Sẵn sàng' : 'Chưa sẵn sàng'}</Badge></td></tr>)}</tbody></table>{!data.robots?.length && <p className="sys-empty">Chưa có robot được đăng ký MQTT.</p>}</div></section>
       <details className="sys-card sys-details"><summary>Hàng đợi & chẩn đoán nâng cao</summary><div className="sys-diagnostics">{[['Lệnh chưa gửi', data.unpublished?.count], ['Sự kiện đang chờ', data.inbox?.count], ['Xác nhận chưa gửi', data.eventAcks?.count], ['Công việc cần phục hồi', data.recoveryJobs]].map(([label, value]) => <div key={label}><span>{label}</span><strong>{count(value)}</strong></div>)}</div>{data.workflows?.filter(workflow => !workflow.configurationReady).map(workflow => <p className="sys-footnote" key={workflow.workflowId}>{workflow.workflowCode}: {vi(workflow.blocker || 'Chưa sẵn sàng')}</p>)}</details>
@@ -155,20 +164,29 @@ function StatusCard({ title, value, detail, good }) {
 
 function RetentionSettings() {
   const settings = useResource(api.listSettings), [revision, setRevision] = useState(0), [saving, setSaving] = useState(false), policies = useResource(api.retentionPolicies, revision);
-  const [selected, setSelected] = useState(''), [result, setResult] = useState(null), [busy, setBusy] = useState(false), [confirmed, setConfirmed] = useState(false), [error, setError] = useState('');
+  const [selected, setSelected] = useState(''), [result, setResult] = useState(null), [busy, setBusy] = useState(false), [confirmed, setConfirmed] = useState(false);
   const lock = useRef(false), rows = settings.data || [], data = Array.isArray(policies.data) ? policies.data : [];
   const policy = data.find(value => value.dataset === selected);
   const invalidate = () => { setResult(null); setConfirmed(false); settings.reload(); setRevision(value => value + 1); };
   const run = async dryRun => {
     if (lock.current || saving || settings.loading || settings.error || policies.loading || policies.error || !dryRun && (!confirmed || !result?.dryRun || result.executionEnabled !== true)) return;
-    lock.current = true; setBusy(true); setError(''); setConfirmed(false); setResult(null);
-    try { const value = await api.runRetention(dryRun); setResult(value); }
-    catch (error) { setError(error.message); }
+    lock.current = true; setBusy(true); setConfirmed(false); setResult(null);
+    try {
+      const value = await api.runRetention(dryRun);
+      setResult(value);
+      if (!dryRun) {
+        if (value.datasets?.some(item => item.error || item.truncated)) {
+          toast.warning('Xử lý dữ liệu chưa hoàn tất.', 'Xem kết quả theo từng nhóm dữ liệu.');
+        } else toast.success('Đã xử lý dữ liệu hết hạn.');
+      }
+    } catch (error) {
+      toast.error(dryRun ? 'Không tạo được bản xem trước.' : 'Không xử lý được dữ liệu hết hạn.', error.message);
+    }
     finally { lock.current = false; setBusy(false); }
   };
   return <>
     <PanelHeader title="Lưu trữ dữ liệu" description="Quản lý thời hạn giữ lịch sử và xử lý dữ liệu đã hết hạn." reload={invalidate} loading={policies.loading || settings.loading || busy || saving} />
-    <ResourceMessage resource={policies} /><Feedback error={error || settings.error} />
+    <ResourceMessage resource={policies} /><Feedback error={settings.error} />
     {policies.data && !Array.isArray(policies.data) && <Feedback error="Chính sách lưu trữ từ máy chủ không đúng định dạng." />}
     <div className="sys-info-banner"><Icon name="storage" /><div><strong>Chính sách đang có hiệu lực</strong><p>Thay đổi thời hạn chưa xóa dữ liệu. Xem trước kết quả trước khi thực hiện xử lý.</p></div><Badge>{data.length} nhóm dữ liệu</Badge></div>
     <section className="sys-card"><div className="sys-table-scroll"><table className="sys-table"><thead><tr><th>Nhóm dữ liệu</th><th>Thời hạn lưu</th><th>Cách xử lý</th><th><span className="sys-sr-only">Thao tác</span></th></tr></thead><tbody>{data.map(item => <tr key={item.dataset}><td><strong>{datasetLabels[item.dataset] || vi(item.dataset)}</strong></td><td>{count(item.retentionDays)} ngày</td><td><Badge good={item.mode === 'DISABLED' ? undefined : false}>{retentionModes[item.mode] || item.mode}</Badge></td><td>{datasetLabels[item.dataset] && <button type="button" className="sys-text-button" disabled={busy || saving || settings.loading || !!settings.error || policies.loading || !!policies.error} onClick={() => { setSelected(selected === item.dataset ? '' : item.dataset); setResult(null); setConfirmed(false); }} aria-expanded={selected === item.dataset}>{selected === item.dataset ? 'Thu gọn' : 'Điều chỉnh'}</button>}</td></tr>)}</tbody></table>{!policies.loading && !data.length && <p className="sys-empty">Chưa có chính sách lưu trữ.</p>}</div>

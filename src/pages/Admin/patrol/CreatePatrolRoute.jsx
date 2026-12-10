@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPatrolJob, patrolApi, patrolDispatchApi } from '../../../features/patrol/patrolApi.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { isPatrolPriority, patrolTemplateReadiness, patrolTemplateErrors, patrolTemplateInputs } from '../../../features/patrol/patrolModel.js';
 import { resumeDispatch } from '../../../features/workflows/dispatchModel.js';
 import { Button, Modal } from '../../../shared/ui/WorkspaceControls.jsx';
@@ -51,7 +52,7 @@ export default function CreatePatrolRoute({
       activateAfterSave: previous ? previous.activateAfterSave ?? true : false,
     };
   });
-  const [errors, setErrors] = useState([]), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState([]), [busy, setBusy] = useState(false);
   const [snapshot, setSnapshot] = useState(null), [snapshotError, setSnapshotError] = useState(''), [now, setNow] = useState(Date.now);
   const [preparationUncertain, setPreparationUncertain] = useState(false);
   const lock = useRef(false), pending = useRef(attempt);
@@ -65,7 +66,6 @@ export default function CreatePatrolRoute({
   const change = patch => {
     setDraft(previous => ({ ...previous, ...patch }));
     setErrors([]);
-    setError('');
   };
   const slot = templates.find(item => item.checkpointCount === draft.checkpointCount);
   const selectedId = slot ? (slot.available && slot.workflowId) : templateId;
@@ -108,7 +108,7 @@ export default function CreatePatrolRoute({
 
   async function prepareTemplate() {
     if (lock.current || !slot || attempt) return;
-    lock.current = true; setBusy(true); setError('');
+    lock.current = true; setBusy(true);
     try {
       if (preparationUncertain) {
         const listed = await patrolApi.listTemplates();
@@ -116,7 +116,8 @@ export default function CreatePatrolRoute({
         if (!found) throw new Error('Chưa kiểm tra được trạng thái mẫu đã chọn.');
         setLatestTemplates(listed);
         setPreparationUncertain(false);
-        if (!found.available || !found.workflowId) setError('Máy chủ chưa có mẫu đã phát hành. Bạn có thể chuẩn bị lại mẫu.');
+        if (!found.available || !found.workflowId) toast.warning('Mẫu tuần tra chưa sẵn sàng', 'Bạn có thể chuẩn bị lại mẫu.');
+        else toast.success('Mẫu tuần tra đã sẵn sàng');
         return;
       }
       const prepared = await patrolApi.prepareTemplate(draft.checkpointCount);
@@ -129,9 +130,10 @@ export default function CreatePatrolRoute({
       if (Array.isArray(listed) && listed.some(item => item.checkpointCount === prepared.checkpointCount && item.workflowId === prepared.workflowId && item.available)) {
         setLatestTemplates(listed);
       }
+      toast.success('Đã chuẩn bị mẫu tuần tra');
     } catch (cause) {
       if (!cause.status || cause.status >= 500) setPreparationUncertain(true);
-      setError(cause.message);
+      toast.error('Không thể chuẩn bị mẫu tuần tra', cause.message);
     } finally {
       lock.current = false; setBusy(false);
     }
@@ -172,7 +174,7 @@ export default function CreatePatrolRoute({
       }
       if (validation.length) { setErrors([...new Set(validation)]); return; }
     }
-    lock.current = true; setBusy(true); setError('');
+    lock.current = true; setBusy(true);
     try {
       if (!current) {
         const key = `PATROL_${crypto.randomUUID()}`;
@@ -194,14 +196,17 @@ export default function CreatePatrolRoute({
         const previous = recovering ? await patrolApi.findJob(current.workflowId, current.key) : null;
         const result = previous ?? await createPatrolJob(current, save);
         if (!result?.jobId) throw new Error('Chưa nhận được mã nhiệm vụ. Kiểm tra lại cùng lượt gửi.');
-        save(null); onCreated({ routeId: current.routeId, workflowId: current.workflowId, jobId: result.jobId, message: 'Đã tạo nhiệm vụ tuần tra. Theo dõi hàng đợi để biết khi robot bắt đầu.' });
+        save(null); onCreated({ routeId: current.routeId, workflowId: current.workflowId, jobId: result.jobId });
+        toast.success('Đã tạo nhiệm vụ tuần tra', 'Theo dõi robot trong hàng đợi.');
       } else {
         // Attempts saved by the previous version requested immediate activation.
         const result = await resumeDispatch(current, patrolDispatchApi, save, {
           activate: current.draft.activateAfterSave ?? true, onInvalidCreate: () => save(null),
         });
-        const messages = { PAUSED: 'Đã lưu lịch ở trạng thái tạm dừng. Chọn “Kích hoạt lịch” khi muốn bắt đầu.', ACTIVE: 'Lịch tuần tra đã được kích hoạt.', RETIRED: 'Lịch tuần tra đã kết thúc.' };
-        save(null); onCreated({ routeId: current.routeId, workflowId: current.workflowId, scheduleId: result.scheduleId, message: messages[result.status] });
+        save(null); onCreated({ routeId: current.routeId, workflowId: current.workflowId, scheduleId: result.scheduleId });
+        if (result.status === 'PAUSED') toast.success('Đã lưu lịch tuần tra', 'Lịch ở trạng thái tạm dừng.');
+        else if (result.status === 'ACTIVE') toast.success('Đã kích hoạt lịch tuần tra');
+        else toast.info('Lịch tuần tra đã kết thúc');
       }
     } catch (cause) {
       const scheduleId = pending.current?.scheduleId;
@@ -209,11 +214,12 @@ export default function CreatePatrolRoute({
         const saved = await patrolApi.getSchedule(scheduleId).catch(() => null);
         if (saved?.scheduleId === scheduleId && saved.status === 'PAUSED') {
           save(null);
-          onCreated({ routeId: current.routeId, workflowId: current.workflowId, scheduleId, message: `Đã lưu lịch. Máy chủ chưa kích hoạt được lịch. ${cause.message}` });
+          onCreated({ routeId: current.routeId, workflowId: current.workflowId, scheduleId });
+          toast.warning('Đã lưu lịch, chưa kích hoạt', cause.message);
           return;
         }
       }
-      setError(`${cause.message}${pending.current ? ' Dùng “Kiểm tra lượt gửi” để tiếp tục với cùng yêu cầu.' : ''}`);
+      toast.error('Không thể gửi lượt tuần tra', `${cause.message}${pending.current ? ' Dùng “Kiểm tra lượt gửi” để tiếp tục với cùng yêu cầu.' : ''}`);
     }
     finally { lock.current = false; setBusy(false); }
   };
@@ -256,7 +262,6 @@ export default function CreatePatrolRoute({
           earliestStart={earliestStart} startTimeError={startTimeError} onStartChange={changeStart}
           earliestEnd={earliestEnd} endTimeError={endTimeError}/>}
         {errors.length > 0 && <div className="pt-alert" role="alert"><ul>{errors.map(item => <li key={item}>{item}</li>)}</ul></div>}
-        {error && <p className="pt-alert" role="alert">{error}</p>}
         {attempt && <p className="pt-notice">Đang giữ lượt gửi {attempt.key}. Cấu hình được khóa để kiểm tra lại đúng yêu cầu này.</p>}
       </div>
       <footer className="pt-dialog-footer">

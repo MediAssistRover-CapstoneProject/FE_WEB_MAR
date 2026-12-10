@@ -80,6 +80,7 @@ try {
   await page.getByRole('button', { name: 'Xem lại & điều phối →' }).click();
   loseCreateResponse = true;
   await page.getByRole('button', { name: 'Xác nhận điều phối', exact: true }).click();
+  await expect(page.locator('.mar-toast-error').filter({ hasText: 'Không thể gửi điều phối' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Xem trạng thái yêu cầu', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Xem trạng thái yêu cầu', exact: true }).click();
   assert.equal(writes.filter(item => item.path === '/api/v1/schedules').length, 1);
@@ -95,6 +96,7 @@ try {
   await expect(page.getByRole('button', { name: 'Đang kiểm tra…', exact: true })).toBeDisabled();
   await expect.poll(() => !!activationRelease, { timeout: 5000 }).toBe(true);
   activationRelease();
+  await expect(page.locator('.mar-toast-info').filter({ hasText: 'Đã gửi điều phối' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Theo dõi & điều khiển ↗' })).toBeVisible();
   assert.equal(writes.filter(item => item.path === '/api/v1/schedules').length, 1);
   assert.equal(writes.filter(item => item.path.endsWith('/activate')).length, 1);

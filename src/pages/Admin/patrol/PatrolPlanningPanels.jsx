@@ -4,6 +4,7 @@ import { patrolApi } from '../../../features/patrol/patrolApi.js';
 import { isPatrolWorkflow, patrolCheckpointLabel, patrolTemplateCount, scheduleTime, SENSING_OPTIONS } from '../../../features/patrol/patrolModel.js';
 import PatrolMapPreview from './PatrolMapPreview.jsx';
 import { Button, Empty, Icon } from '../../../shared/ui/WorkspaceControls.jsx';
+import { toast } from '../../../shared/notifications/toast.js';
 import PatrolScheduleDialog from './PatrolScheduleDialog.jsx';
 import BrandMark from '../../../shared/ui/BrandMark.jsx';
 
@@ -111,23 +112,25 @@ export function DispatchPanel({ catalog, route, map, robotId, onRobotChange, rob
   </aside>;
 }
 
-export function PatrolSchedules({ loading, schedules = [], catalog, error, writable, retired, onViewChange, onRefresh, onNotice }) {
-  const [busyId, setBusyId] = useState(''), [actionError, setActionError] = useState('');
+export function PatrolSchedules({ loading, schedules = [], catalog, error, writable, retired, onViewChange, onRefresh }) {
+  const [busyId, setBusyId] = useState('');
   const locked = useRef(false);
   const [dialog, setDialog] = useState(null);
   const visible = schedules.filter(schedule => retired ? schedule.status === 'RETIRED' : ['ACTIVE', 'PAUSED'].includes(schedule.status));
   const changeState = async schedule => {
     if (locked.current) return;
-    locked.current = true; setBusyId(schedule.scheduleId); setActionError('');
+    locked.current = true; setBusyId(schedule.scheduleId);
     try {
       const update = schedule.status === 'ACTIVE' ? patrolApi.pauseSchedule : patrolApi.activateSchedule;
       const result = await update(schedule.scheduleId);
       if (result?.scheduleId !== schedule.scheduleId || !result.status) throw new Error('Chưa xác nhận được trạng thái lịch.');
-      if (result.status === 'PAUSED') onNotice('Đã tạm dừng lịch. Các lượt đã tạo vẫn được xử lý.');
-      if (result.status === 'ACTIVE') onNotice('Đã bật lịch tuần tra.');
+      if (result.status === 'PAUSED') toast.success('Đã tạm dừng lịch', 'Các lượt đã tạo vẫn được xử lý.');
+      else if (result.status === 'ACTIVE') toast.success('Đã bật lịch tuần tra');
+      else if (result.status === 'RETIRED') toast.info('Lịch tuần tra đã ngừng sử dụng');
+      else throw new Error('Chưa xác nhận được trạng thái lịch.');
       onRefresh();
     }
-    catch (cause) { setActionError(`${cause.message} Hãy cập nhật danh sách để xác nhận trạng thái lịch trước khi thao tác tiếp.`); onRefresh(); }
+    catch (cause) { toast.error('Không thể cập nhật lịch tuần tra', cause.message); onRefresh(); }
     finally { locked.current = false; setBusyId(''); }
   };
   return <section className="pt-card pt-schedules" aria-label="Lịch tuần tra">
@@ -138,7 +141,7 @@ export function PatrolSchedules({ loading, schedules = [], catalog, error, writa
         <Button icon="refresh" onClick={onRefresh}>Cập nhật lịch</Button>
       </div>
     </div>
-    {(error || actionError) && <p className="pt-alert" role="alert">{error || actionError}</p>}
+    {error && <p className="pt-alert" role="alert">{error}</p>}
     {loading && !visible.length ? <p className="pt-loading" role="status">Đang tải lịch tuần tra…</p> : visible.length ? <div className="pt-schedule-list">{visible.map(schedule => {
       const workflow = catalog.workflows.find(item => item.workflowId === schedule.workflowId);
       const inputs = schedule.inputTemplateJson || {};
@@ -168,6 +171,6 @@ export function PatrolSchedules({ loading, schedules = [], catalog, error, writa
       </article>;
     })}</div> : !error && <p className="pt-schedules-empty">{retired ? 'Chưa có lịch tuần tra đã ngừng.' : 'Chưa có lịch tuần tra đang hoạt động hoặc tạm dừng. Chọn một tuyến hoặc mẫu để lập lịch.'}</p>}
     {dialog && <PatrolScheduleDialog key={dialog.id} catalog={catalog} scheduleId={dialog.id} retiring={dialog.kind === 'retire'} writable={writable}
-      onClose={() => setDialog(null)} onRetired={() => { setDialog(null); onNotice('Đã ngừng sử dụng lịch tuần tra.'); onRefresh(); }}/>}
+       onClose={() => setDialog(null)} onRetired={() => { setDialog(null); onRefresh(); }}/>}
   </section>;
 }

@@ -1,4 +1,5 @@
 import { confirmAction } from '../../../shared/ui/appDialog.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { cloneElement, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { allFacilityPages, facilityApi as api } from '../../../features/facility/facilityApi.js';
@@ -32,7 +33,7 @@ export default function RoomsWorkspace({ onCountChange, onDirtyChange, onBusyCha
   const [catalog, setCatalog] = useState(emptyCatalog);
   const [selectedId, setSelectedId] = useState(''), [mapId, setMapId] = useState('');
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [reload, setReload] = useState(0);
-  const [loadError, setLoadError] = useState(''), [feedback, setFeedback] = useState(null);
+  const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState(''), [floorFilter, setFloorFilter] = useState(''), [typeFilter, setTypeFilter] = useState(''), [stateFilter, setStateFilter] = useState('active');
   const [form, setForm] = useState(null), [editing, setEditing] = useState(false);
   const [creating, setCreating] = useState(false), [catalogStale, setCatalogStale] = useState(false);
@@ -93,7 +94,7 @@ export default function RoomsWorkspace({ onCountChange, onDirtyChange, onBusyCha
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setLoadError(''); setFeedback(null);
+    setLoading(true); setLoadError('');
     const load = resource => allFacilityPages(params => api[resource]({ ...params, ...(canEdit ? { includeDeleted: true } : {}) }, { signal: controller.signal }));
     Promise.all(['listRooms', 'listEndpoints', 'listMaps', 'listFloors', 'listEndpointGroups', 'listZones'].map(load))
       .then(([rooms, endpoints, maps, floors, groups, zones]) => {
@@ -144,12 +145,12 @@ export default function RoomsWorkspace({ onCountChange, onDirtyChange, onBusyCha
   const resetPoint = () => { setPointForm(null); setDrawing(false); setLinkMode(''); setTargetId(''); };
   const chooseRoom = async id => {
     if ((!creating && id === selectedId) || !await confirmLeave()) return;
-    setCreating(false); setSelectedId(id); setEditing(false); resetPoint(); setFeedback(null);
+    setCreating(false); setSelectedId(id); setEditing(false); resetPoint();
   };
   const startCreate = async () => {
     if (locked || !await confirmLeave()) return;
     setForm(newRoomForm(rooms, floors.find(floor => floor.floorId === floorFilter && floor.active)?.floorId || floors.find(floor => floor.active)?.floorId || ''));
-    setCreating(true); setEditing(true); resetPoint(); setFeedback(null);
+    setCreating(true); setEditing(true); resetPoint();
   };
   const refresh = async () => { if (await confirmLeave()) setReload(value => value + 1); };
   const updateRoom = value => {
@@ -162,9 +163,9 @@ export default function RoomsWorkspace({ onCountChange, onDirtyChange, onBusyCha
   };
   const write = async action => {
     if (writeLock.current || !canEdit) return;
-    writeLock.current = true; setBusy(true); setFeedback(null);
+    writeLock.current = true; setBusy(true);
     try { await action(); }
-    catch (error) { if (mounted.current) setFeedback({ error: true, text: `Chưa lưu được${error.status ? ` (HTTP ${error.status})` : ''}: ${error.message}` }); }
+    catch (error) { if (mounted.current) toast.error(`Chưa lưu được${error.status ? ` (HTTP ${error.status})` : ''}`, error.message); }
     finally { writeLock.current = false; if (mounted.current) setBusy(false); }
   };
   const saveRoom = event => {
@@ -176,7 +177,7 @@ export default function RoomsWorkspace({ onCountChange, onDirtyChange, onBusyCha
       const result = await (creating ? api.createRoom(body) : api.updateRoom(room.roomId, body));
       if (!result?.roomId || (!creating && result.roomId !== room.roomId)) {
         setCreating(false); setEditing(false); setCatalogStale(true);
-        setFeedback({ error: true, text: 'Chưa xác nhận được kết quả lưu phòng. Tải lại danh mục để kiểm tra trước khi gửi yêu cầu khác.' });
+        toast.warning('Chưa xác nhận được kết quả lưu phòng.', 'Tải lại danh mục để kiểm tra trước khi gửi yêu cầu khác.');
         return;
       }
       if (!mounted.current) return;
@@ -189,11 +190,14 @@ export default function RoomsWorkspace({ onCountChange, onDirtyChange, onBusyCha
           if (!mounted.current) return;
           setCatalog(current => ({ ...current, rooms, endpoints }));
         } catch (error) {
-          if (mounted.current) { setCatalogStale(true); setFeedback({ error: true, text: `Đã lưu, chưa tải lại được dữ liệu: ${error.message}. Bấm Tải lại phòng để kiểm tra trước khi chỉnh sửa tiếp.` }); }
+          if (mounted.current) {
+            setCatalogStale(true);
+            toast.warning('Đã lưu, chưa tải lại được dữ liệu', 'Bấm Tải lại phòng để kiểm tra trước khi chỉnh sửa tiếp.');
+          }
           return;
         }
       }
-      setFeedback({ text: 'Đã lưu thông tin phòng. Nếu cần cập nhật nhãn trên bản đồ đã xuất bản, mở Map Studio và áp dụng bản vẽ.' });
+      toast.success('Đã lưu thông tin phòng.', 'Mở Map Studio và áp dụng bản vẽ để cập nhật nhãn trên bản đồ đã xuất bản.');
     });
   };
   const savePoint = event => {
@@ -203,7 +207,7 @@ export default function RoomsWorkspace({ onCountChange, onDirtyChange, onBusyCha
       const result = await saveValidatedEndpoint(api, pointForm, map, zones, rooms);
       if (result?.endpointId !== point.endpointId || result.mapId !== mapId || result.roomId !== selectedId) throw Error('Máy chủ chưa xác nhận đúng điểm của phòng. Hãy tải lại để kiểm tra.');
       if (!mounted.current) return;
-      updatePoint(result); resetPoint(); setFeedback({ text: 'Đã lưu điểm đến của phòng.' });
+      updatePoint(result); resetPoint(); toast.success('Đã lưu điểm đến của phòng.');
     });
   };
   const togglePointActive = () => {
@@ -216,12 +220,12 @@ export default function RoomsWorkspace({ onCountChange, onDirtyChange, onBusyCha
       }
       if (!mounted.current) return;
       updatePoint(result); setPointForm({ ...result }); setDrawing(false);
-      setFeedback({ text: active ? 'Đã kích hoạt lại điểm đích.' : 'Đã ngừng sử dụng điểm đích.' });
+      toast.success(active ? 'Đã kích hoạt lại điểm đích.' : 'Đã ngừng sử dụng điểm đích.');
     });
   };
   const startLink = async mode => {
     if (pointDirty && !await confirmAction('Bỏ thay đổi chưa lưu của điểm để đổi liên kết?')) return;
-    resetPoint(); setLinkMode(mode); setFeedback(null);
+    resetPoint(); setLinkMode(mode);
   };
   const saveLink = event => {
     event.preventDefault();
@@ -239,12 +243,12 @@ export default function RoomsWorkspace({ onCountChange, onDirtyChange, onBusyCha
         } catch (error) {
           if (!mounted.current) return;
           resetPoint(); setPointId(targetId);
-          setFeedback({ error: true, text: `Đã gắn điểm “${target.endpointName}”, nhưng chưa xác nhận bỏ điểm cũ: ${error.message} Phòng có thể đang gắn cả hai điểm; tải lại để kiểm tra.` });
+          toast.warning(`Đã gắn điểm “${target.endpointName}”`, 'Chưa xác nhận bỏ điểm cũ. Tải lại danh mục để kiểm tra liên kết.');
           return;
         }
       }
       if (!mounted.current) return;
-      resetPoint(); setPointId(result.endpointId); setFeedback({ text: 'Đã cập nhật liên kết điểm đến.' });
+      resetPoint(); setPointId(result.endpointId); toast.success('Đã cập nhật liên kết điểm đến.');
     });
   };
   const detachPoint = async () => {
@@ -253,7 +257,7 @@ export default function RoomsWorkspace({ onCountChange, onDirtyChange, onBusyCha
       const result = await api.updateEndpoint(point.endpointId, endpointRoomPayload(point, null));
       if (result?.endpointId !== point.endpointId || result.mapId !== mapId || result.roomId) throw Error('Máy chủ chưa xác nhận bỏ liên kết. Tải lại để kiểm tra.');
       if (!mounted.current) return;
-      updatePoint(result); resetPoint(); setFeedback({ text: 'Đã bỏ liên kết. Điểm vẫn được giữ trên bản đồ.' });
+      updatePoint(result); resetPoint(); toast.success('Đã bỏ liên kết.', 'Điểm vẫn được giữ trên bản đồ.');
     });
   };
 
@@ -287,7 +291,7 @@ export default function RoomsWorkspace({ onCountChange, onDirtyChange, onBusyCha
       {canEdit && <button type="button" className="lo-button lo-primary" disabled={locked} onClick={startCreate}>Thêm phòng</button>}
     </div>
     {loadError && <div className="lo-notice lo-notice-error rw-feedback" role="alert"><p>Không tải được danh mục: {loadError}</p><button type="button" className="lo-text-button" disabled={busy || loading} onClick={refresh}>Thử lại</button></div>}
-    {feedback && <div className={`lo-notice lo-notice-${feedback.error ? 'error' : 'success'} rw-feedback`} role={feedback.error ? 'alert' : 'status'}><p>{feedback.text}</p><button type="button" className="lo-text-button" onClick={() => setFeedback(null)}>Đóng</button></div>}
+    {catalogStale && <p className="rw-feedback" role="status">Tải lại danh mục phòng để tiếp tục chỉnh sửa.</p>}
     {loading ? <div className="lo-loading" role="status"><span className="lo-spinner" />Đang tải phòng và điểm đến…</div> : !loadError && <div className="lo-layout rw-layout">
       <aside className="lo-job-list" aria-label="Danh sách phòng quản trị">
         <header><strong>{filtered.length} phòng</strong><span>{stateFilter === 'active' ? 'Phòng trên bản đồ đang hoạt động' : 'Trạng thái được cập nhật theo bản đồ'}</span></header>
@@ -334,7 +338,7 @@ export default function RoomsWorkspace({ onCountChange, onDirtyChange, onBusyCha
             <Field label="Điểm liên kết"><select value={pointId} disabled={busy || !!linkMode} onChange={async event => { const value = event.target.value; if (!pointDirty || await confirmAction('Bỏ thay đổi chưa lưu để chọn điểm khác?')) { resetPoint(); setPointId(value); } }}>{linked.map(point => <option key={point.endpointId} value={point.endpointId}>{point.endpointName} · {point.endpointCode}{!point.active ? ' · Ngừng hoạt động' : !point.accessible ? ' · Không thể tiếp cận' : ''}</option>)}</select></Field>
             {point && !pointForm && <div className="rw-point-card"><div><strong>{point.endpointName}</strong><span>{point.endpointCode} · {ENDPOINT_CATEGORIES[point.endpointType] || point.endpointType}</span></div><dl><div><dt>Vị trí</dt><dd>X {point.xM} · Y {point.yM} m</dd></div><div><dt>Hướng</dt><dd>{(Number(point.yawRad) * 180 / Math.PI).toFixed(1)}°</dd></div><div><dt>Hiển thị</dt><dd>{point.publicVisible ? 'Công khai' : 'Nội bộ'}</dd></div><div><dt>Trạng thái</dt><dd>{!point.active ? 'Ngừng sử dụng' : !point.accessible ? 'Không thể tiếp cận' : 'Có thể tiếp cận'}</dd></div></dl></div>}
           </> : <div className="rw-no-point"><strong>Chưa có điểm trên bản đồ này</strong><p>Gắn một endpoint để thiết lập vị trí robot đến phòng.</p></div>}
-          {canEdit && !pointForm && !linkMode && <div className="rw-actions"><button type="button" className="lo-button lo-primary" disabled={pointLocked || !map} onClick={() => startLink('attach')}>+ Gắn thêm điểm</button>{point && <><button type="button" className="lo-button" disabled={pointLocked} onClick={() => { setPointForm({ ...point }); setFeedback(null); }}>Chỉnh sửa điểm</button><button type="button" className="lo-button" disabled={pointLocked} onClick={() => startLink('replace')}>Đổi sang điểm khác</button><button type="button" className="lo-text-button rw-danger" disabled={pointLocked} onClick={detachPoint}>Bỏ liên kết</button></>}</div>}
+          {canEdit && !pointForm && !linkMode && <div className="rw-actions"><button type="button" className="lo-button lo-primary" disabled={pointLocked || !map} onClick={() => startLink('attach')}>+ Gắn thêm điểm</button>{point && <><button type="button" className="lo-button" disabled={pointLocked} onClick={() => setPointForm({ ...point })}>Chỉnh sửa điểm</button><button type="button" className="lo-button" disabled={pointLocked} onClick={() => startLink('replace')}>Đổi sang điểm khác</button><button type="button" className="lo-text-button rw-danger" disabled={pointLocked} onClick={detachPoint}>Bỏ liên kết</button></>}</div>}
           {linkMode && <form className="rw-link-form" aria-label="Chọn điểm cho phòng" onSubmit={saveLink}><fieldset disabled={pointLocked} className="rw-fieldset"><legend>{linkMode === 'replace' ? 'Đổi điểm hiện tại' : 'Gắn thêm điểm đến'}</legend><Field label="Chọn endpoint mới"><select required value={targetId} onChange={event => setTargetId(event.target.value)}><option value="">Chọn điểm trên bản đồ này</option>{endpoints.filter(point => point.mapId === mapId && point.roomId !== selectedId).map(point => <option key={point.endpointId} value={point.endpointId} disabled={!!point.roomId || !point.active || !point.accessible}>{point.endpointName} · {point.endpointCode}{point.roomId ? ` · Đang thuộc ${rooms.find(room => room.roomId === point.roomId)?.roomName || 'phòng khác'}` : !point.active ? ' · Ngừng sử dụng' : !point.accessible ? ' · Không thể tiếp cận' : ''}</option>)}</select></Field><p className="lo-muted">{linkMode === 'replace' ? 'Điểm mới sẽ được gắn vào phòng, sau đó bỏ liên kết điểm đang chọn. Các điểm khác của phòng được giữ nguyên.' : 'Điểm hiện có của phòng được giữ nguyên.'} Chỉ chọn được điểm chưa thuộc phòng khác.</p><div className="rw-actions"><button type="submit" className="lo-button lo-primary" disabled={!targetId}>{busy ? 'Đang cập nhật…' : 'Lưu liên kết điểm'}</button><button type="button" className="lo-button" onClick={resetPoint}>Hủy chọn điểm</button></div></fieldset></form>}
 
           {pointForm && <div className="rw-point-form">

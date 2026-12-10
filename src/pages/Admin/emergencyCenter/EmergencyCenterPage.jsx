@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { callBackend, readCatalog } from '../../../shared/api/contractRequest.js';
 import { getSession } from '../../../shared/session/session.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { useMarkAdminNotificationRead } from '../../../features/monitoring/AdminNotifications.jsx';
 import { collectMediaReferences, mediaKind, resolveMediaReference } from '../../../features/media/mediaApi.js';
 import { INCIDENT_ACTIONS, INCIDENT_STATUSES, assertIncidentAction, incidentActions, incidentPresentation, incidentTimeline, newerIncident } from '../../../features/operations/emergencyCenter.js';
@@ -100,7 +101,7 @@ export default function EmergencyCenterPage() {
   const [tab, setTab] = useState('active'), [quick, setQuick] = useState(''), [filters, setFilters] = useState(emptyFilters), [page, setPage] = useState(0);
   const [active, setActive] = useState(null), [activeError, setActiveError] = useState(''), [activeAt, setActiveAt] = useState(null), [activeLoading, setActiveLoading] = useState(true);
   const [history, setHistory] = useState(null), [historyError, setHistoryError] = useState(''), [historyLoading, setHistoryLoading] = useState(false);
-  const [selectedId, setSelectedId] = useState(linkedIncident), [toast, setToast] = useState(''), [sound, setSound] = useState(false);
+  const [selectedId, setSelectedId] = useState(linkedIncident), [arrivalNotice, setArrivalNotice] = useState(''), [sound, setSound] = useState(false);
   const [openedId, setOpenedId] = useState(linkedIncident);
   useEffect(() => {
     if (!linkedIncident) return;
@@ -116,7 +117,7 @@ export default function EmergencyCenterPage() {
       const Audio = window.AudioContext || window.webkitAudioContext;
       if (!Audio) throw Error('Trình duyệt không hỗ trợ âm báo.');
       audio.current ||= new Audio(); await audio.current.resume(); soundEnabled.current = true; setSound(true);
-    } catch { setToast('Không bật được âm báo. Hãy cho phép âm thanh trên trình duyệt.'); }
+    } catch { toast.error('Không bật được âm báo', 'Hãy cho phép âm thanh trên trình duyệt.'); }
   };
   useEffect(() => {
     const controller = new AbortController();
@@ -136,7 +137,7 @@ export default function EmergencyCenterPage() {
       groups.flat().forEach(row => unique.set(row.incidentId, newerIncident(unique.get(row.incidentId), row)));
       const rows = [...unique.values()], ids = new Set(rows.map(row => row.incidentId));
       const arrivals = knownIds.current ? rows.filter(row => row.status === 'OPEN' && !knownIds.current.has(row.incidentId)) : [];
-      if (arrivals.length) setToast(`Có ${arrivals.length} cảnh báo mới: ${arrivals.map(incidentSource).filter((value, index, values) => values.indexOf(value) === index).join(', ')}. Chọn sự cố để kiểm tra.`);
+      if (arrivals.length) setArrivalNotice(`Có ${arrivals.length} cảnh báo mới: ${arrivals.map(incidentSource).filter((value, index, values) => values.indexOf(value) === index).join(', ')}. Chọn sự cố để kiểm tra.`);
       if (arrivals.length && soundEnabled.current && audio.current?.state === 'running') {
         const oscillator = audio.current.createOscillator(), gain = audio.current.createGain(), start = audio.current.currentTime;
         oscillator.connect(gain); gain.connect(audio.current.destination); oscillator.frequency.value = 740;
@@ -189,7 +190,7 @@ export default function EmergencyCenterPage() {
     <div className="ec-metrics" aria-label="Tổng quan sự cố đang diễn ra">{metrics.map(metric => <button key={metric.key} className={`ec-metric ec-${metric.tone} ${tab === 'active' && quick === metric.key ? 'is-active' : ''}`} aria-pressed={tab === 'active' && quick === metric.key} onClick={() => selectQuick(metric.key)}><div><span>{metric.label}</span><strong>{metric.value ?? '—'}</strong><small>{metric.caption}</small></div><span className="ec-metric-icon"><Icon name={metric.icon} /></span></button>)}</div>
     {activeError && <p className="ec-inline-warning" role="status">Tổng quan chưa cập nhật được. {active ? 'Đang giữ số liệu lần trước.' : 'Chưa có số liệu từ máy chủ.'}</p>}
     {catalogWarning && <p className="ec-inline-warning">{catalogWarning}</p>}
-    {toast && <div className="ec-notice ec-success" role="status"><span>{toast}</span><button className="ec-text-button" onClick={() => setToast('')}>Đóng thông báo</button></div>}
+    {arrivalNotice && <div className="ec-notice ec-success" role="status"><span>{arrivalNotice}</span><button className="ec-text-button" onClick={() => setArrivalNotice('')}>Đóng thông báo</button></div>}
     <nav className="ec-tabs" aria-label="Nhóm sự cố"><button aria-current={tab === 'active' ? 'page' : undefined} className={tab === 'active' ? 'is-active' : ''} onClick={() => changeTab('active')}>Đang diễn ra {active && <span>{active.length}</span>}</button><button aria-current={tab === 'history' ? 'page' : undefined} className={tab === 'history' ? 'is-active' : ''} onClick={() => changeTab('history')}>Lịch sử</button><span className="ec-tab-hint">{tab === 'active' ? 'Ưu tiên ca chờ tiếp nhận và chờ lâu' : 'Hồ sơ đã đóng và báo động nhầm'}</span></nav>
     <nav className="ec-source-tabs" aria-label="Nguồn sự cố">{[
       { value: '', label: 'Tất cả nguồn', description: 'Toàn bộ tình huống cần theo dõi' },
@@ -203,7 +204,7 @@ export default function EmergencyCenterPage() {
         const info = incidentPresentation(incident, catalogs, account), overdue = incidentOverdue(incident);
         return <button key={incident.incidentId} data-incident-id={incident.incidentId} className={`ec-incident ${incident.incidentId === selectedId ? 'is-selected' : ''} ${incident.status === 'OPEN' ? 'is-urgent' : ''}`} aria-pressed={incident.incidentId === selectedId} onClick={() => selectIncident(incident.incidentId)}><div className="ec-incident-top"><span className={`ec-source ${isFallIncident(incident) ? 'is-fall' : ''}`}>{incidentSource(incident)}</span><Severity value={incident.severity} /></div><strong>{info.endpoint}</strong><span className="ec-location"><Icon name="pin" />{info.map}</span><span className="ec-location"><Icon name="user" />{incident.acknowledgedByAccountId ? info.owner : info.responder || 'Chưa có người phụ trách'}</span><div className="ec-incident-bottom"><Badge status={incident.status} /><span className={overdue ? 'ec-wait is-overdue' : 'ec-wait'}><Icon name="clock" />{elapsed(incident.occurredAt)}</span></div><div className="ec-incident-meta"><span><Icon name="robot" />{info.robot}</span><small>#{incident.incidentId.slice(-6).toUpperCase()}</small></div></button>;
       })}</div><footer className="ec-pagination"><button className="ec-button" aria-label="Trang sự cố trước" disabled={!page || loading} onClick={() => { setPage(value => value - 1); setSelectedId(null); }}>←</button><span>Trang {page + 1}/{Math.max(1, result?.totalPages || 0)}</span><button className="ec-button" aria-label="Trang sự cố sau" disabled={loading || !result || page + 1 >= result.totalPages} onClick={() => { setPage(value => value + 1); setSelectedId(null); }}>→</button></footer>
-    </aside>{selectedId ? <IncidentDetail key={selectedId} id={selectedId} opened={openedId === selectedId} linked={linkedIncident === selectedId} account={account} catalogs={catalogs} tick={tick} retained={!!result && !rows.some(row => row.incidentId === selectedId)} onSaved={value => { setToast(value); refresh(); }} /> : <section className="ec-detail ec-detail-empty"><span className="ec-empty-icon"><Icon /></span><h3>{!loading && !rows.length && !error ? 'Không có sự cố cần hiển thị' : 'Chi tiết sự cố'}</h3><p>Chọn một sự cố để xem vị trí, người phụ trách và tiến trình hỗ trợ.</p></section>}</div>
+    </aside>{selectedId ? <IncidentDetail key={selectedId} id={selectedId} opened={openedId === selectedId} linked={linkedIncident === selectedId} account={account} catalogs={catalogs} tick={tick} retained={!!result && !rows.some(row => row.incidentId === selectedId)} onSaved={refresh} /> : <section className="ec-detail ec-detail-empty"><span className="ec-empty-icon"><Icon /></span><h3>{!loading && !rows.length && !error ? 'Không có sự cố cần hiển thị' : 'Chi tiết sự cố'}</h3><p>Chọn một sự cố để xem vị trí, người phụ trách và tiến trình hỗ trợ.</p></section>}</div>
     <p className="ec-page-footnote">Số liệu tổng quan gồm các sự cố đang diễn ra trong phạm vi tài khoản. Mốc 5 phút dùng để nhắc theo dõi. Âm báo phát khi trang nhận được SOS hoặc cảnh báo té ngã mới và không thay cho việc tiếp nhận.</p>
   </section>;
 }
@@ -268,7 +269,7 @@ function IncidentDetail({ id, opened, linked, account, catalogs, tick, retained,
     <section className="ec-timeline"><h4>Tiến trình xử lý</h4><p>Các mốc thời gian do máy chủ ghi nhận.</p><ol>{incidentTimeline(incident).map((item, index) => <li className={`${item.done ? 'is-done' : ''} ${item.current ? 'is-current' : ''}`} key={`${item.label}-${index}`}><span className="ec-timeline-dot">{item.done ? <Icon name="check" /> : <Icon name="clock" />}</span><div><strong>{item.label}</strong><time>{item.at ? stamp(item.at) : 'Chưa ghi nhận thời điểm'}</time></div></li>)}</ol></section>
     <div className="ec-detail-footer"><p>Việc xử lý sự cố và việc robot thực thi được theo dõi riêng.</p><Link to="/admin/live-operations">Mở vận hành trực tiếp <Icon name="arrow" /></Link>{actions.includes('false-alarm') && <button className="ec-text-button ec-false-alarm" disabled={!!error} onClick={() => setDialog({ action: 'false-alarm', snapshot: incident })}>Đánh dấu báo động nhầm</button>}</div>
     <details className="ec-technical"><summary>Mã tra cứu & thông tin kỹ thuật</summary><dl>{[['ID sự cố', incident.incidentId], ['ID robot', incident.robotId], ['ID bản đồ', incident.mapId], ['ID điểm', incident.endpointId], ['ID người tiếp nhận', incident.acknowledgedByAccountId], ['ID người xử lý', incident.resolvedByAccountId], ['Phiên bản bản ghi', incident.rowVersion]].filter(([, value]) => value != null).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl></details>
-    {dialog && !monitoring && <IncidentDialog {...dialog} account={account} accept={accept} latest={() => current.current} latestMedia={() => currentMedia.current} onClose={() => setDialog(null)} onSaved={value => { setDialog(null); onSaved(value); }} />}
+    {dialog && !monitoring && <IncidentDialog {...dialog} account={account} accept={accept} latest={() => current.current} latestMedia={() => currentMedia.current} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); onSaved(); }} />}
   </article>;
 }
 
@@ -303,8 +304,10 @@ function IncidentDialog({ action, snapshot, account, accept, latest, latestMedia
       const output = await actOnIncident(snapshot.incidentId, action, { note, signal });
       if (signal.aborted) return;
       if (output?.incidentId !== snapshot.incidentId || output.status !== config.next) throw Error('Máy chủ chưa xác nhận kết quả thao tác. Hãy tải lại sự cố.');
-      accept(output); onSaved(`Đã thực hiện: ${config.title.toLowerCase()}.`);
-    } catch (cause) { if (!signal.aborted) setError(emergencyError(cause)); }
+      accept(output);
+      toast.success(`Đã thực hiện: ${config.title.toLowerCase()}.`);
+      onSaved();
+    } catch (cause) { if (!signal.aborted) toast.error('Không thể xử lý sự cố', emergencyError(cause)); }
     finally { lock.current = false; setBusy(false); }
   };
   return <dialog className="ec-dialog" ref={ref} aria-label={config.title} onCancel={event => { if (busy) event.preventDefault(); else onClose(); }}><header><div><small>XÁC NHẬN THAO TÁC</small><h3>{config.title}</h3></div><button type="button" className="ec-text-button" aria-label="Đóng biểu mẫu" disabled={busy} onClick={onClose}>Đóng</button></header><p>{config.description}</p><div className="ec-dialog-context"><Badge status={snapshot.status} /><span>#{snapshot.incidentId.slice(-8).toUpperCase()}</span></div><form onSubmit={submit}><fieldset disabled={busy}>{config.note && <label>Ghi chú xử lý<textarea aria-label="Ghi chú xử lý" value={note} onChange={event => setNote(event.target.value)} maxLength={4000} required placeholder={action === 'false-alarm' ? 'Nêu tình huống đã kiểm tra và lý do xác định báo động nhầm…' : 'Nêu kết quả kiểm tra và cách xử lý thực tế…'} /></label>}<label className="ec-confirm"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />{action === 'confirm' ? 'Tôi đã xem camera của sự cố này và xác nhận cần hỗ trợ.' : 'Tôi đã kiểm tra sự cố và xác nhận thao tác này.'}</label></fieldset>{error && <p className="ec-notice ec-error" role="alert">{error}</p>}<footer><button className="ec-button" type="button" disabled={busy} onClick={onClose}>Quay lại</button><button className={`ec-button ${action === 'false-alarm' ? 'ec-destructive' : 'ec-primary'}`} disabled={busy} type="submit">{busy ? 'Đang kiểm tra và gửi…' : 'Xác nhận'}</button></footer></form></dialog>;

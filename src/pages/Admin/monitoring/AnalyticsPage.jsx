@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { callBackend } from '../../../shared/api/contractRequest.js';
 import { vi } from '../../../shared/i18n/vi.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { breakdownTarget, dateQuery, isUuid, presetRange, REPORT_TIMEZONE } from '../../../features/monitoring/monitoringModel.js';
 import { useMonitoringCatalogs, useMonitoringData } from '../../../features/monitoring/useMonitoringData.js';
 import { Badge, CatalogSelect, DateFields, Empty, Facts, FeedError, FeedStatus, Filters, Frame, Metrics, Notice, Pager, RefreshButton, SelectField, Tabs, number, stamp } from './shared.jsx';
@@ -21,26 +22,26 @@ function ReportView({ tab, initialRange, drill, onRange, catalogs, onTab }) {
   const overview = tab === 'reports', jobs = tab === 'job-reports';
   const [draft, setDraft] = useState({ ...initialRange, interval: 'DAY', ...drill });
   const [applied, setApplied] = useState(() => dateQuery({ ...initialRange, ...(jobs ? drill : { interval: 'DAY', timezone: REPORT_TIMEZONE }) }, { required: true, report: true }));
-  const [error, setError] = useState(''), [page, setPage] = useState(0), [exporting, setExporting] = useState(false), [message, setMessage] = useState('');
+  const [error, setError] = useState(''), [page, setPage] = useState(0), [exporting, setExporting] = useState(false);
   const exportLock = useRef(false), exportController = useRef(null);
   useEffect(() => () => exportController.current?.abort(), []);
   const query = overview ? {} : jobs ? { ...applied, page, size: 20 } : applied;
   const feed = useMonitoringData(`GET /api/v1/admin/reports/${overview ? 'overview' : jobs ? 'jobs' : 'analytics'}`, query);
   const apply = (value = draft) => { try {
     const next = jobs ? { from: value.from, to: value.to, workflowId: value.workflowId, robotId: value.robotId, status: value.status } : { from: value.from, to: value.to, interval: value.interval || 'DAY', timezone: REPORT_TIMEZONE };
-    setApplied(dateQuery(next, { required: true, report: true })); onRange({ from: value.from, to: value.to }); setPage(0); setError(''); setMessage('');
+    setApplied(dateQuery(next, { required: true, report: true })); onRange({ from: value.from, to: value.to }); setPage(0); setError('');
   } catch (cause) { setError(cause.message); } };
   const preset = days => { const next = { ...draft, ...presetRange(days) }; setDraft(next); apply(next); };
   const reset = () => { const next = { ...presetRange(), interval: 'DAY' }; setDraft(next); apply(next); };
   const exportCsv = async () => {
     if (exportLock.current || feed.stale || feed.loading) return;
-    exportLock.current = true; setExporting(true); setMessage('');
+    exportLock.current = true; setExporting(true);
     const controller = new AbortController(); exportController.current = controller;
     try {
       const blob = await callBackend('GET /api/v1/admin/reports/jobs/export.csv', { query: { ...applied } }, { signal: controller.signal, responseType: 'blob', headers: { Accept: 'text/csv' } });
       const url = URL.createObjectURL(blob), anchor = document.createElement('a'); anchor.href = url; anchor.download = 'bao-cao-cong-viec.csv'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-      if (!controller.signal.aborted) setMessage('Đã tải CSV theo bộ lọc đã áp dụng khi chọn xuất báo cáo.');
-    } catch (cause) { if (!controller.signal.aborted) setError(vi(cause.message)); }
+      if (!controller.signal.aborted) toast.success('Đã xuất báo cáo CSV', 'Báo cáo dùng bộ lọc đã áp dụng.');
+    } catch (cause) { if (!controller.signal.aborted) toast.error('Không thể xuất báo cáo CSV', vi(cause.message)); }
     finally { exportLock.current = false; if (!controller.signal.aborted) setExporting(false); }
   };
   return <Frame title="Phân tích vận hành" description="Đọc kết quả thực thi, xu hướng theo thời gian và tra cứu công việc phía sau số liệu." icon="activity" actions={<><RefreshButton feed={feed} />{jobs && <button type="button" className="mw-button mw-primary" disabled={exporting || feed.stale || feed.loading || !feed.value} onClick={exportCsv}>{exporting ? 'Đang xuất…' : 'Xuất CSV'}</button>}</>}>
@@ -52,7 +53,7 @@ function ReportView({ tab, initialRange, drill, onRange, catalogs, onTab }) {
     </Filters>}
     {!overview && <p className="mw-muted">Khoảng ngày đang áp dụng: {stamp(applied.from)} — {stamp(Date.parse(applied.to) - 1)} · Giờ Việt Nam</p>}
     {catalogs.warning && !overview && <Notice>{catalogs.warning}</Notice>}
-    <FeedStatus feed={feed} /><FeedError feed={feed} />{message && <Notice>{message}</Notice>}
+    <FeedStatus feed={feed} /><FeedError feed={feed} />
     {!feed.value ? <Empty title={feed.loading ? 'Đang tổng hợp số liệu…' : 'Chưa tải được báo cáo'}>Số liệu sẽ hiển thị sau khi máy chủ phản hồi.</Empty> : overview ? <Overview value={feed.value} /> : jobs ? <JobsReport value={feed.value} page={page} loading={feed.loading} onPage={setPage} /> : <AnalyticsReport value={feed.value} catalogs={catalogs.values} drill={filters => onTab('job-reports', filters)} />}
   </Frame>;
 }

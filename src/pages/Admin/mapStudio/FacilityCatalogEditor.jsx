@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from '../../../shared/notifications/toast.js';
 import { facilityApi as api, allFacilityPages } from '../../../features/facility/facilityApi.js';
 import { zonePayload, groupFromApi, groupPayload } from '../../../features/facility/facilityContract.js';
 import EndpointGroupEditor from './EndpointGroupEditor.jsx';
@@ -35,7 +36,7 @@ function groupCreationRouteMissing(error) {
 export default function FacilityCatalogEditor({stage, initialMapId = '', onMapChange, onMapCopied, onOpenLibrary, endpointTab: selectedTab, onEndpointTabChange}) {
   const navigate=useNavigate();
   const canManageCatalog=getSession()?.account?.role==='ADMIN';
-  const [catalog,setCatalog]=useState(emptyCatalog),[mapId,setMapId]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false),[ready,setReady]=useState(false);
+  const [catalog,setCatalog]=useState(emptyCatalog),[mapId,setMapId]=useState(''),[loadError,setLoadError]=useState(''),[busy,setBusy]=useState(false),[ready,setReady]=useState(false);
   const [zone,setZone]=useState(null),[endpoint,setEndpoint]=useState(null);
   const [localTab, setLocalTab] = useState('point');
   const endpointTab = selectedTab ?? localTab;
@@ -71,12 +72,22 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
     ].map(allFacilityPages));
     return {maps,zones,endpoints,groups,members,rooms};
   };
-  useEffect(()=>{let mounted=true;fetchCatalog().then(data=>{if(mounted){setCatalog(data);setMapId(data.maps.find(m=>m.mapId===mapSelection.current.initialMapId)?.mapId||data.maps.find(m=>m.status==='ACTIVE')?.mapId||data.maps[0]?.mapId||'');setReady(true);setStatus('');}}).catch(e=>{if(mounted)setStatus('Không tải được dữ liệu bản đồ: '+e.message);});return()=>{mounted=false;};},[]);
-  const reload=async()=>{setBusy(true);setStatus('');try{const data=await fetchCatalog();setCatalog(data);setReady(true);setCheckRevision(v=>v+1);if(!data.maps.some(m=>m.mapId===mapId))setMapId(data.maps.find(m=>m.mapId===mapSelection.current.initialMapId)?.mapId||data.maps.find(m=>m.status==='ACTIVE')?.mapId||data.maps[0]?.mapId||'');setStatus('');}catch(e){setStatus('Không tải được: '+e.message);}finally{setBusy(false);}};
+  useEffect(()=>{let mounted=true;fetchCatalog().then(data=>{if(mounted){setCatalog(data);setMapId(data.maps.find(m=>m.mapId===mapSelection.current.initialMapId)?.mapId||data.maps.find(m=>m.status==='ACTIVE')?.mapId||data.maps[0]?.mapId||'');setReady(true);setLoadError('');}}).catch(e=>{if(mounted)setLoadError('Không tải được dữ liệu bản đồ: '+e.message);});return()=>{mounted=false;};},[]);
+  const reload=async()=>{setBusy(true);setLoadError('');try{const data=await fetchCatalog();setCatalog(data);setReady(true);setCheckRevision(v=>v+1);if(!data.maps.some(m=>m.mapId===mapId))setMapId(data.maps.find(m=>m.mapId===mapSelection.current.initialMapId)?.mapId||data.maps.find(m=>m.status==='ACTIVE')?.mapId||data.maps[0]?.mapId||'');}catch(e){setLoadError('Không tải được: '+e.message);}finally{setBusy(false);}};
   const write=async (action,successMessage='Đã lưu thay đổi.')=>{
     if(writeLock.current)throw Error('Đang lưu, vui lòng chờ.');writeLock.current=true;setBusy(true);
-    try{const result=await action();setStatus(successMessage);window.dispatchEvent(new Event('mediassist-facility-updated'));return result;}
-    catch(e){setStatus(e.uncertain || e.retryInPlace ? e.message : `Không lưu được${e.status?' (HTTP '+e.status+')':''}: ${e.message}. Hãy tải lại dữ liệu để kiểm tra trước khi thử lại.`);throw e;}
+    try{
+      const result=await action();
+      if(mounted.current)toast.success(successMessage);
+      window.dispatchEvent(new Event('mediassist-facility-updated'));
+      return result;
+    }catch(e){
+      if(mounted.current){
+        if(e.uncertain || e.retryInPlace)toast.warning('Chưa hoàn tất lưu thay đổi', e.message);
+        else toast.error(`Không lưu được${e.status?' (HTTP '+e.status+')':''}`, e.message);
+      }
+      throw e;
+    }
     finally{writeLock.current=false;setBusy(false);}
   };
   const upsert=(key,id,value)=>setCatalog(c=>({...c,[key]:[...c[key].filter(item=>item[id]!==value[id]),value]}));
@@ -238,32 +249,29 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
     if (zoneReadOnly || busy) return;
     setZone({ ...zoneDefault, mapId });
     setDrawing(true);
-    setStatus('');
   };
   const browseZones = () => {
     if (busy) return;
     setZone(null);
     setDrawing(false);
-    setStatus('');
   };
   const editZone = id => {
     const selected = zones.find(item => item.zoneId === id);
     if (!selected || busy) return;
     setZone(zoneForm(selected));
     setDrawing(false);
-    setStatus('');
   };
   const saveZone = draft => {
     if (zoneReadOnly || busy || writeLock.current || !zone || draft.mapId !== mapId || draft.zoneId !== zone.zoneId) return;
     if (draft.zoneId && !savedZone) {
-      setStatus('Vùng này không còn trong bản đồ đang chọn.');
+      toast.error('Không thể lưu vùng', 'Vùng này không còn trong bản đồ đang chọn.');
       return;
     }
     let payload;
     try {
       payload = zonePayload(draft, mapId);
     } catch (error) {
-      setStatus(error.message);
+      toast.error('Kiểm tra dữ liệu của vùng', error.message);
       return;
     }
     write(async () => {
@@ -280,7 +288,7 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
   const toggleZoneActive=async reason=>{
     if(zoneReadOnly||!savedZone||busy||writeLock.current||zoneStateDirty)return;
     const target=savedZone,active=!target.active,trimmed=reason.trim();
-    if(trimmed.length<5||trimmed.length>500){setStatus('Lý do cần từ 5 đến 500 ký tự.');return;}
+    if(trimmed.length<5||trimmed.length>500){toast.error('Kiểm tra lý do', 'Lý do cần từ 5 đến 500 ký tự.');return;}
     await write(async()=>{
       const result=await(active?api.activateZone(target.zoneId,trimmed):api.deactivateZone(target.zoneId,trimmed));
       if(result?.zoneId!==target.zoneId||result.mapId!==target.mapId||result.active!==active)throw Error('Máy chủ chưa xác nhận trạng thái của đúng vùng.');
@@ -312,7 +320,7 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
   const copyPending=copyState?.sourceId===mapId;
   const normalize=async()=>{
     if(writeLock.current||!mapUnsafe||dirty||zoneStateDirty||map?.status==='ARCHIVED'||copyPending)return;
-    writeLock.current=true;setBusy(true);setStatus('');
+    writeLock.current=true;setBusy(true);
     const sourceId=mapId;let created;
     try{
       created=await api.navigationCopy(sourceId);
@@ -324,8 +332,11 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
         if(!mounted.current)return;
         setCatalog(data);setMapId(created.mapId);
         setZone(null);setEndpoint(null);
-        setStatus('Đã mở bản đồ tương thích. Kiểm tra vùng và nhóm điểm trước khi kích hoạt.');
-      }catch(error){if(!mounted.current)return;setStatus('Đã tạo bản đồ '+created.mapId+', nhưng chưa tải lại được danh mục: '+error.message+'. Không tạo lại bản sao.');}
+        toast.success('Đã mở bản đồ tương thích.', 'Kiểm tra vùng và nhóm điểm trước khi kích hoạt.');
+      }catch{
+        if(!mounted.current)return;
+        toast.warning('Đã tạo bản đồ, chưa tải được danh mục', 'Kiểm tra thư viện để mở bản sao vừa tạo.');
+      }
       setCheckRevision(v=>v+1);
       window.dispatchEvent(new Event('mediassist-facility-updated'));
       onMapCopied?.(created.mapId);
@@ -333,7 +344,8 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
       if(!mounted.current)return;
       const uncertain=!error.status||error.status>=500||error.status===408||error.status===429;
       if(uncertain)setCopyState({sourceId,state:'uncertain'});
-      setStatus(uncertain?'Chưa xác nhận được kết quả tạo bản sao. Kiểm tra thư viện bản đồ trước khi gửi yêu cầu khác; không tự động tạo lại.':'Không tạo được bản sao: '+error.message);
+      if(uncertain)toast.warning('Chưa xác nhận được kết quả tạo bản sao', 'Kiểm tra thư viện bản đồ trước khi gửi yêu cầu khác.');
+      else toast.error('Không tạo được bản sao', error.message);
     }finally{writeLock.current=false;if(mounted.current)setBusy(false);}
   };
   const activate=()=>write(async()=>{
@@ -342,7 +354,7 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
     const result=await api.activateMap(mapId);
     setCatalog(c=>({...c,maps:c.maps.map(m=>m.mapId===result.mapId?result:m.floorId===result.floorId&&m.status==='ACTIVE'?{...m,status:'INACTIVE'}:m)}));
     window.dispatchEvent(new Event('mediassist-facility-updated'));
-  }).catch(()=>{});
+  },'Đã kích hoạt bản đồ.').catch(()=>{});
   const publishPoints=()=>write(async()=>{
     for(const point of privatePoints){
       const result=await saveValidatedEndpoint(api,{...point,publicVisible:true},map,zones,rooms);
@@ -350,7 +362,7 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
       if(endpoint?.endpointId===result.endpointId)setEndpoint({...result});
     }
     window.dispatchEvent(new Event('mediassist-facility-updated'));
-  }).catch(()=>{});
+  },'Đã công khai điểm đích.').catch(()=>{});
   const navigationCheck=map&&<section className="ls-panel" aria-label="Khả năng nạp map dẫn đường">
         <div className="ls-actions"><strong>{mapCheck.mapId!==mapId||mapCheck.loading?'Đang kiểm tra map dẫn đường…':mapVerified?'Map tương thích để nạp dẫn đường':mapUnsafe?'Map cần bản sao tương thích dẫn đường':'Chưa xác minh được khả năng dẫn đường'}</strong><button type="button" className="ls-btn small" disabled={busy||mapCheck.loading} onClick={()=>setCheckRevision(v=>v+1)}>Kiểm tra lại khả năng dẫn đường</button></div>
         {mapCheck.mapId===mapId&&mapCheck.error&&<p className="ls-error" role="alert">Không đọc được metadata: {mapCheck.error}</p>}
@@ -359,8 +371,8 @@ export default function FacilityCatalogEditor({stage, initialMapId = '', onMapCh
         {mapVerified&&<p>Kiểm tra này chỉ xác nhận map có thể nạp lại. Robot vẫn cần phiên dẫn đường, vị trí đã xác minh và cấu hình đã đồng bộ trước khi chạy.</p>}
       </section>;
   return <div className="facility-catalog">
-    {!ready&&!status&&<p className="ls-hint" role="status">Đang tải bản đồ…</p>}
-    {status&&<div className="ls-notice facility-feedback" role="status"><span>{status}</span>{status.startsWith('Không')&&<button type="button" className="ls-btn small" disabled={busy} onClick={reload}>Tải lại dữ liệu</button>}</div>}
+    {!ready&&!loadError&&<p className="ls-hint" role="status">Đang tải bản đồ…</p>}
+    {loadError&&<div className="ls-notice facility-feedback" role="alert"><span>{loadError}</span><button type="button" className="ls-btn small" disabled={busy} onClick={reload}>Tải lại dữ liệu</button></div>}
     {ready&&!map&&<div className="ls-empty"><strong>Chưa có bản đồ để chỉnh sửa</strong><p>Quay lại thư viện để chọn bản đồ hoặc tạo bản đồ mới.</p></div>}
     {map&&<>
       {stage==='scan'&&<div className="facility-map-context" data-map-id={mapId}><strong>{map.mapName}</strong><span>v{map.versionNo} · {map.widthM} × {map.heightM} m · {Number(map.resolutionMPerPixel)*100} cm/ô</span></div>}

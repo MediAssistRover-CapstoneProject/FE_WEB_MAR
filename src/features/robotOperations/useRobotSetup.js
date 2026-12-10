@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest, API_BASE_URL } from '../../shared/api/client.js';
 import { getSession } from '../../shared/session/session.js';
+import { toast } from '../../shared/notifications/toast.js';
 import { allRows, request } from './api.js';
 import { isOperator } from './model.js';
 import { loadSavedMap } from './savedMap.js';
@@ -26,7 +27,7 @@ export function useRobotSetup(initialRobot = '') {
   const [asset, setAsset] = useState(null), [assetError, setAssetError] = useState(''), [assetRevision, setAssetRevision] = useState(0);
   const { presentation, presentationNotice } = useSetupMapPresentation(asset);
   const [live, setLive] = useState({ snapshot: null, receivedAt: 0, profile: null, profileContext: '', error: '' });
-  const [busy, setBusy] = useState(''), [notice, setNotice] = useState(''), [error, setError] = useState(''), [pending, setPending] = useState(null);
+  const [busy, setBusy] = useState(''), [pending, setPending] = useState(null);
   const scope = useRef({ robotId, mapId }); scope.current = { robotId, mapId };
   const sequence = useRef(0), writeLock = useRef(false), mutation = useRef(null), mounted = useRef(true);
   const liveRef = useRef(live);
@@ -73,9 +74,11 @@ export function useRobotSetup(initialRobot = '') {
     const sameContext = setupContext(previous.snapshot) === setupContext(snapshot);
     if (!sameContext) poseFeed.current.clear();
     updateLive({ ...previous, snapshot, receivedAt, error: '', syncing: false, ...(streamed ? { streamAt: receivedAt } : {}), ...(sameContext ? {} : { profile: null, profileContext: '', profileReceivedAt: 0, profileError: '' }) });
-    if (previous.syncing) setError('');
     const stored = (() => { try { return JSON.parse(sessionStorage.getItem(pendingKey(id)) || 'null'); } catch { return null; } })();
-    if (setupPendingResolved(stored, snapshot)) { storePending(null, id); setError(''); setNotice('Đã đối chiếu yêu cầu trước với trạng thái mới của robot.'); }
+    if (setupPendingResolved(stored, snapshot)) {
+      storePending(null, id);
+      toast.info('Đã đối chiếu yêu cầu trước với trạng thái mới của robot.');
+    }
     return { snapshot, receivedAt };
   }, [pendingKey, storePending, updateLive]);
   // REST remains the explicit preflight for writes. Profile reads never delay it.
@@ -99,7 +102,7 @@ export function useRobotSetup(initialRobot = '') {
     const controller = new AbortController(); let pollTimer, retryTimer, streamController;
     let lastStateAt = 0, streamStartedAt = 0;
     minimumObservation.current = 0; poseFeed.current.clear();
-    updateLive({ snapshot: null, receivedAt: 0, profile: null, profileContext: '', error: '', streamAt: 0 }); setNotice(''); setError('');
+    updateLive({ snapshot: null, receivedAt: 0, profile: null, profileContext: '', error: '', streamAt: 0 });
     try { setPending(JSON.parse(sessionStorage.getItem(pendingKey(robotId)) || 'null')); } catch { setPending(null); }
     if (!robotId || !isOperator(getSession())) return () => controller.abort();
     const stream = async () => {
@@ -156,7 +159,7 @@ export function useRobotSetup(initialRobot = '') {
   }, [robotId, profileScope, profileEligible, updateLive]);
   const perform = async (kind, { seed, endpointId, confirmed, durationSec = 7200, expectedSessionId } = {}) => {
     if (writeLock.current || pending || !isOperator(getSession())) return;
-    writeLock.current = true; setBusy(kind); setNotice(''); setError(''); sequence.current++;
+    writeLock.current = true; setBusy(kind); sequence.current++;
     const controller = new AbortController(); mutation.current = controller;
     const id = robotId, selectedMap = mapId, selectedAsset = asset;
     let sent = false, acknowledged = false, previousSessionId, restartClosed = false, operation = kind;
@@ -222,7 +225,6 @@ export function useRobotSetup(initialRobot = '') {
         // Retain the robot/map and show the acknowledged session immediately.
         // Only a subsequent full snapshot can restore freshness/readiness.
         updateLive(value => ({ ...value, snapshot: { ...value.snapshot, navigationSession: result, latestPose: null }, syncing: true, profile: null, profileContext: '', profileReceivedAt: 0, receivedAt: 0 }));
-        setNotice(operation === 'open' ? kind === 'restart' ? 'Đã đóng phiên cũ và mở phiên mới. Sao chép lệnh chạy Pi với mã phiên mới trong phần Kết nối, sau đó xác nhận lại vị trí.' : 'Đã mở phiên. Khởi động navigation trên Pi bằng lệnh trong phần Kết nối.' : operation === 'close' ? kind === 'restart' ? 'Đã đóng phiên cũ. Đang tạo phiên mới…' : 'Đã đóng phiên vận hành. Dừng tiến trình navigation trên Pi khi kết thúc sử dụng.' : 'Đã gửi yêu cầu định vị. Đang chờ robot xác minh vị trí và cấu hình.');
         // The shared BE display cache may still hold a pre-mutation snapshot
         // for up to one second. Retry reads only; never replay the POST.
         let confirmedSnapshot = null;
@@ -232,19 +234,32 @@ export function useRobotSetup(initialRobot = '') {
           if (attempt < 4) await waitForSnapshot(controller.signal);
         }
         if (!confirmedSnapshot) throw Error('Chưa nhận được trạng thái mới sau thao tác. Trang đang tiếp tục đồng bộ.');
+        if (controller.signal.aborted || !mounted.current) return;
+        if (operation === 'open') {
+          toast.success(kind === 'restart' ? 'Đã đóng phiên cũ và mở phiên mới.' : 'Đã mở phiên vận hành.',
+            'Khởi động navigation trên Pi bằng lệnh trong phần Kết nối.');
+        } else if (operation === 'close') {
+          if (kind !== 'restart') toast.success('Đã đóng phiên vận hành.', 'Dừng tiến trình navigation trên Pi khi kết thúc sử dụng.');
+        } else {
+          toast.info('Đã gửi yêu cầu định vị.', 'Đang chờ robot xác minh vị trí và cấu hình.');
+        }
       }
     } catch (e) {
       const rejected = e.status >= 400 && e.status < 500 && e.status !== 408;
       if (sent && !acknowledged && rejected) storePending(null, id);
-      if (restartClosed && mounted.current && !controller.signal.aborted) setNotice(sent && !acknowledged && !rejected ? 'Phiên cũ đã đóng. Đang đối chiếu kết quả tạo phiên mới.' : 'Phiên cũ đã đóng. Có thể thử mở phiên mới ngay sau khi kiểm tra trạng thái.');
-      if (mounted.current && !controller.signal.aborted) setError(sent && !acknowledged && !rejected ? 'Chưa xác định kết quả yêu cầu. Trang sẽ đối chiếu trạng thái; không gửi lại thao tác.' : restartClosed ? `Đã đóng phiên cũ nhưng chưa tạo được phiên mới. ${e.message} Bạn có thể mở phiên lại ngay khi kiểm tra xong trạng thái.` : e.message);
+      if (mounted.current && !controller.signal.aborted) {
+        if (acknowledged) toast.warning('Yêu cầu đã được tiếp nhận', e.message);
+        else if (sent && !rejected) toast.warning('Chưa xác định kết quả yêu cầu', 'Trang sẽ đối chiếu trạng thái trước khi cho phép thao tác tiếp.');
+        else if (restartClosed) toast.error('Đã đóng phiên cũ nhưng chưa tạo được phiên mới', e.message);
+        else toast.error('Không thực hiện được thao tác thiết lập', e.message);
+      }
     } finally {
       writeLock.current = false; mutation.current = null;
       if (mounted.current) setBusy('');
     }
   };
-  const chooseRobot = id => { if (writeLock.current) return; sequence.current++; setRobotId(id); setError(''); };
+  const chooseRobot = id => { if (writeLock.current) return; sequence.current++; setRobotId(id); };
   const reloadAsset = useCallback(() => { if (!writeLock.current) setAssetRevision(value => value + 1); }, []);
   const markImageLoaded = useCallback(() => setAsset(value => value && !value.loaded ? { ...value, loaded: true } : value), []);
-  return { catalog, loading, catalogError, robotId, mapId, chooseRobot, asset, assetError, markImageLoaded, reloadAsset, presentation, presentationNotice, live, poseFeed: poseFeed.current, busy, notice, error, pending, perform, refresh };
+  return { catalog, loading, catalogError, robotId, mapId, chooseRobot, asset, assetError, markImageLoaded, reloadAsset, presentation, presentationNotice, live, poseFeed: poseFeed.current, busy, pending, perform, refresh };
 }

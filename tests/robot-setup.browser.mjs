@@ -289,6 +289,8 @@ try {
   await expect(page.getByRole('alert').filter({ hasText: 'Robot vẫn còn nhiệm vụ' })).toBeVisible();
   assert.equal(writes.length, 5); assert.ok(writes[4].path.endsWith('/close'));
   assert.equal(session.sessionId, sessionId); failClose = false;
+  const closeFeedback = page.locator('.mar-toast').getByRole('button', { name: 'Đóng thông báo' });
+  while (await closeFeedback.count()) await closeFeedback.first().click();
   // A future expiry does not delay close -> create; the new code uses a new ID.
   const oldExpiry = session.expiresAt;
   assert.ok(Date.parse(oldExpiry) - Date.now() > 60 * 60 * 1000);
@@ -296,6 +298,7 @@ try {
   emulateSnapshotCache = true;
   await button('Dừng phiên và mở phiên mới').dblclick();
   await expect.poll(() => writes.length).toBe(7);
+  await expect(page.locator('.mar-toast').filter({ hasText: 'Đã đóng phiên cũ và mở phiên mới' })).toBeVisible();
   assert.ok(writes[5].path.endsWith('/close'));
   assert.ok(writes[6].path.endsWith('/navigation-session'));
   assert.deepEqual(writes[6].body, { mapId, durationSec: 14400 });
@@ -304,7 +307,7 @@ try {
   await expect(page.locator('pre')).not.toContainText('--session-id ' + sessionId);
   await expect(page.locator('[data-setup-transport]')).toContainText('Đã đồng bộ');
   assert.ok(cachedReads >= 2, 'close and create both survive a cached pre-mutation snapshot');
-  assert.equal(await page.getByRole('alert').count(), 0);
+  assert.equal(await page.locator('.rsu-page').getByRole('alert').count(), 0);
   emulateSnapshotCache = false; cachedSnapshot = null;
   await expect(readyBanner).toHaveCount(0);
   assert.ok(Date.parse(oldExpiry) > Date.now(), 'restart completes while the old lease still had hours left');

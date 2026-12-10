@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import '../../src/features/maps/components/mapWorkspace.css';
 import Catalog from '../../src/pages/Admin/mapStudio/FacilityCatalogEditor.jsx';
 import WorkspaceTabs from '../../src/shared/ui/WorkspaceTabs.jsx';
+import ToastViewport from '../../src/shared/notifications/ToastViewport.jsx';
 
 function Harness() {
   const [stage,setStage]=useState('scan');
@@ -15,4 +16,4 @@ function Harness() {
     <Catalog stage={stage}/>
   </main>;
 }
-createRoot(document.getElementById('root')).render(<BrowserRouter><Harness/></BrowserRouter>);
+createRoot(document.getElementById('root')).render(<BrowserRouter><Harness/><ToastViewport/></BrowserRouter>);

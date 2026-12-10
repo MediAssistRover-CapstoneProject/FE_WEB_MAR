@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { toast } from '../../../shared/notifications/toast.js';
 import { readCatalog } from '../../../features/facility/operationalCatalog.js';
 import { DAY_MS, SHIFT_STATUSES, dateLabel, dayKey, dayStart, displayBlocks, effectiveShift, fixedShiftPeriods, roomCoverage, shiftActions, shiftAttendance, shiftState, shiftStatus, shiftsOnDay, timeLabel } from '../../../features/operations/staffShifts.js';
 import { ShiftCancellation, ShiftDetails, ShiftForm, roomName, staffName } from './ShiftDialogs.jsx';
@@ -30,7 +31,7 @@ export default function ShiftCalendar({ role }) {
   const [revision, setRevision] = useState(0), [tick, setTick] = useState(0), [auto, setAuto] = useState(true);
   const [data, setData] = useState({ shifts: null, staff: [], rooms: [] });
   const [refreshing, setRefreshing] = useState(true), [catalogsReady, setCatalogsReady] = useState(!admin);
-  const [error, setError] = useState(''), [catalogError, setCatalogError] = useState(''), [notice, setNotice] = useState(''), [loadedAt, setLoadedAt] = useState(null);
+  const [error, setError] = useState(''), [catalogError, setCatalogError] = useState(''), [loadedAt, setLoadedAt] = useState(null);
   const [roomId, setRoomId] = useState(''), [search, setSearch] = useState(''), [status, setStatus] = useState(''), [page, setPage] = useState(0), [tab, setTab] = useState('list');
   const [draft, setDraft] = useState(null), [detailId, setDetailId] = useState(null), [shiftToCancel, setShiftToCancel] = useState(null);
   const today = dayKey(now), refresh = () => setRevision(n => n + 1);
@@ -84,8 +85,8 @@ export default function ShiftCalendar({ role }) {
     if (!canCreate) return;
     setDraft({ day: selected, preset: { roomId: presetRoomId, shiftCode: `SHIFT-${crypto.randomUUID().toUpperCase()}`, shiftName: target.name, startsAt: target.startsAt, endsAt: target.endsAt, slots: [] } });
   };
-  const saved = (shift, message) => {
-    setDraft(null); setShiftToCancel(null); setNotice(message);
+  const saved = (shift, message, detail) => {
+    setDraft(null); setShiftToCancel(null); toast.success(message, detail);
     setData(previous => ({ ...previous, shifts: [...(previous.shifts || []).filter(s => s.shiftId !== shift.shiftId), shift] }));
     refresh();
   };
@@ -94,7 +95,6 @@ export default function ShiftCalendar({ role }) {
     <header className="ss-hero"><div className="ss-title"><span className="ss-title-icon"><Icon /></span><div><span className="ss-eyebrow">NHÂN SỰ VẬN HÀNH</span><h2>{admin ? 'Quản lý ca trực' : 'Ca trực của tôi'}</h2><p>{admin ? 'Phân người, theo dõi giờ trực và kiểm tra khoảng thời gian còn thiếu.' : 'Theo dõi lịch làm việc và phòng phụ trách của bạn.'}</p></div></div><div className="ss-header-actions"><button disabled={refreshing} onClick={refresh}><Icon name="refresh" />{refreshing && !loadedAt ? 'Đang tải…' : 'Tải lại'}</button>{admin && <button className="ss-primary" disabled={!canCreate} onClick={() => create()}><Icon name="plus" />Phân ca</button>}</div></header>
     {error && <p className="ss-notice ss-notice-error" role="alert">{error} {loadedAt ? 'Đang giữ dữ liệu lần tải trước; hãy tải lại trước khi thao tác.' : ''}<button onClick={refresh}>Thử lại</button></p>}
     {catalogError && <p className="ss-notice ss-notice-warning" role="status">{catalogError}</p>}
-    {notice && <div className="ss-notice ss-notice-success" role="status"><span>{notice}</span><button aria-label="Ẩn thông báo" onClick={() => setNotice('')}>×</button></div>}
     <div className="ss-metrics" aria-label="Tóm tắt ngày đang chọn">{[
       { label: 'Ca trong ngày', value: daily.filter(s => s.status !== 'CANCELLED').length, icon: 'calendar', tone: 'blue' },
       { label: selected === today ? 'Đang trực lúc này' : 'Ca đang kích hoạt', value: daily.filter(s => selected === today ? effectiveShift(s, now) : shiftStatus(s) === 'ACTIVE').length, icon: 'user', tone: 'green' },

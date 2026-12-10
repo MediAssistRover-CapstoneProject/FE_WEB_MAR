@@ -28,8 +28,10 @@ function useSubmission(onSubmit, busy) {
       const unknown = failure.uncertain || failure.status === 0 || failure.status === 408 ||
         failure.status >= 500 || failure.name === 'AbortError' || failure.name === 'TimeoutError';
       setUncertain(Boolean(unknown));
-      setError(unknown && !failure.uncertain ? 'Chưa xác nhận được kết quả. Quay lại danh sách và tải lại để kiểm tra thay đổi.' :
-        failure.message || 'Không lưu được thay đổi.');
+      if (unknown || failure.retryInPlace) {
+        setError(unknown && !failure.uncertain ? 'Chưa xác nhận được kết quả. Quay lại danh sách và tải lại để kiểm tra thay đổi.' :
+          failure.message || 'Không lưu được thay đổi.');
+      }
     } finally {
       lock.current = false;
       setPending(false);

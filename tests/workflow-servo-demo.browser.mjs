@@ -31,7 +31,7 @@ try {
   await wait.click();
   await expect(page.getByRole('spinbutton', { name: 'Thời gian chờ (giây)', exact: true })).toHaveValue('5');
   await page.getByRole('button', { name: 'Lưu lên máy chủ', exact: true }).click();
-  await expect(page.getByText('Đã lưu đầy đủ workflow lên máy chủ.', { exact: true })).toBeVisible();
+  await expect(page.locator('.mar-toast-success').getByText('Đã lưu quy trình lên máy chủ', { exact: true })).toBeVisible();
   assert.equal(writes.length, 1);
   assert.equal(writes[0].path, '/api/v1/admin/workflows/graph');
   assert.equal(writes[0].body.graph.steps[1].paramsJson.authorization, undefined);

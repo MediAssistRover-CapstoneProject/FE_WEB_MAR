@@ -97,7 +97,7 @@ try {
   await deleteButton.click();
   await reason.fill('  Bản quét cũ, đã có bản thay thế.  ');
   await confirm.click();
-  await expect(dialog.getByRole('alert')).toContainText('Bạn không có quyền');
+  await expect(dialog.locator('.mar-toast').filter({ hasText: 'Bạn không có quyền' })).toBeVisible();
   await expect(reason).toHaveValue('  Bản quét cũ, đã có bản thay thế.  ');
   await expect(selectedMap).toContainText('Bản đồ a');
   assert.deepEqual(deletes[0], { path: '/api/v1/maps/a/force', body: { reason: 'Bản quét cũ, đã có bản thay thế.' } });
@@ -197,7 +197,7 @@ try {
   releaseDelete();
   await expect.poll(() => deletes.length).toBe(requestsBeforeBulk + 2);
   releaseDelete();
-  await expect(dialog.getByRole('alert')).toContainText('Bản đồ c');
+  await expect(dialog.locator('.sml-delete-error')).toContainText('Bản đồ c');
   await expect(dialog).toContainText('Đã xóa 2 bản đồ');
   await expect(dialog.locator('.sml-delete-target')).toHaveCount(1);
   await expect(dialog.locator('.sml-delete-target')).toContainText('Bản đồ c');

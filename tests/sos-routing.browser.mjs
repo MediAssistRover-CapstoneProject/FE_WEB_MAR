@@ -47,7 +47,7 @@ try {
   assert.equal(f.state.writes.length, 0, 'Preview must not route an incident');
   f.state.fail = true;
   await card.getByRole('button', { name: 'Điều phối lại', exact: true }).click();
-  await expect(card.getByRole('alert')).toContainText('Ca trực đã thay đổi');
+  await expect(f.page.locator('.mar-toast-error')).toContainText('Ca trực đã thay đổi');
   await expect(card.getByRole('button', { name: 'Điều phối lại', exact: true })).toBeDisabled();
   f.state.fail = false; f.state.reason = 'READY';
   await card.getByRole('button', { name: 'Kiểm tra lại', exact: true }).click();
@@ -60,6 +60,7 @@ try {
   assert.ok(await f.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await card.getByRole('button', { name: 'Điều phối lại', exact: true }).click();
   await expect(card).toHaveCount(0);
+  await expect(f.page.locator('.mar-toast-success')).toContainText('Đã điều phối sự cố');
   await expect(f.page.locator('.ec-info-card').first()).toContainText('Nhân viên trực SOS');
   assert.equal(f.state.writes.length, 2);
   assert.deepEqual(f.state.errors, []);

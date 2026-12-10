@@ -1,3 +1,4 @@
+import { toast } from '../../shared/notifications/toast.js';
 import { confirmAction } from '../../shared/ui/appDialog.js';
 import { useEffect, useRef, useState } from 'react';
 import { robotSpeechApi, robotVoices, speechFailure, speechProfileError } from './robotSpeechApi.js';
@@ -29,7 +30,7 @@ const sameProfile = (a, b) => a && b && a.voice === b.voice
 export default function RobotSpeechPanel({ onDirtyChange }) {
   const [saved, setSaved] = useState(null), [form, setForm] = useState(null);
   const [status, setStatus] = useState(null), [statusError, setStatusError] = useState('');
-  const [busy, setBusy] = useState(''), [error, setError] = useState(''), [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(''), [error, setError] = useState('');
   const [text, setText] = useState('Xin chào, tôi là robot hỗ trợ bệnh viện MediAssist.'), [language, setLanguage] = useState('vi');
   const [audioReady, setAudioReady] = useState(false);
   const active = useRef(null), mounted = useRef(false), player = useRef(null), audioUrl = useRef(null);
@@ -47,12 +48,17 @@ export default function RobotSpeechPanel({ onDirtyChange }) {
   async function run(kind, task) {
     if (active.current) return;
     const controller = new AbortController();
-    active.current = { kind, controller }; setBusy(kind); setError(''); setMessage('');
+    active.current = { kind, controller }; setBusy(kind); setError('');
     const timer = setTimeout(() => controller.abort(new DOMException('Timeout', 'TimeoutError')), 90000);
     try { await task(controller.signal); }
     catch (e) {
-      if (mounted.current && active.current?.controller === controller && e.name !== 'AbortError') setError(e.name === 'TimeoutError'
-        ? 'Yêu cầu mất quá nhiều thời gian. Hãy thử lại.' : speechFailure(e));
+      if (mounted.current && active.current?.controller === controller && e.name !== 'AbortError') {
+        const timedOut = e.name === 'TimeoutError';
+        const detail = timedOut ? 'Yêu cầu mất quá nhiều thời gian. Hãy thử lại.' : speechFailure(e);
+        if (kind === 'load') setError(detail);
+        else if (kind === 'save' && timedOut) toast.warning('Chưa xác nhận được cấu hình giọng robot.', 'Tải lại cấu hình để kiểm tra kết quả.');
+        else toast.error(kind === 'save' ? 'Không lưu được giọng robot.' : 'Không tạo được bản nghe thử.', detail);
+      }
     } finally {
       clearTimeout(timer);
       if (active.current?.controller === controller) {
@@ -83,8 +89,8 @@ export default function RobotSpeechPanel({ onDirtyChange }) {
     return () => window.removeEventListener('beforeunload', guard);
   }, [dirty, busy]);
 
-  function patch(values) { stop(); setMessage(''); setForm(previous => ({ ...previous, ...values })); }
-  function reset() { stop(); setError(''); setMessage(''); setForm({ ...saved }); }
+  function patch(values) { stop(); setForm(previous => ({ ...previous, ...values })); }
+  function reset() { stop(); setError(''); setForm({ ...saved }); }
   function save() {
     if (!dirty || invalid) return;
     stop();
@@ -92,7 +98,7 @@ export default function RobotSpeechPanel({ onDirtyChange }) {
       const result = await robotSpeechApi.save(form, signal);
       if (signal.aborted || !mounted.current) return;
       setSaved(result); setForm(result);
-      setMessage('Đã lưu giọng robot. Các câu tạo mới sẽ dùng cấu hình này.');
+      toast.success('Đã lưu giọng robot.', 'Các câu tạo mới sẽ dùng cấu hình này.');
     });
   }
   function preview() {
@@ -104,7 +110,7 @@ export default function RobotSpeechPanel({ onDirtyChange }) {
       audioUrl.current = URL.createObjectURL(blob);
       player.current.src = audioUrl.current; setAudioReady(true);
       try { await player.current.play(); }
-      catch { if (!signal.aborted) setMessage('Âm thanh đã sẵn sàng. Bấm phát trên trình nghe để nghe thử.'); }
+      catch { if (!signal.aborted) toast.info('Bản nghe thử đã sẵn sàng.', 'Bấm phát trên trình nghe để nghe thử.'); }
     });
   }
   const unavailable = status?.tts && (!status.tts.enabled || !status.tts.configured);
@@ -126,7 +132,6 @@ export default function RobotSpeechPanel({ onDirtyChange }) {
       <span className="rv-scope"><VoiceIcon name="globe" />Dùng chung cho các robot</span>
     </div>
     {error && <p className="rv-notice is-error" role="alert"><VoiceIcon name="info" />{error}</p>}
-    {message && <p className="rv-notice is-success" role="status"><VoiceIcon name="check" />{message}</p>}
     {!form && busy === 'load' && <div className="rv-loading" role="status"><VoiceIcon name="refresh" />Đang tải cấu hình giọng robot…</div>}
     {form && <div className="rv-layout">
       <section className="rv-card rv-settings" aria-labelledby="rv-settings-title">

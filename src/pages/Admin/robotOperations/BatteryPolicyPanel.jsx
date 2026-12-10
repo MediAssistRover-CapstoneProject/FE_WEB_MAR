@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { confirmAction } from '../../../shared/ui/appDialog.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { readCatalog } from '../../../shared/api/contractRequest.js';
 import { apiRequest } from '../../../shared/api/client.js';
 import { getSession } from '../../../shared/session/session.js';
@@ -100,7 +101,6 @@ function RobotBatteryDetails({ selected, robots, missing, loading, catalogError,
   const id = selected?.robotId;
   const admin = getSession()?.account?.role === 'ADMIN';
   const [manualBusy, setManualBusy] = useState(false), [testBusy, setTestBusy] = useState(false);
-  const [actionError, setActionError] = useState(''), [notice, setNotice] = useState('');
   const busy = manualBusy || testBusy;
   const lock = useRef(false), alive = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -129,7 +129,7 @@ function RobotBatteryDetails({ selected, robots, missing, loading, catalogError,
   }
   async function requestReturn() {
     if (!view.canReturn || busy || lock.current) return;
-    lock.current = true; setManualBusy(true); setActionError(''); setNotice('');
+    lock.current = true; setManualBusy(true);
     try {
       const destination = chargerName(chargers.find(item => item.endpointId === endpointId)) || 'điểm sạc do hệ thống chọn';
       const confirmed = await confirmAction(`Yêu cầu ${robotName(robot)} về ${destination}? Robot có thể dừng nhiệm vụ hiện tại để di chuyển.`);
@@ -138,8 +138,8 @@ function RobotBatteryDetails({ selected, robots, missing, loading, catalogError,
         method: 'POST', body: endpointId ? { endpointId } : {}, retry: false, signal: AbortSignal.timeout(15000),
       });
       if (result?.robotId !== id || !result.state) throw Error('Chưa xác minh được phản hồi cho robot đã chọn.');
-      if (alive.current) { view.acceptPolicy(result); setNotice('Đã tiếp nhận yêu cầu về sạc.'); alerts.refresh(); }
-    } catch (error) { if (alive.current) setActionError(error.message); }
+      if (alive.current) { view.acceptPolicy(result); toast.info('Đã tiếp nhận yêu cầu về sạc.'); alerts.refresh(); }
+    } catch (error) { if (alive.current) toast.error('Không xác nhận được yêu cầu về sạc', error.message); }
     finally { lock.current = false; if (alive.current) setManualBusy(false); }
   }
 
@@ -174,7 +174,6 @@ function RobotBatteryDetails({ selected, robots, missing, loading, catalogError,
             <button type="button" className="bp-return-button" disabled={busy || !view.canReturn} onClick={requestReturn}>{manualBusy ? 'Đang gửi yêu cầu…' : 'Yêu cầu về sạc'}</button>
           </div>}
           {policy?.returnJobId && <Link className="bp-link bp-job-link" to={`/admin/live-operations?jobId=${encodeURIComponent(policy.returnJobId)}`}>Xem tiến trình về sạc →</Link>}
-          {actionError && <p className="bp-error" role="alert">{actionError}</p>}{notice && <p className="bp-notice" role="status">{notice}</p>}
           {policy && <div className="bp-admission"><span>Nhận nhiệm vụ mới</span><strong>{policy.foregroundBlocked ? 'Đang bị chặn' : 'Được phép'}</strong></div>}
         </section>
       </div>

@@ -7,6 +7,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { callBackend, readCatalog } from '../../../shared/api/contractRequest.js';
 import { canUse, operations } from '../../../shared/api/contract.js';
 import { getSession } from '../../../shared/session/session.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { readOpenJobs } from '../../../features/operations/liveOperationsData.js';
 import { resources } from '../../../features/admin/workspace/workspaceCatalog.js';
 import { vi } from '../../../shared/i18n/vi.js';
@@ -104,7 +105,7 @@ export default function LiveOperationsPage() {
   const [jobs, setJobs] = useState([]), [catalogs, setCatalogs] = useState(emptyCatalogs);
   const [loading, setLoading] = useState(true), [loadError, setLoadError] = useState(''), [catalogWarning, setCatalogWarning] = useState('');
   const [updatedAt, setUpdatedAt] = useState(null), [auto, setAuto] = useState(true), [revision, setRevision] = useState(0);
-  const [filters, setFilters] = useState(emptyFilters), [page, setPage] = useState(0), [toast, setToast] = useState('');
+  const [filters, setFilters] = useState(emptyFilters), [page, setPage] = useState(0);
   const [cancelJobId, setCancelJobId] = useState(null);
   const [catalogRevision, setCatalogRevision] = useState(0);
   const knownJobs = useRef(jobs), lastFullLoad = useRef(0);
@@ -115,7 +116,6 @@ export default function LiveOperationsPage() {
     if (view === 'monitor') setMonitorVisited(true);
     if (linkedJobId) setOpenedId(linkedJobId);
     setCancelJobId(pending => pending === linkedJobId ? pending : null);
-    setToast('');
   }, [view, linkedJobId]);
 
   useEffect(() => {
@@ -222,7 +222,6 @@ export default function LiveOperationsPage() {
     </header>
     {loadError && <div className="lo-notice lo-notice-error" role="alert"><Icon name="alert" /><div><strong>Không thể làm mới công việc</strong><p>{loadError}{updatedAt ? ' Dữ liệu bên dưới là lần tải thành công gần nhất.' : ''}</p></div><button type="button" className="lo-button" onClick={refresh}>Thử lại</button></div>}
     {catalogWarning && <div className="lo-notice lo-notice-warning"><Icon name="alert" /><p>{catalogWarning}</p><button type="button" className="lo-text-button" onClick={() => setCatalogRevision(value => value + 1)}>Tải lại tên</button></div>}
-    {toast && <div className="lo-notice lo-notice-success" role="status"><Icon name="check" /><p>{toast}</p><button type="button" className="lo-text-button" onClick={() => setToast('')}>Đóng</button></div>}
     {(view === 'monitor' || monitorVisited) && <section className="lo-monitor-view" aria-label="Giám sát robot" hidden={view !== 'monitor'} tabIndex={-1} ref={view === 'monitor' ? activeView : null}>
       <div className="lo-metrics" aria-label="Tổng quan công việc">
         {metrics.map(metric => <button type="button" key={metric.group + (metric.status || '')} className={`lo-metric lo-metric-${metric.tone}`} onClick={() => { setFilters(emptyFilters); chooseGroup(metric.group, metric.status); }}>
@@ -244,7 +243,7 @@ export default function LiveOperationsPage() {
         backToList={job => operationsView(routeParams, { view: 'jobs', group: requestedGroup?.id || groupForJob(job), status })}
         onShowGroup={job => showJob(job, 'jobs')} manualRevision={revision} integrate={integrate}
         cancelJobId={cancelJobId} onCancelHandled={() => setCancelJobId(null)}
-        onSaved={message => { setToast(message); setRevision(value => value + 1); }} />
+        onSaved={() => setRevision(value => value + 1)} />
     </div>}
   </section>;
 }
@@ -309,7 +308,7 @@ export function JobDetail({ job: listJob, catalogs, role, auto, fullPage = false
   const [tab, setTab] = useState('progress'), [action, setAction] = useState(null);
   const [resumePatrol, setResumePatrol] = useState(false);
   const [revealStep, setRevealStep] = useState(null);
-  const [opening, setOpening] = useState(false), [actionError, setActionError] = useState('');
+  const [opening, setOpening] = useState(false);
   const openingLock = useRef(false), actionController = useRef(null);
   useEffect(() => () => actionController.current?.abort(), []);
   useEffect(() => {
@@ -354,7 +353,7 @@ export function JobDetail({ job: listJob, catalogs, role, auto, fullPage = false
   const open = async (key, title, description) => {
     const op = operations[key];
     if (!canUse(op, role) || openingLock.current) return;
-    openingLock.current = true; setOpening(true); setActionError('');
+    openingLock.current = true; setOpening(true);
     const controller = new AbortController(); actionController.current = controller;
     try {
       const merged = await readActionDetail(controller.signal);
@@ -369,7 +368,9 @@ export function JobDetail({ job: listJob, catalogs, role, auto, fullPage = false
       }
       if (!controller.signal.aborted) setAction({ op, title, description, snapshot: current.current, choiceOverrides: robotChoices,
         preset: key === CANCEL_RECOVER ? { reason: 'Hủy nhiệm vụ và kiểm tra trạng thái dừng trên Pi' } : undefined });
-    } catch (cause) { if (!controller.signal.aborted) setActionError(cause.message || 'Không kiểm tra được trạng thái mới. Chưa gửi thao tác.'); }
+    } catch (cause) {
+      if (!controller.signal.aborted) toast.error('Chưa gửi thao tác', cause.message || 'Không kiểm tra được trạng thái mới.');
+    }
     finally { if (!controller.signal.aborted) setOpening(false); openingLock.current = false; }
   };
   const openCancellation = () => {
@@ -450,7 +451,6 @@ export function JobDetail({ job: listJob, catalogs, role, auto, fullPage = false
     {!fullPage && <>{freshness}{contact}</>}
     {movedGroup && <div className="lo-notice lo-notice-success" role="status"><p>Công việc đã đổi trạng thái sang {statusInfo(job.status).label.toLowerCase()}.</p><button type="button" className="lo-text-button" onClick={() => onShowGroup(job)}>{currentGroup === 'history' ? 'Xem trong lịch sử' : 'Mở nhóm hiện tại'}</button></div>}
     {opening && <p className="lo-action-check" role="status">Đang kiểm tra trạng thái mới trước khi mở thao tác…</p>}
-    {actionError && <div className="lo-notice lo-notice-error" role="alert"><p>{actionError}</p><button className="lo-text-button" onClick={() => setActionError('')}>Đóng</button></div>}
     {error && <div className="lo-notice lo-notice-error" role="alert"><p>Không cập nhật được chi tiết: {error} Các thao tác tạm khóa.</p><button className="lo-text-button" onClick={refreshDetail}>Thử lại</button></div>}
     {loading ? <div className="lo-loading" role="status"><span className="lo-spinner" />Đang tải chi tiết…</div> : detail && <>
       {problem && <section className={`lo-problem ${problem.recovery ? 'lo-problem-attention' : 'lo-problem-compact'}`}><Icon name="alert" /><div><strong>{problem.recovery ? 'Cần xác minh trước khi tiếp tục điều phối' : 'Lượt chạy đã kết thúc do lỗi'}</strong><p>{problem.stepNumber && <span className="lo-failure-step">Bước {problem.stepNumber} · {problem.stepName}: </span>}<span>{problem.message}</span></p>{problem.recovery && <p>Kiểm tra robot và bằng chứng dừng trước khi đối soát. Đối soát không tự chạy lại công việc.</p>}{problem.stepId && <button className="lo-text-button lo-view-failed-step" onClick={() => { setTab('progress'); setRevealStep({ id: problem.stepId }); }}>Xem bước lỗi <span aria-hidden="true">→</span></button>}</div></section>}
@@ -486,20 +486,26 @@ export function JobDetail({ job: listJob, catalogs, role, auto, fullPage = false
         </div>
       </div>
     </>}
-    {resumePatrol && detail && <JobAction kind="resume" detail={{ ...detail, job }} canAct={!error && canResumePatrol} onClose={() => setResumePatrol(false)} onSaved={message => { setResumePatrol(false); onSaved(message); }} />}
-    {action && <OperationDialog key={action.op.key} {...action} resource={jobResource} row={action.snapshot} role={role} bindings={{ id: job.jobId, jobId: job.jobId }} beforeSubmit={beforeSubmit} onClose={() => setAction(null)} onSaved={result => {
+    {resumePatrol && detail && <JobAction kind="resume" detail={{ ...detail, job }} canAct={!error && canResumePatrol} onClose={() => setResumePatrol(false)} onSaved={() => { setResumePatrol(false); onSaved(); }} />}
+    {action && <OperationDialog key={action.op.key} {...action} notifySuccess={false} resource={jobResource} row={action.snapshot} role={role} bindings={{ id: job.jobId, jobId: job.jobId }} beforeSubmit={beforeSubmit} onClose={() => setAction(null)} onSaved={result => {
       const isCancel = action.op.key === CANCEL_RECOVER || action.op.path.endsWith('/cancel');
       let message = `Đã gửi thao tác: ${action.title}.`;
+      let completedCancellation = false;
       if (isCancel) {
         message = action.op.key === CANCEL_RECOVER ? 'Đã gửi yêu cầu kiểm tra dừng.' : 'Đã gửi yêu cầu hủy. Đang chờ máy chủ xử lý.';
         if (result?.jobId === job.jobId && result.status && current.current) {
           const latest = (accept({ ...current.current, job: result }) || current.current)?.job;
-          if (latest?.status === 'CANCELLED') message = operationSummary(latest)?.title || statusInfo(latest.status).label;
+          if (latest?.status === 'CANCELLED') {
+            message = operationSummary(latest)?.title || statusInfo(latest.status).label;
+            completedCancellation = true;
+          }
         }
         void refreshDetail();
       }
       setAction(null);
-      onSaved(message);
+      if (completedCancellation) toast.success(message);
+      else toast.info(message);
+      onSaved();
     }} />}
   </article>;
 }

@@ -13,7 +13,11 @@ page.on('pageerror', e => errors.push(e.message));
 const mapA = '11111111-1111-4111-8111-111111111111', mapB = '11111111-1111-4111-8111-111111111112';
 const pointA = '22222222-2222-4222-8222-222222222221', pointB = '22222222-2222-4222-8222-222222222222';
 const maps = [{ mapId: mapA, mapName: 'Tầng 1', floorId: 'floor-1', status: 'ACTIVE' }, { mapId: mapB, mapName: 'Tầng 2', floorId: 'floor-2', status: 'ACTIVE' }];
-const endpoints = [{ endpointId: pointA, endpointName: 'Cửa phòng 101', endpointCode: 'P101-A', mapId: mapA, roomId: 'room-1', active: true, accessible: true }, { endpointId: pointB, endpointName: 'Điểm giao 101', endpointCode: 'P101-B', mapId: mapA, roomId: 'room-1', active: true, accessible: true }];
+const endpoints = [
+  { endpointId: pointA, endpointName: 'Cửa phòng 101', endpointCode: 'P101-A', mapId: mapA, roomId: 'room-1', active: true, accessible: true },
+  { endpointId: pointB, endpointName: 'Điểm giao 101', endpointCode: 'P101-B', mapId: mapA, roomId: 'room-1', active: true, accessible: true },
+  { endpointId: '22222222-2222-4222-8222-222222222223', endpointName: 'Cửa phòng 102', endpointCode: 'P102-A', mapId: mapA, roomId: 'room-2', active: true, accessible: false },
+];
 const rooms = [{ roomId: 'room-1', roomName: 'Phòng 101', roomCode: '101', floorId: 'floor-1', active: true }, { roomId: 'room-2', roomName: 'Phòng 102 chưa có điểm', roomCode: '102', floorId: 'floor-1', active: true }];
 let failGraph = false, failPublish = false;
 const paged = content => ({ content, last: true, totalPages: 1 });
@@ -30,6 +34,7 @@ await page.route('**/*', async route => {
   calls.push({ path, method, body });
   const json = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
   if (path === '/api/v1/maps') return json(paged(maps));
+  if (path === '/api/v1/floors') return json(paged([{ floorId: 'floor-1', active: true }, { floorId: 'floor-2', active: true }]));
   if (path === '/api/v1/endpoints') return json(paged(endpoints));
   if (path === '/api/v1/rooms') return json(paged(rooms));
   if (path === '/api/v1/workflows/step-types') return json([]);
@@ -113,7 +118,7 @@ try {
   await expect(page.getByRole('dialog', { name: 'Xóa điểm kết thúc này?', exact: true })).toContainText('1 dây nối');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Lưu lên máy chủ', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Đã lưu đầy đủ');
+  await expect(page.locator('.mar-toast-success').filter({ hasText: 'Đã lưu quy trình lên máy chủ' })).toBeVisible();
   assert.equal(documents.get('wf-1').steps[0].inputMappingJson.endpoint_id.$ref, '/inputs/destination_1_endpoint_id');
   assert.equal(documents.get('wf-1').transitions.length, 3);
   assert.ok(!calls.some(c => c.path.endsWith('/jobs') || c.path.endsWith('/navigation-requests')));
@@ -129,7 +134,7 @@ try {
   await expect(dialog.getByLabel('Điểm đến 1 *', { exact: true }).locator('option')).toHaveCount(3);
   await dialog.getByLabel('Điểm đến 1 *', { exact: true }).selectOption(pointB);
   await dialog.getByRole('button', { name: 'Kiểm tra đầu vào' }).click();
-  await expect(dialog.getByRole('status')).toContainText('Đầu vào hợp lệ');
+  await expect(page.locator('.mar-toast-success').filter({ hasText: 'Đầu vào hợp lệ' })).toBeVisible();
   await dialog.getByLabel('Bản đồ *', { exact: true }).selectOption(mapB);
   await expect(dialog.getByLabel('Điểm đến 1 *', { exact: true })).toHaveValue('');
   await dialog.getByRole('button', { name: 'Đóng', exact: true }).click();
@@ -137,18 +142,18 @@ try {
   // Partial server save must preserve editor input and block publication.
   failGraph = true;
   await page.getByRole('button', { name: 'Lưu lên máy chủ', exact: true }).click();
-  await expect(page.getByRole('alert').first()).toContainText('Chưa đồng bộ đầy đủ');
+  await expect(page.locator('.mar-toast-error').filter({ hasText: 'Chưa đồng bộ đầy đủ' })).toBeVisible();
   await expect(page.getByLabel('Tên quy trình', { exact: true })).toHaveValue('Giao hàng có tham số');
   await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Kiểm tra', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('BE đã xác thực');
+  await expect(page.locator('.mar-toast-success').filter({ hasText: 'Đã kiểm tra quy trình' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeEnabled();
   await expect(page.locator(`.react-flow__node[data-id="${moveId}"]`)).toBeInViewport();
   await expect(page.locator(`.react-flow__node[data-id="${moveId}"]`)).toBeVisible();
   await page.screenshot({ path: output + '/desktop.png', fullPage: true });
   failPublish = true;
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(page.getByRole('alert').first()).toContainText('Pi chưa sẵn sàng');
+  await expect(page.locator('.mar-toast-error').filter({ hasText: 'Pi chưa sẵn sàng' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Tạo phiên bản mới', exact: true })).toBeVisible();
@@ -168,7 +173,7 @@ try {
   await page.getByRole('button', { name: 'Mở quy trình', exact: true }).first().click();
   await expect(page.locator('.wfd-node-top small', { hasText: 'WAIT' })).toHaveCount(1);
   await page.getByRole('button', { name: 'Lưu lên máy chủ', exact: true }).click();
-  await expect(page.getByRole('alert').first()).toContainText('Cần sửa các lỗi');
+  await expect(page.locator('.mar-toast-error').filter({ hasText: 'Cần sửa các lỗi' })).toBeVisible();
   await expect(page.locator('.wfd-validation')).toContainText('chưa được nối');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: output + '/mobile.png', fullPage: true });
@@ -215,7 +220,7 @@ try {
   await wire(checkId, 'false', 'end');
   await wire(checkId, 'true', 'end');
   await page.getByRole('button', { name: 'Lưu lên máy chủ', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Đã lưu đầy đủ');
+  await expect(page.locator('.mar-toast-success').filter({ hasText: 'Đã lưu quy trình lên máy chủ' })).toBeVisible();
   const conditionalRoutes = calls.filter(c => c.path.endsWith('/workflows/graph')).at(-1).body.graph.transitions.filter(t => t.outcome === 'SUCCESS' && t.fromStepCode === checkId);
   assert.equal(conditionalRoutes.length, 2);
   assert.equal(conditionalRoutes.find(t => !t.defaultTransition).conditionJson.path, '/result/value');
@@ -228,7 +233,7 @@ try {
   await expect(page.locator('.wfd-validation')).toContainText('JSON giá trị so sánh chưa hợp lệ');
   await page.getByLabel('Giá trị so sánh', { exact: true }).fill('[true, false]');
   await page.getByRole('button', { name: 'Lưu lên máy chủ', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Đã lưu đầy đủ');
+  await expect(page.locator('.mar-toast-success').filter({ hasText: 'Đã lưu quy trình lên máy chủ' })).toBeVisible();
   // A request ID is available immediately; map/endpoint UUID variables are not interchangeable.
   await page.locator('.wfd-palette-list button').filter({ hasText: 'Di chuyển' }).first().click();
   await page.locator('.wfd-palette-list button').filter({ has: page.locator('strong', { hasText: /^Xác thực$/ }) }).first().click();

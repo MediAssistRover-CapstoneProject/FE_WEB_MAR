@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { API_BASE_URL } from '../../../shared/api/client.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { getSession } from '../../../shared/session/session.js';
 import { Button, Modal } from '../../../shared/ui/WorkspaceControls.jsx';
 import {
@@ -38,8 +39,7 @@ function DeliveryTimeoutsWorkspace({ attemptKey, demo }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [review, setReview] = useState(null);
-  const [saveError, setSaveError] = useState('');
-  const [notice, setNotice] = useState(null);
+  const [retrySave, setRetrySave] = useState(false);
   const [saving, setSaving] = useState(false);
   const saveLock = useRef(false);
 
@@ -83,7 +83,7 @@ function DeliveryTimeoutsWorkspace({ attemptKey, demo }) {
   function openReview(event) {
     event.preventDefault();
     if (loading || invalid || !differences.length || saving) return;
-    setSaveError('');
+    setRetrySave(false);
     setReview({ kind, source, values, differences, current });
   }
 
@@ -91,7 +91,7 @@ function DeliveryTimeoutsWorkspace({ attemptKey, demo }) {
     if (!review || saveLock.current || getSession()?.account?.role !== 'ADMIN') return;
     saveLock.current = true;
     setSaving(true);
-    setSaveError('');
+    setRetrySave(false);
     const saveKind = review.kind;
     const reviewSourceId = review.source.workflow.workflowId;
     const remembered = attempts[saveKind];
@@ -110,7 +110,7 @@ function DeliveryTimeoutsWorkspace({ attemptKey, demo }) {
       rememberAttempt(saveKind, null);
       setActive(previous => ({ ...previous, [saveKind]: published }));
       setEdits(previous => ({ ...previous, [saveKind]: null }));
-      setNotice({ kind: saveKind, version: published.workflow.versionNo });
+      toast.success(`Đã áp dụng phiên bản ${published.workflow.versionNo} cho nhiệm vụ mới.`, deliveryTypes[saveKind].label);
       setReview(null);
     } catch (error) {
       if (error instanceof DeliveryTimeoutVersionChanged) {
@@ -118,7 +118,8 @@ function DeliveryTimeoutsWorkspace({ attemptKey, demo }) {
         setReview(null);
         reload();
       }
-      setSaveError(error.message);
+      setRetrySave(true);
+      toast.error('Không áp dụng được thời gian mới.', error.message);
     } finally {
       setSaving(false);
       saveLock.current = false;
@@ -132,7 +133,7 @@ function DeliveryTimeoutsWorkspace({ attemptKey, demo }) {
         {Object.entries(deliveryTypes).map(([id, type]) =>
           <Button key={id} aria-pressed={id === kind} disabled={saving} onClick={() => {
             setKind(id);
-            setSaveError('');
+            setRetrySave(false);
           }}>{type.label}</Button>)}
       </div>
     </header>
@@ -161,7 +162,6 @@ function DeliveryTimeoutsWorkspace({ attemptKey, demo }) {
                   aria-invalid={!isDeliveryTimeout(values[code]) || undefined}
                   onChange={event => {
                     const value = event.target.value;
-                    setNotice(null);
                     setEdits(previous => ({
                       ...previous, [kind]: { sourceId, inputs: { ...inputs, [code]: value } },
                     }));
@@ -172,12 +172,10 @@ function DeliveryTimeoutsWorkspace({ attemptKey, demo }) {
           </tbody>
         </table>
         {kind === 'important' && <p className="dt-note">Mỗi phiên quét khuôn mặt tối đa 120 giây.</p>}
-        {saveError && !review && <p className="dt-error" role="alert">{saveError}</p>}
         <footer className="dt-footer">
           <p role="status">
             {invalid ? 'Nhập số giây nguyên hợp lệ cho từng bước.'
               : differences.length ? differences.length + ' bước đã chỉnh'
-              : notice?.kind === kind ? 'Đã áp dụng phiên bản ' + notice.version + ' cho nhiệm vụ mới.'
               : 'Chưa có thay đổi'}
           </p>
           <Button type="submit" tone="primary" disabled={invalid || !differences.length || saving}>Xem thay đổi</Button>
@@ -191,11 +189,10 @@ function DeliveryTimeoutsWorkspace({ attemptKey, demo }) {
         </li>)}
       </ul>
       <p className="dt-modal-note">Thời gian mới áp dụng khi tạo nhiệm vụ mới.</p>
-      {saveError && <p className="dt-modal-note dt-error" role="alert">{saveError}</p>}
       <footer className="dt-footer pt-dialog-footer">
         <Button disabled={saving} onClick={() => setReview(null)}>Quay lại</Button>
         <Button tone="primary" disabled={saving} onClick={save}>
-          {saving ? 'Đang kiểm tra và phát hành…' : saveError ? 'Thử áp dụng lại' : 'Áp dụng cho nhiệm vụ mới'}
+          {saving ? 'Đang kiểm tra và phát hành…' : retrySave ? 'Thử áp dụng lại' : 'Áp dụng cho nhiệm vụ mới'}
         </Button>
       </footer>
     </Modal>}

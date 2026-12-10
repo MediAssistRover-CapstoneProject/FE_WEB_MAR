@@ -150,7 +150,7 @@ try {
 
   failValidate = true;
   await dialog.getByRole('button', { name: 'Áp dụng cho nhiệm vụ mới' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('Tạm thời chưa kiểm tra được bản nháp');
+  await expect(page.locator('.mar-toast').filter({ hasText: 'Tạm thời chưa kiểm tra được bản nháp' })).toBeVisible();
   assert.deepEqual(writes.map(write => write.path), [
     '/api/v1/admin/workflows/' + standardId + '/clone',
     '/api/v1/admin/workflows/draft-1/steps/draft-1-AUTH_RECEIVER',
@@ -167,7 +167,8 @@ try {
   await review.click();
   losePublish = true;
   await dialog.getByRole('button', { name: 'Áp dụng cho nhiệm vụ mới' }).click();
-  await expect(editor.getByRole('status')).toHaveText('Đã áp dụng phiên bản 2 cho nhiệm vụ mới.');
+  await expect(dialog).not.toBeVisible();
+  await expect(page.locator('.mar-toast').filter({ hasText: 'Đã áp dụng phiên bản 2 cho nhiệm vụ mới.' }).filter({ hasText: await editor.getByRole('button', { pressed: true }).innerText() })).toBeVisible();
   assert.equal(writes.filter(write => write.path.endsWith('/clone')).length, 1);
   assert.equal(writes.filter(write => write.path.includes('/steps/')).length, 2);
   assert.equal(writes.filter(write => write.path.endsWith('/publish')).length, 1);
@@ -179,7 +180,8 @@ try {
   await receiver.fill('110');
   await review.click();
   await dialog.getByRole('button', { name: 'Áp dụng cho nhiệm vụ mới' }).click();
-  await expect(editor.getByRole('status')).toHaveText('Đã áp dụng phiên bản 2 cho nhiệm vụ mới.');
+  await expect(dialog).not.toBeVisible();
+  await expect(page.locator('.mar-toast').filter({ hasText: 'Đã áp dụng phiên bản 2 cho nhiệm vụ mới.' }).filter({ hasText: await editor.getByRole('button', { pressed: true }).innerText() })).toBeVisible();
   assert.ok(writes.some(write => write.path === '/api/v1/admin/workflows/' + importantId + '/clone'));
   const faceReceiver = published.get('draft-2').steps.find(item => item.stepCode === 'AUTH_RECEIVER');
   assert.equal(faceReceiver.paramsJson.method, 'FACE_VERIFICATION');

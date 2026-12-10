@@ -94,7 +94,7 @@ try {
   f.state.rows.find(r => r.shiftId === id(6)).status = 'CANCELLED';
   dialog = f.page.getByRole('dialog'); await dialog.getByLabel('Lý do *').fill('Kiểm tra cập nhật đồng thời.');
   await dialog.getByRole('button', { name: 'Hủy ca trực', exact: true }).click();
-  await dialog.getByRole('alert').filter({ hasText: 'Ca trực đã thay đổi' }).waitFor(); assert.equal(f.writes.length, 1);
+  await f.page.locator('.mar-toast').filter({ hasText: 'Ca trực đã thay đổi' }).waitFor(); assert.equal(f.writes.length, 1);
   await dialog.getByRole('button', { name: 'Đóng biểu mẫu' }).click();
   // Editing assignment must not alter legacy times, name, or existing slots.
   await f.page.getByRole('button', { name: '2026-11-04, 1 ca trực', exact: true }).click();
@@ -110,7 +110,7 @@ try {
   await f.card(7).getByRole('button', { name: 'Chỉnh sửa', exact: true }).click(); dialog = f.page.getByRole('dialog');
   f.state.rows.find(r => r.shiftId === id(7)).note = 'Nội dung đã đổi trên máy khác';
   await dialog.getByRole('button', { name: 'Lưu thay đổi' }).click();
-  await dialog.getByRole('alert').filter({ hasText: 'Ca trực đã thay đổi' }).waitFor(); assert.equal(f.writes.length, 2);
+  await f.page.locator('.mar-toast').filter({ hasText: 'Ca trực đã thay đổi' }).waitFor(); assert.equal(f.writes.length, 2);
   await dialog.getByRole('button', { name: 'Đóng biểu mẫu' }).click();
   // Coverage scale is 8h, but gap assignment must still use fixed 6h ca.
   await f.page.getByRole('tab', { name: 'Độ phủ phòng' }).click();
@@ -136,7 +136,7 @@ try {
   await f.page.setViewportSize({ width: 1440, height: 1000 });
   f.state.failWrite = true;
   await dialog.getByRole('button', { name: 'Lưu ca trực' }).click();
-  await dialog.getByRole('alert').filter({ hasText: 'Không cập nhật được ca kiểm thử' }).waitFor();
+  await f.page.locator('.mar-toast').filter({ hasText: 'Không cập nhật được ca kiểm thử' }).waitFor();
   assert.equal(await dialog.getByLabel('Ca trực *').inputValue(), instant(4, 18), 'failed save preserves the selected ca');
   f.state.failWrite = false;
   await dialog.getByRole('button', { name: 'Lưu ca trực' }).click(); await dialog.waitFor({ state: 'hidden' });
@@ -147,7 +147,7 @@ try {
   f.state.failList = true; await f.page.getByRole('button', { name: 'Tải lại', exact: true }).click(); await f.page.getByRole('alert').filter({ hasText: 'Lịch trực tạm gián đoạn' }).waitFor();
   assert.ok(await f.page.locator('.ss-shift').count() > 0); assert.equal(await f.page.getByRole('button', { name: 'Phân ca', exact: true }).isDisabled(), true);
   f.state.failList = false; await f.page.getByRole('button', { name: 'Thử lại', exact: true }).click();
-  await f.page.getByRole('alert').waitFor({ state: 'hidden' });
+  await f.page.getByRole('alert').filter({ hasText: 'Lịch trực tạm gián đoạn' }).waitFor({ state: 'hidden' });
   for (const width of [1440, 1024, 768, 390]) {
     await f.page.setViewportSize({ width, height: 1000 });
     assert.ok(await f.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `overflow at ${width}`);

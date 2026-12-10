@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { facilityApi } from '../../../features/facility/facilityApi.js';
+import { toast } from '../../../shared/notifications/toast.js';
 
 export default function DeleteMapDialog({ maps, onClose, onDeleted }) {
   const dialog = useRef(null), inFlight = useRef(false), alive = useRef(true);
@@ -53,9 +54,15 @@ export default function DeleteMapDialog({ maps, onClose, onDeleted }) {
     }
     if (!failed.length) dialog.current?.close();
     if (deleted.length) onDeleted(deleted);
-    if (!failed.length) { onClose(); return; }
+    if (!failed.length) {
+      toast.success(deleted.length === 1 ? `Đã xóa bản đồ “${deleted[0].mapName}”` : `Đã xóa ${deleted.length} bản đồ`);
+      onClose();
+      return;
+    }
+    if (deleted.length) toast.warning(`Đã xóa ${deleted.length}/${targets.length} bản đồ`, 'Xem lỗi của các bản đồ còn lại trong hộp thoại.');
+    else toast.error(`Không xóa được ${failed.length} bản đồ`, failed.length === 1 ? failed[0].message : 'Xem lỗi theo từng bản đồ trong hộp thoại.');
     setTargets(failed.map(item => item.map));
-    setErrors(failed);
+    setErrors(multiple || deletedCount > 0 ? failed : []);
     setDeletedCount(count => count + deleted.length);
     inFlight.current = false;
     setBusy(false);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getSession } from '../../../shared/session/session.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { getIncidentRouting, retryIncidentRouting, emergencyError } from '../../../features/operations/emergencyApi.js';
 import { canRetryIncidentRouting, SOS_ROUTING_REASONS } from '../../../features/operations/emergencyCenter.js';
 
@@ -36,11 +37,17 @@ export default function IncidentRouting({ incident, account, onChange, onSaved }
       if (write.current.signal.aborted) return;
       validate(value, incident.incidentId);
       setResult(value); onChange(value.incident);
-      if (value.incident.sosResponderAccountId) onSaved('Đã điều phối sự cố cho nhân viên đang trực.');
+      if (value.incident.sosResponderAccountId) {
+        toast.success('Đã điều phối sự cố', 'Đã giao cho nhân viên đang trực.');
+        onSaved();
+      } else {
+        toast.warning('Chưa điều phối được sự cố', SOS_ROUTING_REASONS[value.eligibility.reason]);
+      }
     } catch (cause) {
       if (!write.current.signal.aborted) {
         setResult(null);
-        setError(`${emergencyError(cause)} Bấm “Kiểm tra lại” để lấy trạng thái mới nhất trước khi gửi lại.`);
+        toast.error('Không thể điều phối lại', emergencyError(cause));
+        setError('Bấm “Kiểm tra lại” để lấy trạng thái mới nhất trước khi gửi lại.');
       }
     } finally { lock.current = false; setBusy(false); }
   };

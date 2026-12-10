@@ -131,7 +131,7 @@ try {
   await expect(page.getByRole('button', { name: 'Tải lại', exact: true })).toBeEnabled();
   failAlerts = true;
   await page.getByRole('button', { name: 'Tải lại', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Mất kết nối thử nghiệm');
+  await expect(page.getByRole('region', { name: 'Cảnh báo', exact: true }).getByRole('alert')).toContainText('Mất kết nối thử nghiệm');
   await expect(page.getByRole('button', { name: /Robot đã đến điểm giao/ })).toBeVisible();
   await screenshot('alerts'); failAlerts = false; delayAlerts = 0;
 

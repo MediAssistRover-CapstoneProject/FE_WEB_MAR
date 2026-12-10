@@ -4,6 +4,8 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXECUTABLE });
+const base = process.env.TEST_BASE_URL || 'http://127.0.0.1:5173';
+const expectedApiBase = process.env.TEST_API_BASE_URL?.replace(/\/+$/, '');
 const page = await browser.newPage();
 const requests = [];
 let acceptLogin = false;
@@ -27,7 +29,7 @@ try {
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content: [], totalElements: 0 }) });
   });
   await page.route('**/api/v1/auth/login', async route => {
-    assert.ok(route.request().url().startsWith('https://bemar-production.up.railway.app/api/v1/auth/login'), 'FE should use the Railway backend');
+    if (expectedApiBase) assert.equal(route.request().url(), `${expectedApiBase}/api/v1/auth/login`);
     requests.push(route.request().postDataJSON());
     await new Promise(resolve => setTimeout(resolve, 150));
     if (acceptLogin) {
@@ -36,7 +38,8 @@ try {
     await route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ message: 'Tên đăng nhập hoặc mật khẩu không đúng' }) });
   });
 
-  await page.goto('http://127.0.0.1:5173/login');
+  await page.goto(`${base}/login`);
+  await page.getByLabel('Tên đăng nhập').waitFor();
   assert.equal(await page.getByLabel('Tên đăng nhập').count(), 1);
   assert.equal(await page.getByText('Quên mật khẩu?', { exact: true }).count(), 0);
   await page.getByLabel('Tên đăng nhập').fill('  admin  ');
@@ -44,7 +47,7 @@ try {
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
   assert.ok(await page.getByRole('button', { name: 'Đang đăng nhập…' }).isDisabled());
   await page.locator('form').evaluate(form => form.requestSubmit());
-  await page.getByRole('alert').getByText('Tên đăng nhập hoặc mật khẩu không đúng').waitFor();
+  await page.locator('.mar-toast-error').getByText('Tên đăng nhập hoặc mật khẩu không đúng').waitFor();
   assert.equal(requests.length, 1, 'A second submit must not retry the same credentials');
   assert.equal(requests[0].username, 'admin');
   assert.equal(requests[0].password, 'invalid-test-password');
@@ -54,16 +57,17 @@ try {
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
   await page.waitForURL('**/admin');
   assert.equal(requests.length, 2);
-  assert.ok(await page.evaluate(() => JSON.parse(sessionStorage.getItem('mediassist-rover.session')).tokens.accessToken === 'test-access'));
+  assert.ok(await page.evaluate(() => JSON.parse(localStorage.getItem('mediassist-rover.session')).tokens.accessToken === 'test-access'));
+  await page.locator('.mar-toast-success').getByText('Đã đăng nhập', { exact: true }).waitFor();
 
   rejectProfile = true;
-  await page.goto('http://127.0.0.1:5173/login');
+  await page.goto(`${base}/login`);
   await page.getByLabel('Tên đăng nhập').fill('admin');
   await page.getByLabel('Mật khẩu').fill('test-only-password');
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await page.getByRole('alert').getByText('Tài khoản chưa có quyền truy cập').waitFor();
+  await page.locator('.mar-toast-error').getByText('Tài khoản chưa có quyền truy cập').waitFor();
   assert.ok(page.url().endsWith('/login'));
-  assert.equal(await page.evaluate(() => sessionStorage.getItem('mediassist-rover.session')), null);
+  assert.equal(await page.evaluate(() => localStorage.getItem('mediassist-rover.session')), null);
   rejectProfile = false;
 
   forcePasswordChange = true;
@@ -71,7 +75,7 @@ try {
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await page.waitForURL('**/change-password');
   assert.equal(profileRequests, beforeProfile, 'BE blocks /auth/me until password is changed');
-  await page.goto('http://127.0.0.1:5173/admin');
+  await page.goto(`${base}/admin`);
   await page.waitForURL('**/change-password');
   await page.getByLabel('Mật khẩu hiện tại', { exact: true }).fill('temporary-test-password');
   await page.getByLabel('Mật khẩu mới', { exact: true }).fill('new-test-password');
@@ -81,16 +85,16 @@ try {
   assert.equal(passwordWrites.length, 0);
   await page.getByLabel('Xác nhận mật khẩu mới', { exact: true }).fill('new-test-password');
   await page.getByRole('button', { name: 'Lưu mật khẩu mới', exact: true }).click();
-  await page.getByText('Mật khẩu hiện tại không đúng', { exact: true }).waitFor();
-  assert.ok(await page.evaluate(() => sessionStorage.getItem('mediassist-rover.session')));
+  await page.locator('.mar-toast-error').getByText('Mật khẩu hiện tại không đúng', { exact: true }).waitFor();
+  assert.ok(await page.evaluate(() => localStorage.getItem('mediassist-rover.session')));
   await page.getByRole('button', { name: 'Lưu mật khẩu mới', exact: true }).click();
   await page.waitForURL('**/login');
-  await page.getByText('Đã đổi mật khẩu. Hãy đăng nhập lại bằng mật khẩu mới.', { exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => sessionStorage.getItem('mediassist-rover.session')), null);
+  await page.locator('.mar-toast-success').getByText('Đã đổi mật khẩu. Hãy đăng nhập lại bằng mật khẩu mới.', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('mediassist-rover.session')), null);
   assert.deepEqual(passwordWrites.at(-1), { currentPassword: 'temporary-test-password', newPassword: 'new-test-password' });
   forcePasswordChange = false;
 
-  await page.goto('http://127.0.0.1:5173/register');
+  await page.goto(`${base}/register`);
   await page.getByText('Tài khoản MediAssistRover được quản trị viên cấp.', { exact: false }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Tạo tài khoản' }).count(), 0);
 
@@ -100,18 +104,19 @@ try {
     demoRequests.push(route.request().url());
     return route.abort();
   });
-  await demoPage.goto('http://127.0.0.1:5173/login');
+  await demoPage.goto(`${base}/login`);
   await demoPage.getByLabel('Tên đăng nhập').fill('demo');
   await demoPage.getByLabel('Mật khẩu').fill('demo123');
   assert.equal(await demoPage.getByLabel('Tên đăng nhập').inputValue(), 'demo');
   await demoPage.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await demoPage.waitForURL('**/admin');
   assert.equal(await demoPage.getByText('Chế độ demo · không kết nối BE').count(), 0);
-  assert.equal(await demoPage.evaluate(() => JSON.parse(sessionStorage.getItem('mediassist-rover.session')).mode), 'demo');
+  assert.equal(await demoPage.evaluate(() => JSON.parse(localStorage.getItem('mediassist-rover.session')).mode), 'demo');
   await demoPage.waitForTimeout(200);
   assert.deepEqual(demoRequests, [], 'Demo mode must not call the backend');
   await demoPage.locator('.logout-button').click();
-  await demoPage.waitForURL('http://127.0.0.1:5173/');
+  await demoPage.waitForURL(`${base}/`);
+  await demoPage.locator('.mar-toast-success').getByText('Đã đăng xuất', { exact: true }).waitFor();
   assert.deepEqual(demoRequests, [], 'Demo logout must not call the backend');
   console.log('PASS: API login handles 401/success; demo login and logout never call the backend.');
 } finally {

@@ -113,8 +113,7 @@
 .bp-alerts li p, .bp-alerts time { color: var(--bp-muted); font-size: 12px; }
 .bp-alerts li strong { font-size: 13px; }
 .bp-alerts .bp-alert-empty, .bp-alerts .bp-error { margin-top: 12px; }
-.bp-error, .bp-notice { border-radius: 6px; padding: 8px 10px; font-size: 13px; }
-.bp-error { color: #982b29; background: #fff1ef; }.bp-notice { color: #1b5e49; background: #eaf7f0; }
+.bp-error { border-radius: 6px; padding: 8px 10px; font-size: 13px; color: #982b29; background: #fff1ef; }
 .bp-panel .bp-test { margin-top: 0; }
 .bp-panel .bp-test > summary { font-size: 14px; }
 @media (max-width: 1000px) {

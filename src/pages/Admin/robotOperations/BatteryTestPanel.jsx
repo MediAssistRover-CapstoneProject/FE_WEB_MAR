@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { confirmAction } from '../../../shared/ui/appDialog.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { apiRequest } from '../../../shared/api/client.js';
 import { getSession } from '../../../shared/session/session.js';
 import { batteryBlockReason } from '../../../features/robotOperations/batteryPolicy.js';
@@ -16,8 +17,6 @@ function BatteryTestForm({ robotId, robotName, chargers = [], policy, onChange, 
   const [endpointId, setEndpointId] = useState('');
   const [pending, setPending] = useState('');
   const [preview, setPreview] = useState(null);
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
   const requestRef = useRef(null);
   const latest = useRef(null);
   const active = policy?.testMode === true;
@@ -49,8 +48,6 @@ function BatteryTestForm({ robotId, robotName, chargers = [], policy, onChange, 
     onBusyChange?.(true);
     setPending(action);
     setPreview(null);
-    setError('');
-    setMessage('');
     let sent = false;
     try {
       if (action === 'run') {
@@ -74,12 +71,13 @@ function BatteryTestForm({ robotId, robotName, chargers = [], policy, onChange, 
       if (previewing) {
         setPreview(result);
       } else {
-        setMessage(ending ? 'Đã gửi yêu cầu kết thúc thử nghiệm.' : 'Máy chủ đã tiếp nhận thử nghiệm.');
+        toast.info(ending ? 'Đã gửi yêu cầu kết thúc thử nghiệm.' : 'Máy chủ đã tiếp nhận thử nghiệm.');
         onChange(result);
       }
     } catch (cause) {
       if (!request.signal.aborted) {
-        setError(cause.message);
+        toast.error(ending ? 'Không xác nhận được yêu cầu kết thúc thử nghiệm' :
+          previewing ? 'Không xem trước được thử nghiệm' : 'Không xác nhận được yêu cầu thử nghiệm', cause.message);
         if (sent && !previewing) onChange();
       }
     } finally {
@@ -91,12 +89,6 @@ function BatteryTestForm({ robotId, robotName, chargers = [], policy, onChange, 
     }
   }
 
-  function clearResult() {
-    setPreview(null);
-    setMessage('');
-    setError('');
-  }
-
   return <details className="bp-card bp-test">
     <summary>Kiểm thử pin{active && <span>Đang thử nghiệm</span>}</summary>
     {active ? <div className="bp-test-active">
@@ -104,7 +96,7 @@ function BatteryTestForm({ robotId, robotName, chargers = [], policy, onChange, 
         {policy.testExpiresAt && <> · Hết hạn lúc <time dateTime={policy.testExpiresAt}>{new Date(policy.testExpiresAt).toLocaleTimeString('vi-VN')}</time></>}
       </p>
       <button type="button" className="bp-secondary" disabled={!available || !!pending} onClick={() => submit('end')}>{pending === 'end' ? 'Đang kết thúc…' : 'Kết thúc thử nghiệm'}</button>
-    </div> : <form onChange={clearResult} onSubmit={event => { event.preventDefault(); submit('preview'); }}>
+    </div> : <form onChange={() => setPreview(null)} onSubmit={event => { event.preventDefault(); submit('preview'); }}>
       <div className="bp-test-fields">
         <label>Mức pin thử (%)<input type="number" min="0" max="100" step="any" required value={percent} disabled={!available || !!pending} onChange={event => setPercent(event.target.value)} /></label>
         <label>Thời hạn (giây)<input type="number" min="15" max="300" step="1" required value={duration} disabled={!available || !!pending} onChange={event => setDuration(event.target.value)} /></label>
@@ -124,7 +116,5 @@ function BatteryTestForm({ robotId, robotName, chargers = [], policy, onChange, 
         {preview.wouldReturn && preview.blockedReason && <p>{batteryBlockReason(preview.blockedReason)}</p>}
       </div>}
     </form>}
-    {message && <p className="bp-notice" role="status">{message}</p>}
-    {error && <p className="bp-error" role="alert">{error}</p>}
   </details>;
 }

@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { jobPresentation, jobProblem, statusInfo, durationLabel } from '../../../features/operations/liveOperations.js';
 import { vi } from '../../../shared/i18n/vi.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import './jobTechnicalPanel.css';
 
 const present = value => value !== undefined && value !== null && value !== '';
@@ -11,12 +12,11 @@ export function diagnosticJson(value) {
 }
 
 function CopyButton({ value, name }) {
-  const [message, setMessage] = useState('');
   const copy = async () => {
-    try { await navigator.clipboard.writeText(String(value)); setMessage('Đã sao chép'); }
-    catch { setMessage('Không thể sao chép. Bạn có thể chọn và sao chép nội dung trực tiếp.'); }
+    try { await navigator.clipboard.writeText(String(value)); toast.success('Đã sao chép', name); }
+    catch { toast.error('Không thể sao chép', 'Chọn và sao chép nội dung trực tiếp.'); }
   };
-  return <span className="lo-tech-copy"><button type="button" className="lo-text-button" onClick={copy} aria-label={`Sao chép ${name}`}>Sao chép</button><span role="status">{message}</span></span>;
+  return <span className="lo-tech-copy"><button type="button" className="lo-text-button" onClick={copy} aria-label={`Sao chép ${name}`}>Sao chép</button></span>;
 }
 
 function Reference({ title, name, value }) {

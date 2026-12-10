@@ -50,7 +50,7 @@ try {
   await page.getByRole('button', { name: 'Nhánh lỗi nâng cao', exact: true }).click();
   await expect(errorPorts()).toHaveCount(0);
   await page.getByRole('button', { name: 'Lưu lên máy chủ', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Đã lưu đầy đủ');
+  await expect(page.locator('.mar-toast-success').filter({ hasText: 'Đã lưu quy trình lên máy chủ' })).toBeVisible();
   const saved = writes.find(w => w.path.endsWith('/graph')).body;
   assert.equal(saved.transitions.filter(t => ['FAILURE', 'TIMEOUT'].includes(t.outcome)).length, 4);
   assert.ok(saved.transitions.filter(t => t.outcome !== 'SUCCESS').every(t => t.toStepCode === null && t.terminalStatus === 'RECOVERY_REQUIRED'));

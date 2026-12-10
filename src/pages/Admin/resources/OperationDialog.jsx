@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from '../../../shared/notifications/toast.js';
 import { clearSession } from '../../../shared/session/session.js';
 import { callBackend } from '../../../features/facility/operationalCatalog.js';
 import { requestSchema, initialValue, prepareBody, prepareValue } from '../../../shared/api/contract.js';
@@ -22,7 +23,7 @@ function localChoices(raw) {
   return choices;
 }
 
-export function OperationDialog({ op, resource, row: raw, bindings, role, preset, onClose, onSaved, title: customTitle, description, choiceOverrides, beforeSubmit, lockShiftTimes = false }) {
+export function OperationDialog({ op, resource, row: raw, bindings, role, preset, onClose, onSaved, title: customTitle, description, choiceOverrides, beforeSubmit, lockShiftTimes = false, notifySuccess = true }) {
   const ref = useRef(null), lock = useRef(false), requestIdentity = useRef(null);
   const roomOperation = op.key === 'POST /api/v1/rooms' || op.key === 'PUT /api/v1/rooms/{id}';
   const roomCode = useRoomCodeSuggestion(roomOperation);
@@ -36,11 +37,13 @@ export function OperationDialog({ op, resource, row: raw, bindings, role, preset
     if (op.path.endsWith('/auth-verifications') || op.path.endsWith('/qr-challenges')) { data.authJobStepId = currentStep?.jobStepId; data.purpose = currentStep?.resolvedInputsJson?.purpose; data.validForSeconds = 120; if (op.path.endsWith('/auth-verifications')) data.method = 'STAFF_CONFIRMATION'; }
     return { ...data, ...preset };
   });
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [result, setResult] = useState(undefined), [completed, setCompleted] = useState(false), [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [result, setResult] = useState(undefined), [confirm, setConfirm] = useState(false);
   useEffect(() => {
     if (roomCode.code) setBody(current => current.roomCode ? current : { ...current, roomCode: roomCode.code });
   }, [roomCode.code]);
   useEffect(() => { ref.current?.showModal(); }, []);
+  const title = customTitle || actionLabel(op);
+  const isWrite = write(op);
   const schema = requestSchema(op.key);
   const missingPaths = paths(op).filter(p => !initialPath[p.name]);
   const hasBody = !!op.body;
@@ -66,19 +69,29 @@ export function OperationDialog({ op, resource, row: raw, bindings, role, preset
       const download = op.path.endsWith('/export.csv');
       const output = await callBackend(op.key, { path, query: typedQuery, body: payload, idempotencyKey: requestIdentity.current.key }, download ? { responseType: 'blob', headers: { Accept: 'text/csv' } } : {});
       if (download) {
-        const url = URL.createObjectURL(output), anchor = document.createElement('a'); anchor.href = url; anchor.download = 'bao-cao-cong-viec.csv'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); setResult('Đã tải báo cáo.');
-      } else setResult(output ?? null);
-      setCompleted(true);
-      if (write(op)) onSaved(output);
-      if (write(op) && op.path.startsWith('/api/v1/rooms')) window.dispatchEvent(new Event('mediassist-facility-updated'));
+        const url = URL.createObjectURL(output), anchor = document.createElement('a'); anchor.href = url; anchor.download = 'bao-cao-cong-viec.csv'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast.success('Đã tải báo cáo.');
+        onClose();
+      } else if (!isWrite || output != null) setResult(output ?? null);
+      else onClose();
+      if (isWrite) {
+        onSaved(output);
+        if (notifySuccess) {
+          if (responseAction || op.path === '/api/v1/mapping-jobs' || /\/jobs\/.*\/cancel(?:\/recover)?$/.test(op.path)) toast.info('Đã gửi yêu cầu.', title);
+          else toast.success('Thao tác thành công.', title);
+        }
+        if (op.path.startsWith('/api/v1/rooms')) window.dispatchEvent(new Event('mediassist-facility-updated'));
+      }
       if (op.path === '/api/v1/auth/change-password') { clearSession(); window.location.assign('/login'); }
-    } catch (e) { setError(e.message || 'Không thực hiện được thao tác.'); }
+    } catch (e) {
+      if (lock.current) toast.error(isWrite ? 'Không thực hiện được thao tác.' : 'Không tải được dữ liệu.', e.message);
+      else setError(e.message || 'Thông tin không hợp lệ.');
+    }
     finally { lock.current = false; setBusy(false); }
   };
-  const title = customTitle || actionLabel(op);
   return <dialog className="be-dialog be-workspace" ref={ref} aria-label={title} onCancel={e => { if (busy) e.preventDefault(); else onClose(); }}>
     <header className="be-heading"><div><h2>{title}</h2><p>{description || <>{resource.title}{raw ? ` · ${recordTitle(row)}` : ''}</>}</p></div><button type="button" disabled={busy} aria-label="Đóng biểu mẫu" onClick={onClose}>Đóng</button></header>
-    {completed ? <><p className="be-success" role="status">{write(op) ? 'Đã lưu thành công.' : 'Đã tải dữ liệu.'}</p><RecordDetails value={result} /><button className="primary" onClick={onClose}>Hoàn tất</button></> : <form onSubmit={submit}>
+    {result !== undefined ? <><RecordDetails value={result} /><button className="primary" onClick={onClose}>Hoàn tất</button></> : <form onSubmit={submit}>
       <fieldset disabled={busy || roomCode.loading} className="be-form-body">
         {!!missingPaths.length && <SchemaFields schema={paramsSchema(missingPaths)} value={path} onChange={selectPath} context={{ role, choices: { ...choices, ...choiceOverrides } }} />}
         {!!queryParams(op).length && <SchemaFields schema={paramsSchema(queryParams(op))} value={query} onChange={setQuery} context={{ role }} />}

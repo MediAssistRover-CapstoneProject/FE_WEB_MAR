@@ -1,3 +1,4 @@
+import { toast } from '../../../shared/notifications/toast.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getSession } from '../../../shared/session/session.js';
 import { callBackend, readCatalog } from '../../../shared/api/contractRequest.js';
@@ -36,7 +37,7 @@ export default function UsersRolesPage() {
 }
 
 function StaffManagement({ actorId }) {
-  const [members, setMembers] = useState(null), [loading, setLoading] = useState(true), [error, setError] = useState(''), [notice, setNotice] = useState(''), [loadedAt, setLoadedAt] = useState(null);
+  const [members, setMembers] = useState(null), [loading, setLoading] = useState(true), [error, setError] = useState(''), [loadedAt, setLoadedAt] = useState(null);
   const [revision, setRevision] = useState(0), [filters, setFilters] = useState(EMPTY_FILTERS), [page, setPage] = useState(0), [selectedId, setSelectedId] = useState(null);
   const [detail, setDetail] = useState(null), [detailLoading, setDetailLoading] = useState(false), [detailError, setDetailError] = useState(''), [dialog, setDialog] = useState(null);
   const detailRef = useRef(null);
@@ -69,7 +70,8 @@ function StaffManagement({ actorId }) {
   const departments = [...new Set((members || []).map(member => member.departmentCode).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
   const changeFilter = (key, value) => { setFilters(previous => ({ ...previous, [key]: value })); setPage(0); };
   const saved = (member, message, created) => {
-    setDialog(null); setNotice(message);
+    setDialog(null);
+    toast.success(message, created ? 'Nhân viên cần đổi mật khẩu trong lần đăng nhập đầu tiên.' : undefined);
     const next = sortStaff([...(members || []).filter(row => row.staffProfileId !== member.staffProfileId), member]);
     setMembers(next); setSelectedId(member.staffProfileId); setDetail({ id: member.staffProfileId, member });
     // Keep the updated profile visible even if its new state no longer matches the filter.
@@ -83,7 +85,6 @@ function StaffManagement({ actorId }) {
   return <section className="um-page" aria-label="Quản lý nhân viên">
     <header className="um-hero"><div className="um-hero-title"><span className="um-hero-icon"><Icon /></span><div><span className="um-eyebrow">NHÂN SỰ & TÀI KHOẢN</span><h2>Quản lý nhân viên</h2><p>Quản lý hồ sơ, tài khoản đăng nhập và quyền truy cập của staff.</p></div></div><div className="um-header-actions"><button disabled={loading} onClick={refresh}><Icon name="refresh" />{loading && !members ? 'Đang tải…' : 'Tải lại'}</button><button className="um-primary" disabled={loading || !!error || members === null} onClick={() => setDialog({ kind: 'create' })}><Icon name="plus" />Thêm nhân viên</button></div></header>
     {error && <div className="um-notice um-error" role="alert"><span>{error}{members !== null && ' Đang giữ dữ liệu lần tải trước; hãy tải lại trước khi thao tác.'}</span><button onClick={refresh}>Thử lại</button></div>}
-    {notice && <div className="um-notice um-success" role="status"><span>{notice}</span><button aria-label="Ẩn thông báo" onClick={() => setNotice('')}>×</button></div>}
     <div className="um-metrics" aria-label="Tổng quan toàn bộ nhân viên">{[
       { label: 'Tổng nhân viên', count: members?.length, icon: 'users', tone: 'blue' },
       { label: 'Đang hoạt động', count: members?.filter(m => staffStatus(m).key === 'ACTIVE').length, icon: 'check', tone: 'green' },

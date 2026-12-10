@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { toast } from '../../../shared/notifications/toast.js';
 
 export default function MappingMapPanel({title,subtitle,stateLabel,children}) {
   const panel=useRef(null);
-  const [zoom,setZoom]=useState(1),[fullscreen,setFullscreen]=useState(false),[message,setMessage]=useState('');
+  const [zoom,setZoom]=useState(1),[fullscreen,setFullscreen]=useState(false);
   useEffect(()=>{
     const changed=()=>{setFullscreen(document.fullscreenElement===panel.current);setZoom(1);};
     document.addEventListener('fullscreenchange',changed);
@@ -13,11 +14,10 @@ export default function MappingMapPanel({title,subtitle,stateLabel,children}) {
     if(viewport){viewport.scrollLeft=(viewport.scrollWidth-viewport.clientWidth)/2;viewport.scrollTop=(viewport.scrollHeight-viewport.clientHeight)/2;}
   },[zoom]);
   const toggleFullscreen=async()=>{
-    setMessage('');
     try{
       if(document.fullscreenElement===panel.current)await document.exitFullscreen();
       else await panel.current.requestFullscreen();
-    }catch{setMessage('Trình duyệt chưa mở được toàn màn hình. Bạn vẫn có thể dùng nút phóng to.');}
+    }catch{toast.error('Không mở được toàn màn hình.', 'Bạn vẫn có thể dùng nút phóng to.');}
   };
   return <section ref={panel} className="ro-card ro-map-card" style={{'--ro-map-zoom':zoom}}>
     <header className="ro-map-heading"><div className="ro-map-title"><span className="ro-map-kicker">LIDAR / 2D</span><h3>{subtitle || title}</h3>{subtitle && <span className="ro-map-description">{title}</span>}</div>{stateLabel && <span className="ro-map-state">{stateLabel}</span>}<div className="ro-map-tools" role="group" aria-label="Hiển thị bản đồ">
@@ -27,7 +27,6 @@ export default function MappingMapPanel({title,subtitle,stateLabel,children}) {
       <span aria-live="polite">{Math.round(zoom*100)}%</span>
       <button type="button" onClick={toggleFullscreen}>{fullscreen?'Thoát toàn màn hình':'Toàn màn hình'}</button>
     </div></header>
-    {message&&<p className="ro-muted" role="status">{message}</p>}
     {children}
   </section>;
 }

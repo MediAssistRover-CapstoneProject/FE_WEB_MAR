@@ -70,7 +70,7 @@ try {
   for (const status of [409, 403, 500]) {
     failure = { status, message: status === 409 ? 'Workflow has active Jobs (QUEUED, ACCEPTED or RUNNING)' : `Delete failed ${status}` };
     await dialog.getByRole('button', { name: 'Xóa vĩnh viễn', exact: true }).click();
-    await expect(dialog.getByRole('alert')).toHaveText(failure.message);
+    await expect(page.locator('.mar-toast-error').filter({ hasText: failure.message })).toBeVisible();
     assert.deepEqual(await draftValues(), before);
     assert.ok(documents.has('PUBLISHED'));
   }

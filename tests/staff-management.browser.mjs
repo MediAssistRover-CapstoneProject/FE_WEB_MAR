@@ -148,7 +148,7 @@ async function verifyPatrolPermissions() {
     await robot.check();
     f.state.rows[0].account.patrolScheduleRobotIds = [id(702)];
     await dialog.getByRole('button', { name: 'Lưu thay đổi' }).click();
-    await dialog.getByRole('alert').filter({ hasText: 'Hồ sơ đã thay đổi' }).waitFor();
+    await f.page.locator('.mar-toast').filter({ hasText: 'Hồ sơ đã thay đổi' }).waitFor();
     assert.equal(f.writes.length, 2);
     await dialog.getByRole('button', { name: 'Đóng biểu mẫu' }).click();
     f.state.failRobots = true;
@@ -222,6 +222,7 @@ async function verifyAvatarReview() {
     await confirmApproval.click();
     await panel.getByText('Ảnh không đạt', { exact: true }).waitFor();
     await f.page.getByText('Không tìm thấy khuôn mặt trong ảnh.', { exact: true }).waitFor();
+    await f.page.locator('.mar-toast-error').filter({ hasText: 'Ảnh đại diện chưa đạt yêu cầu.' }).waitFor();
     assert.equal(await panel.getByText('Đã duyệt', { exact: true }).count(), 0);
     expectReview(1, id(702), true);
 
@@ -294,13 +295,13 @@ try {
   assert.equal(f.writes.at(-1).path, `/api/v1/admin/staff/${id(1)}`); assert.ok(!('username' in f.writes.at(-1).body));
   await detail.getByRole('button', { name: 'Khóa tài khoản', exact: true }).click(); dialog = f.page.getByRole('dialog');
   f.state.rows[0].account.status = 'LOCKED'; await dialog.getByRole('checkbox').check(); const count = f.writes.length;
-  await dialog.getByRole('button', { name: 'Khóa tài khoản', exact: true }).click(); await dialog.getByRole('alert').filter({ hasText: 'Tài khoản đã thay đổi' }).waitFor(); assert.equal(f.writes.length, count);
+  await dialog.getByRole('button', { name: 'Khóa tài khoản', exact: true }).click(); await f.page.locator('.mar-toast').filter({ hasText: 'Tài khoản đã thay đổi' }).waitFor(); assert.equal(f.writes.length, count);
   await dialog.getByRole('button', { name: 'Đóng biểu mẫu' }).click();
   await detail.getByRole('button', { name: 'Chỉnh sửa hồ sơ', exact: true }).click(); dialog = f.page.getByRole('dialog');
   assert.equal(await dialog.getByRole('img', { name: 'Ảnh nhân viên xem trước' }).getAttribute('src'), f.uploads[0].url);
   await dialog.getByLabel('Ảnh nhân viên', { exact: true }).setInputFiles(imageFile);
   f.state.rows[0].jobTitle = 'Đã thay đổi trên máy khác';
-  await dialog.getByRole('button', { name: 'Lưu thay đổi', exact: true }).click(); await dialog.getByRole('alert').filter({ hasText: 'Hồ sơ đã thay đổi' }).waitFor(); assert.equal(f.writes.length, count);
+  await dialog.getByRole('button', { name: 'Lưu thay đổi', exact: true }).click(); await f.page.locator('.mar-toast').filter({ hasText: 'Hồ sơ đã thay đổi' }).waitFor(); assert.equal(f.writes.length, count);
   assert.equal(f.uploads.length, 1, 'stale edit must not upload its selected image');
   await dialog.getByRole('button', { name: 'Đóng biểu mẫu' }).click();
   await detail.getByRole('button', { name: 'Ngừng hoạt động nhân viên', exact: true }).click(); dialog = f.page.getByRole('dialog');
@@ -322,7 +323,7 @@ try {
   f.state.failWrite = true;
   const beforeRestore = f.writes.length;
   await dialog.getByRole('button', { name: 'Kích hoạt lại nhân viên', exact: true }).click();
-  await dialog.getByRole('alert').waitFor();
+  await f.page.locator('.mar-toast').filter({ hasText: 'Không cập nhật được tài khoản nhân viên.' }).waitFor();
   assert.equal(f.state.rows[0].active, false, 'failed restore must leave the profile inactive');
   f.state.failWrite = false;
   await dialog.getByRole('button', { name: 'Kích hoạt lại nhân viên', exact: true }).click();
@@ -355,15 +356,15 @@ try {
   await f.page.screenshot({ path: `${output}/create-dialog.png`, fullPage: true });
   f.state.failUpload = true; const writesBeforeUpload = f.writes.length;
   await dialog.getByRole('button', { name: 'Tạo tài khoản', exact: true }).click();
-  await dialog.getByRole('alert').filter({ hasText: 'Không tải được ảnh' }).waitFor();
+  await f.page.locator('.mar-toast').filter({ hasText: 'Không tải được ảnh' }).waitFor();
   assert.equal(f.writes.length, writesBeforeUpload, 'upload failure must prevent staff creation');
   assert.equal(await dialog.getByLabel('Ảnh nhân viên', { exact: true }).evaluate(input => input.files.length), 1);
   f.state.failUpload = false;
-  f.state.failWrite = true; await dialog.getByRole('button', { name: 'Tạo tài khoản', exact: true }).click(); await dialog.getByRole('alert').filter({ hasText: 'Email đã được sử dụng' }).waitFor();
+  f.state.failWrite = true; await dialog.getByRole('button', { name: 'Tạo tài khoản', exact: true }).click(); await f.page.locator('.mar-toast').filter({ hasText: 'Email đã được sử dụng' }).waitFor();
   assert.equal(await dialog.getByLabel('Tên đăng nhập *').inputValue(), 'new.staff');
   const uploadCountAfterConflict = f.uploads.length;
   f.state.failWrite = false; await dialog.getByRole('button', { name: 'Tạo tài khoản', exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
-  await detail.getByText('@new.staff', { exact: true }).waitFor(); assert.ok(!(await f.page.locator('.um-notice.um-success').innerText()).includes('test-only-password'));
+  await detail.getByText('@new.staff', { exact: true }).waitFor(); assert.ok(!(await f.page.locator('.mar-toast').filter({ hasText: 'Đã tạo tài khoản nhân viên.' }).innerText()).includes('test-only-password'));
   assert.equal(f.writes.at(-1).path, '/api/v1/admin/staff'); assert.ok(!('role' in f.writes.at(-1).body));
   assert.equal(f.uploads.length, uploadCountAfterConflict, 'retry after staff conflict must reuse the uploaded URL');
   assert.deepEqual(f.writes.at(-1).body, { username: 'new.staff', temporaryPassword: 'test-only-password', fullName: 'Nhân viên mới', email: 'new@example.test', phone: '0901234568', staffCode: 'NV102', departmentCode: 'NOI', jobTitle: 'Điều dưỡng', url: f.uploads.at(-1).url });
@@ -373,7 +374,7 @@ try {
   assert.equal(f.uploads.length, uploadCountAfterConflict);
   f.state.failList = true; await f.page.getByRole('button', { name: 'Tải lại', exact: true }).click(); await f.page.getByRole('alert').filter({ hasText: 'Danh sách nhân viên tạm gián đoạn' }).waitFor();
   assert.ok(await f.page.locator('.um-table tbody tr').count()); assert.equal(await f.page.getByRole('button', { name: 'Thêm nhân viên' }).isDisabled(), true);
-  f.state.failList = false; await f.page.getByRole('button', { name: 'Thử lại', exact: true }).click(); await f.page.getByRole('alert').waitFor({ state: 'hidden' });
+  f.state.failList = false; await f.page.getByRole('button', { name: 'Thử lại', exact: true }).click(); await f.page.getByRole('alert').filter({ hasText: 'Danh sách nhân viên tạm gián đoạn' }).waitFor({ state: 'hidden' });
   await f.page.getByLabel('Trạng thái', { exact: true }).selectOption('LOCKED');
   assert.equal(await f.page.locator('.um-table tbody tr').count(), 1); await f.page.getByRole('button', { name: 'Xóa bộ lọc' }).click();
   f.state.failDetail = true; await f.row(5).getByRole('button', { name: /^Xem hồ sơ/ }).click();

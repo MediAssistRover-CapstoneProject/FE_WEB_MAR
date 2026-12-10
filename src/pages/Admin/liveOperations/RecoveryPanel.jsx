@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { callBackend } from '../../../shared/api/contractRequest.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { prepareBody } from '../../../shared/api/contract.js';
 import { assertJobAction, recoveryIdentity, recoveryPlan, requiresCargoCheck } from '../../../features/operations/liveOperations.js';
 import RecordDetails from '../resources/RecordDetails.jsx';
@@ -35,7 +36,7 @@ export default function RecoveryPanel({ detail, refreshTick, onDetail, getLatest
       {evidence && <details><summary>Bằng chứng lệnh và trạng thái robot</summary><RecordDetails value={evidence} /></details>}
       <div className="lo-recovery-actions">{!error && !plan.blocked.length && <button className="lo-button lo-primary" disabled={disabled} onClick={() => setSnapshot({ detail, plan })}>{plan.kind === 'rejected' ? 'Đóng bước bị từ chối' : plan.kind === 'operation' ? 'Đối soát lệnh robot' : requiresCargoCheck(job) ? 'Xác nhận thùng hàng' : 'Đối soát công việc'}</button>}{job.beOrchestrated && <button className="lo-button" onClick={() => setRetry(value => value + 1)}>Tải lại bằng chứng</button>}</div>
     </>}
-    {snapshot && <RecoveryDialog snapshot={snapshot} role={role} onClose={() => setSnapshot(null)} onDetail={onDetail} getLatestDetail={getLatestDetail} onEvidence={setEvidence} onSaved={() => { setSnapshot(null); onSaved('Máy chủ đã ghi nhận đối soát. Đang cập nhật trạng thái công việc.'); }} />}
+    {snapshot && <RecoveryDialog snapshot={snapshot} role={role} onClose={() => setSnapshot(null)} onDetail={onDetail} getLatestDetail={getLatestDetail} onEvidence={setEvidence} onSaved={() => { setSnapshot(null); onSaved(); }} />}
   </section>;
 }
 
@@ -66,8 +67,9 @@ function RecoveryDialog({ snapshot, role, onClose, onDetail, getLatestDetail, on
       const signature = JSON.stringify(body);
       if (requestIdentity.current?.signature !== signature) requestIdentity.current = { signature, key: crypto.randomUUID() };
       await callBackend(plan.key, { path: plan.path, body, idempotencyKey: requestIdentity.current.key }, { retry: false });
+      toast.success('Đã ghi nhận đối soát', 'Đang cập nhật trạng thái công việc.');
       onSaved();
-    } catch (cause) { setError(cause.message || 'Không thực hiện được đối soát.'); }
+    } catch (cause) { toast.error('Không thực hiện được đối soát', cause.message); }
     finally { lock.current = false; setBusy(false); }
   };
   return <dialog ref={ref} className="be-dialog be-workspace lo-recovery-dialog" aria-label="Xác minh phục hồi" onCancel={event => { if (busy) event.preventDefault(); else onClose(); }}>

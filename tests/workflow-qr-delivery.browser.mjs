@@ -54,7 +54,7 @@ try {
   await expect(page.locator('.wfd-node.terminal')).toHaveCount(1);
   await expect(page.locator('.react-flow__handle.source[data-handleid="FAILURE"], .react-flow__handle.source[data-handleid="TIMEOUT"], .react-flow__handle.source[data-handleid="false"]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Lưu lên máy chủ', exact: true }).click();
-  await expect(page.getByRole('status').first()).toContainText('Đã lưu đầy đủ');
+  await expect(page.locator('.mar-toast-success').filter({ hasText: 'Đã lưu quy trình lên máy chủ' })).toBeVisible();
   assert.equal(saved.steps.length, 10);
   assert.equal(saved.workflow.workflowId, workflowId);
   assert.equal(saved.workflow.inputUiJson.deliveryDraft.runtimeReady, false);
@@ -73,7 +73,7 @@ try {
   await expect(page.locator('.wfd-node-hint', { hasText: 'Chưa bấm: tiếp tục chờ' })).toHaveCount(2);
   await expect(page.locator('.wfd-node-ports', { hasText: 'Phản hồi sai' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Kiểm tra', exact: true }).click();
-  await expect(page.getByRole('status').first()).toContainText('BE đã kiểm tra cấu trúc');
+  await expect(page.locator('.mar-toast-warning').filter({ hasText: 'Đã kiểm tra cấu trúc' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled();
   await page.reload();
   await expect(page.locator('.wfd-node-top small').filter({ hasText: /^(MOVE|AUTHENTICATE|CONTROL_HARDWARE|INTERACT)$/ })).toHaveCount(10);

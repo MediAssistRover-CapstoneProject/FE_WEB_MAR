@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { getSession } from '../../../shared/session/session.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { isOperator } from '../../../features/robotOperations/model.js';
 import { useRobotSetup } from '../../../features/robotOperations/useRobotSetup.js';
 import { setupConnection, setupLivePose, setupNextExpiry, setupReadiness, setupPiCommand, setupSeed, setupWriteBlock } from '../../../features/robotOperations/robotSetup.js';
@@ -35,7 +36,7 @@ function RobotSetupWorkspace() {
   const { catalog, robotId, mapId, live, asset, busy, pending } = setup;
   const now = useSetupClock(live);
   const [seed, setSeed] = useState(null), [endpointId, setEndpointId] = useState(''), [confirmed, setConfirmed] = useState(false);
-  const [choosing, setChoosing] = useState(false), [duration, setDuration] = useState(7200), [editing, setEditing] = useState(false), [localError, setLocalError] = useState(''), [copied, setCopied] = useState(false);
+  const [choosing, setChoosing] = useState(false), [duration, setDuration] = useState(7200), [editing, setEditing] = useState(false), [localError, setLocalError] = useState('');
   const [compactContext, setCompactContext] = useState('');
   const map = catalog.maps.find(value => value.mapId === mapId), robot = catalog.robots.find(value => value.robotId === robotId);
   const snapshot = live.snapshot?.robot?.robotId === robotId ? live.snapshot : null, session = snapshot?.navigationSession;
@@ -52,7 +53,7 @@ function RobotSetupWorkspace() {
   const expanded = compactContext !== context || editing;
   useEffect(() => { if (state.ready) setCompactContext(context); }, [state.ready, context]);
   useEffect(() => {
-    setSeed(null); setEndpointId(''); setConfirmed(false); setChoosing(false); setLocalError(''); setCopied(false); setEditing(false);
+    setSeed(null); setEndpointId(''); setConfirmed(false); setChoosing(false); setLocalError(''); setEditing(false);
   }, [robotId, mapId, currentAsset?.metadata.asset_hash, session?.sessionId, session?.initialization?.revision]);
   useEffect(() => {
     if (!robotId) return;
@@ -70,7 +71,10 @@ function RobotSetupWorkspace() {
   const place = useCallback(value => { setSeed(value); setEndpointId(''); setConfirmed(false); setLocalError(''); }, []);
   const reloadMap = useCallback(() => { setConfirmed(false); setSeed(null); setEndpointId(''); setup.reloadAsset(); }, [setup.reloadAsset]);
   const imageError = useCallback(() => setLocalError('Không đọc được ảnh bản đồ. Bấm tải lại bản đồ để thử lại.'), []);
-  const copy = async () => { try { await navigator.clipboard.writeText(command); setCopied(true); } catch { setLocalError('Không sao chép được. Chọn và sao chép lệnh trong khung bên dưới.'); } };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(command); toast.success('Đã sao chép lệnh chạy Pi.'); }
+    catch { toast.error('Không sao chép được lệnh chạy Pi.', 'Chọn và sao chép lệnh trong khung bên dưới.'); }
+  };
   const check = () => setup.refresh().catch(() => {});
   const act = (kind, values) => { setLocalError(''); if (kind === 'seed') { setConfirmed(false); setChoosing(false); } setup.perform(kind, values); };
   return <section className="rsu-page" aria-label="Thiết lập vận hành robot">
@@ -85,10 +89,9 @@ function RobotSetupWorkspace() {
       <div className="rsu-sync-status"><p data-setup-transport><strong>Kết nối web</strong><span>{connection.web}</span></p><p data-setup-robot><strong>Kết nối robot</strong><span>{connection.robot}</span></p><p className="rsu-connection-detail">{connection.detail}</p></div>
       <div className="rsu-feedback" aria-live="polite">
         {setup.loading && <p className="rsu-message" role="status">Đang tải robot và bản đồ…</p>}
-        {[setup.catalogError, setup.assetError, setup.error, live.error, localError].filter(Boolean).map((message, index) => <p key={index} className="rsu-message rsu-error" role="alert">{message}</p>)}
+        {[setup.catalogError, setup.assetError, live.error, localError].filter(Boolean).map((message, index) => <p key={index} className="rsu-message rsu-error" role="alert">{message}</p>)}
         {!setup.loading && !catalog.robots.length && <p className="rsu-message">Chưa có robot trong hệ thống.</p>}
         {!setup.loading && !map && <p className="rsu-message">Chưa có bản đồ đang hoạt động. <Link to="/admin/map">Mở thư viện bản đồ để kích hoạt bản đồ.</Link></p>}
-        {setup.notice && !state.ready && <p className="rsu-message rsu-notice" role="status">{setup.notice}</p>}
         {state.fresh && state.matches && !state.connected && <p className="rsu-message rsu-notice">Bạn có thể lưu vị trí khởi tạo khi đang chờ Pi. Robot chỉ sẵn sàng sau khi Pi kết nối, xác minh vị trí và xác nhận cấu hình dẫn đường.</p>}
         {pending && <p className="rsu-message rsu-warning" role="status">Đang đối chiếu yêu cầu trước. Các thao tác thiết lập tạm khóa để tránh gửi lặp. <button className="rsu-text-button" onClick={check} disabled={!!busy}>Kiểm tra lại</button></p>}
         {state.open && !state.matches && currentAsset?.loaded && <div className="rsu-message rsu-warning" role="alert">Robot đang có phiên trên {catalog.maps.find(value => value.mapId === session.mapId)?.mapName || 'bản đồ khác'} hoặc phiên bản dữ liệu đã thay đổi. Đóng phiên hiện tại trước khi mở phiên mới trên bản đồ đang hoạt động.</div>}
@@ -105,7 +108,7 @@ function RobotSetupWorkspace() {
         {expanded && <>
           <section className="rsu-card rsu-step-card"><div className="rsu-card-title"><span>1</span><h3>Bản đồ đang hoạt động</h3></div><p>{map ? `${map.mapName} · v${map.versionNo}` : 'Kích hoạt bản đồ trong thư viện để thiết lập robot.'}</p>{map && <p className="rsu-hint">{currentAsset?.metadata.navigation_reload_safe === false ? 'Bản đồ cần tạo bản sao tương thích dẫn đường.' : 'Trang tự động sử dụng bản đồ đang hoạt động trong thư viện chung.'}</p>}<Link className="rsu-text-link" to={`/admin/map${mapId ? `?mapId=${encodeURIComponent(mapId)}` : ''}`}>Mở thư viện bản đồ ↗</Link></section>
           <section className="rsu-card rsu-step-card"><div className="rsu-card-title"><span>2</span><h3>Kết nối navigation</h3></div>{state.open ? <><p>Phiên đang mở đến <strong>{expires(session.expiresAt)}</strong>.</p><p className="rsu-hint">{session.state === 'WAITING_FOR_PI' ? 'Khởi động navigation trên Pi và chờ kết nối.' : state.matches ? 'Đang sử dụng lại phiên của robot trên bản đồ này.' : 'Phiên hiện tại chưa khớp bản đồ đã chọn.'}</p></> : <><label className="rsu-field">Thời gian vận hành<select aria-label="Thời gian vận hành" value={duration} disabled={locked} onChange={event => setDuration(Number(event.target.value))}><option value={7200}>2 giờ</option><option value={14400}>4 giờ</option><option value={28800}>8 giờ</option></select></label><button className="rsu-button rsu-primary" disabled={locked || !!block || !state.fresh || !state.loaded || map?.status !== 'ACTIVE' || currentAsset?.metadata.navigation_reload_safe !== true} onClick={() => act('open', { durationSec: duration })}>{busy === 'open' ? 'Đang mở phiên…' : 'Mở phiên vận hành'}</button></>}
-            {command && <details className="rsu-details" open={session.state === 'WAITING_FOR_PI' || undefined}><summary>Khởi động navigation trên Pi</summary><p>Dừng <code>robot.zsh run</code> trong container Pi, sau đó chạy lệnh bên dưới.</p><pre>{command}</pre><button className="rsu-button" type="button" onClick={copy}>{copied ? 'Đã sao chép' : 'Sao chép lệnh chạy Pi'}</button><p className="rsu-hint">Mở phiên trên web chưa tự khởi chạy navigation trên Pi.</p></details>}
+            {command && <details className="rsu-details" open={session.state === 'WAITING_FOR_PI' || undefined}><summary>Khởi động navigation trên Pi</summary><p>Dừng <code>robot.zsh run</code> trong container Pi, sau đó chạy lệnh bên dưới.</p><pre>{command}</pre><button className="rsu-button" type="button" onClick={copy}>Sao chép lệnh chạy Pi</button><p className="rsu-hint">Mở phiên trên web chưa tự khởi chạy navigation trên Pi.</p></details>}
           </section>
           <section className="rsu-card rsu-step-card"><div className="rsu-card-title"><span>3</span><h3>Xác nhận vị trí</h3></div><p>Chọn nơi robot thực tế đang đứng và hướng robot đang quay.</p><label className="rsu-field">Điểm đỗ / vị trí đã lưu<select aria-label="Điểm khởi tạo đã lưu" value={endpointId} disabled={!canInitialize} onChange={event => { const point = points.find(value => value.endpointId === event.target.value); if (point) choosePoint(point); else { setSeed(null); setEndpointId(''); setConfirmed(false); } }}><option value="">Chọn vị trí</option>{points.map(point => <option key={point.endpointId} value={point.endpointId}>{point.endpointName}{point.endpointType === 'PARK' ? ' · Điểm đỗ' : ''}</option>)}</select></label><button className={`rsu-button ${choosing ? 'is-selected' : ''}`} disabled={!canInitialize} onClick={() => { setChoosing(value => !value); setConfirmed(false); setEditing(true); }}>{choosing ? 'Đang chọn trên bản đồ' : 'Đặt vị trí và hướng trên bản đồ'}</button>
             {seed && <p className="rsu-seed-summary">X {number(seed.xM)} m · Y {number(seed.yM)} m · Hướng {number(seed.yawRad * 180 / Math.PI)}°</p>}

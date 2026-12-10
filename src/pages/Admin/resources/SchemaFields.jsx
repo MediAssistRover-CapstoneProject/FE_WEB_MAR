@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { schemaOf, initialValue, operations, canUse } from '../../../shared/api/contract.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { callBackend } from '../../../shared/api/contractRequest.js';
 import { readCatalog } from '../../../features/facility/operationalCatalog.js';
 import { fieldLabel, references, resources, valueAt, recordTitle } from '../../../features/admin/workspace/workspaceCatalog.js';
@@ -66,9 +67,14 @@ function QuickRoomCreate({ onCreated, disabled }) {
   const set = (name, value) => setForm(current => ({ ...current, ...(name === 'roomType'
     ? roomTypePatch(current, value, roomCode.rooms) : { [name]: value }) }));
   const submit = async event => {
-    event.preventDefault(); if (writeLock.current || saving || roomCode.loading) return; writeLock.current = true; setSaving(true); setError('');
+    event.preventDefault();
+    if (writeLock.current || saving || roomCode.loading) return;
+    if (!form.floorId || !form.roomCode.trim() || !form.roomName.trim() || !form.roomType.trim()) {
+      setError('Vui lòng chọn tầng và nhập đủ mã, tên, loại phòng.');
+      return;
+    }
+    writeLock.current = true; setSaving(true); setError('');
     try {
-      if (!form.floorId || !form.roomCode.trim() || !form.roomName.trim() || !form.roomType.trim()) throw Error('Vui lòng chọn tầng và nhập đủ mã, tên, loại phòng.');
       const room = await callBackend('POST /api/v1/rooms', { body: {
         floorId: form.floorId,
         roomCode: form.roomCode.trim().toUpperCase(),
@@ -82,7 +88,8 @@ function QuickRoomCreate({ onCreated, disabled }) {
       if (!room?.roomId) throw Error('Chưa xác nhận được phòng mới. Tải lại danh mục để kiểm tra trước khi tạo tiếp.');
       window.dispatchEvent(new Event('mediassist-facility-updated'));
       onCreated(room); setOpen(false); setForm({ floorId: '', roomCode: '', roomName: '', roomType: 'PHARMACY', departmentCode: DEFAULT_ROOM_DEPARTMENT_CODE, description: '' });
-    } catch (cause) { setError(cause.message || 'Không thể tạo phòng.'); }
+      toast.success('Đã tạo và chọn phòng mới.', room.roomName || form.roomName.trim());
+    } catch (cause) { toast.error('Không tạo được phòng.', cause.message); }
     finally { writeLock.current = false; setSaving(false); }
   };
   return <><button type="button" className="be-create-inline" disabled={disabled} onClick={() => setOpen(true)}>+ Thêm phòng mới</button>

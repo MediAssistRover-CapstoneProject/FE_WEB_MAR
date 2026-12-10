@@ -131,13 +131,13 @@ try {
   const changed = 'Mở cửa\n\n' + term + '  ';
   await editDialog.getByLabel('Nội dung OCR').fill(changed);
   await button('Lưu văn bản OCR').click();
-  await expect(editDialog.getByRole('alert')).toContainText('đang được xử lý');
+  await expect(page.locator('.mar-toast').filter({ hasText: 'đang được xử lý' })).toBeVisible();
   await expect(editDialog.getByLabel('Nội dung OCR')).toHaveValue(changed);
   await button('Lưu văn bản OCR').click();
   await expect(page.getByText('revision-1', { exact: true })).toBeVisible();
   await expect(page.getByText('Đang xử lý', { exact: true })).toBeVisible();
   current.status = 'COMPLETED';
-  await expect(page.getByText('Sẵn sàng', { exact: true })).toBeVisible({ timeout: 9000 });
+  await expect(page.locator('.ai-detail').getByText('Sẵn sàng', { exact: true })).toBeVisible({ timeout: 9000 });
   assert.equal(ocr, changed);
 
   await button('Về kho dữ liệu AI').click();
@@ -161,7 +161,7 @@ try {
   await button('Thay tệp nguồn').click();
   await expect(page.getByRole('heading', { name: 'thay-the.DOC' })).toBeVisible();
   await button('Chạy lại xử lý').click();
-  await expect(page.getByText('Sẵn sàng', { exact: true })).toBeVisible();
+  await expect(page.locator('.ai-detail').getByText('Sẵn sàng', { exact: true })).toBeVisible();
   await button('Các đoạn (chunk)').click();
   await button('Xóa đoạn').click();
   await editDialog.getByRole('button', { name: 'Hủy', exact: true }).click();
@@ -185,7 +185,7 @@ try {
 
   chunkApiAvailable = false;
   await button('Các đoạn (chunk)').click();
-  await expect(page.getByRole('alert')).toContainText('Máy chủ này chưa hỗ trợ thao tác trên từng đoạn');
+  await expect(page.getByRole('alert').filter({ hasText: 'Máy chủ này chưa hỗ trợ thao tác trên từng đoạn' })).toBeVisible();
   await button('Văn bản OCR').click();
   await expect(page.locator('pre')).toHaveText(term);
   await button('Về kho dữ liệu AI').click();

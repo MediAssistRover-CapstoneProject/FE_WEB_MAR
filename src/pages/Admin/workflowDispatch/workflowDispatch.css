@@ -211,7 +211,6 @@
 .wd-inline-monitor > .lo-detail { border-radius: var(--wd-radius); border-color: var(--wd-line); box-shadow: 0 5px 20px #243d6404; }
 .wd-error { border: 1px solid #f4d8d1; border-radius: 11px; background: #fff7f5; color: #b1635d; font-size: 12px; padding: 14px 16px; margin: 14px 0; line-height: 1.8; overflow-wrap: anywhere; }
 .wd-error .wd-button { margin-left: 8px; }
-.wd-operation-toast { padding: 14px 18px; border: 1px solid #cfeade; border-radius: 11px; background: #f0faf5; color: #348d69; font-size: 12px; }
 
 /* Review dialog */
 .wd-modal-backdrop { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 24px; background: #172f505e; backdrop-filter: blur(5px); overflow: auto; }

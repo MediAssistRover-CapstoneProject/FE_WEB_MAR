@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getSession } from '../../../shared/session/session.js';
 import { callBackend } from '../../../shared/api/contractRequest.js';
 import { vi } from '../../../shared/i18n/vi.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { alertSignature, alertStates, availableAlertActions, batteryAlertTypes, dateQuery, newerAlert, notificationLabels, restrictedAlertType, severityLabels } from '../../../features/monitoring/monitoringModel.js';
 import { applyAlertAction, readAlertPage } from '../../../features/monitoring/monitoringApi.js';
 import { batteryDetailsUrl } from '../../../features/robotOperations/batteryPolicy.js';
@@ -49,10 +50,9 @@ export default function AlertsPage() {
 function AlertsWorkspace({ initial, status, selectedId, selectAlert, update, auto, setAuto }) {
   const [page, setPage] = useState(0), [draft, setDraft] = useState(initial), [filterError, setFilterError] = useState('');
   const [customType, setCustomType] = useState(!!initial.type && !Object.hasOwn(typeFilters, initial.type));
-  const [intent, setIntent] = useState(null), [message, setMessage] = useState('');
+  const [intent, setIntent] = useState(null);
   useEffect(() => {
     setIntent(null);
-    setMessage('');
     if (selectedId) revealDetail('mw-alert-detail', true);
   }, [selectedId]);
   const session = getSession();
@@ -105,7 +105,6 @@ function AlertsWorkspace({ initial, status, selectedId, selectAlert, update, aut
     <Tabs label="Trạng thái cảnh báo" active={status} items={[[ '', 'Tất cả' ], ...Object.entries(alertStates)]} onChange={value => { update(initial, value); setPage(0); }} />
     {session?.account?.role==='STAFF'&&auto&&<p className="mw-muted" role="status">{stream==='live'?'Thông báo giao hàng được cập nhật trực tiếp. Danh sách cảnh báo tự làm mới định kỳ.':'Danh sách cảnh báo tự làm mới định kỳ.'}</p>}
     <FeedStatus feed={list} auto={auto} /><FeedError feed={list} />
-    {message && <Notice>{message}</Notice>}
     <div className="mw-split"><section className="mw-card mw-list" aria-label="Danh sách cảnh báo">
       <div className="mw-alert-shortcuts">
         <button type="button" className="mw-button" aria-pressed={initial.type === restrictedAlertType} onClick={() => {
@@ -149,7 +148,11 @@ function AlertsWorkspace({ initial, status, selectedId, selectAlert, update, aut
         <Technical value={alert} />
       </>}</>}
     </section></div>
-    {alert && intent?.alert.alertId === alert.alertId && <AlertAction intent={intent} onRefresh={refresh} onClose={() => setIntent(null)} onFresh={value => detail.accept(value)} onSaved={value => { detail.accept(value); setIntent(null); setMessage(`Máy chủ đã ghi nhận thao tác. Trạng thái hiện tại: ${alertStates[value.status] || vi(value.status)}.`); refresh(); }} />}
+    {alert && intent?.alert.alertId === alert.alertId && <AlertAction intent={intent} onRefresh={refresh} onClose={() => setIntent(null)} onFresh={value => detail.accept(value)} onSaved={value => {
+      detail.accept(value); setIntent(null);
+      toast.success('Đã cập nhật cảnh báo', `Trạng thái: ${alertStates[value.status] || vi(value.status)}.`);
+      refresh();
+    }} />}
   </Frame>;
 }
 
@@ -182,7 +185,7 @@ function AlertAction({ intent, onClose, onFresh, onSaved, onRefresh }) {
       if (result?.alertId !== fresh.alertId || !result.status) throw Error('Chưa nhận được trạng thái xác nhận từ máy chủ. Tải lại cảnh báo trước khi thử lại.');
       onSaved(result);
     } catch (cause) {
-      setError(vi(cause.message));
+      toast.error('Không thể cập nhật cảnh báo', vi(cause.message));
       if (submitted) { setChanged(true); onRefresh(); }
     }
     finally { lock.current = false; setBusy(false); }

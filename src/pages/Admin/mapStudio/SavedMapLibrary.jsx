@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { facilityApi, allFacilityPages } from '../../../features/facility/facilityApi.js';
 import { getSession } from '../../../shared/session/session.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { dispatchEndpoints } from '../../../features/facility/mapPublishing.js';
 import FacilityGeometryPreview from '../../../features/facility/components/FacilityGeometryPreview.jsx';
 import DeleteMapDialog from './DeleteMapDialog.jsx';
@@ -14,9 +15,9 @@ function Status({value}){return <span className={'sml-status sml-status--'+(labe
 export default function SavedMapLibrary({onOpen,onDeleted,initialMapId=''}){
   const [maps,setMaps]=useState([]),[loading,setLoading]=useState(true),[error,setError]=useState('');
   const [selected,setSelected]=useState(initialMapId),[revision,setRevision]=useState(0);
-  const [deleteTarget,setDeleteTarget]=useState(null),[notice,setNotice]=useState('');
+  const [deleteTarget,setDeleteTarget]=useState(null);
   const [bulkMode,setBulkMode]=useState(false),[checkedIds,setCheckedIds]=useState([]);
-  const [activating,setActivating]=useState(false),[activationError,setActivationError]=useState('');
+  const [activating,setActivating]=useState(false),[activationFailed,setActivationFailed]=useState(false);
   const session=getSession(),canDelete=session?.account?.role==='ADMIN'&&session?.mode!=='demo';
   const canActivate=canDelete,pending=loading||activating;
   const picker=useRef(null),summary=useRef(null),selectAll=useRef(null);
@@ -35,7 +36,7 @@ export default function SavedMapLibrary({onOpen,onDeleted,initialMapId=''}){
   const map=maps.find(m=>m.mapId===selected);
   const chooseMap=id=>{
     if(activationLock.current)return;
-    setActivationError('');setNotice('');
+    setActivationFailed(false);
     setSelected(id);
     picker.current.open=false;
     summary.current.focus();
@@ -43,7 +44,7 @@ export default function SavedMapLibrary({onOpen,onDeleted,initialMapId=''}){
   const activateMap=async()=>{
     if(activationLock.current||pending||bulkMode||error||!canActivate||!map||!['DRAFT','INACTIVE'].includes(map.status))return;
     const target=map;
-    activationLock.current=true;setActivating(true);setActivationError('');setNotice('');
+    activationLock.current=true;setActivating(true);setActivationFailed(false);
     try{
       const [metadata,endpoints]=await Promise.all([
         facilityApi.getMapImageMetadata(target.mapId,{signal:AbortSignal.timeout(8000)}),
@@ -57,8 +58,13 @@ export default function SavedMapLibrary({onOpen,onDeleted,initialMapId=''}){
       window.dispatchEvent(new Event('mediassist-facility-updated'));
       if(!mounted.current)return;
       setMaps(rows=>rows.map(item=>item.mapId===result.mapId?result:item.floorId===result.floorId&&item.status==='ACTIVE'?{...item,status:'INACTIVE'}:item));
-      setNotice(`Đã kích hoạt bản đồ “${result.mapName}”.`);
-    }catch(e){if(mounted.current)setActivationError('Không kích hoạt được bản đồ: '+e.message);}
+      toast.success(`Đã kích hoạt bản đồ “${result.mapName}”.`);
+    }catch(e){
+      if(mounted.current){
+        setActivationFailed(true);
+        toast.error('Không kích hoạt được bản đồ', e.message);
+      }
+    }
     finally{activationLock.current=false;if(mounted.current)setActivating(false);}
   };
   const mapDeleted=deleted=>{
@@ -68,7 +74,6 @@ export default function SavedMapLibrary({onOpen,onDeleted,initialMapId=''}){
     setCheckedIds(ids=>ids.filter(id=>!deletedIds.has(id)));
     setSelected(id=>!deletedIds.has(id)?id:remaining.find(item=>item.status==='ACTIVE')?.mapId||remaining[0]?.mapId||'');
     if(!remaining.length)setBulkMode(false);
-    setNotice(deleted.length===1?`Đã xóa bản đồ “${deleted[0].mapName}” cùng dữ liệu liên quan khỏi database.`:`Đã xóa ${deleted.length} bản đồ cùng dữ liệu liên quan khỏi database.`);
     window.dispatchEvent(new Event('mediassist-facility-updated'));
     summary.current?.focus();
     onDeleted?.([...deletedIds]);
@@ -82,8 +87,8 @@ export default function SavedMapLibrary({onOpen,onDeleted,initialMapId=''}){
         <span className="sml-picker-action"><span>Chọn map</span><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m5 7.5 5 5 5-5" strokeLinecap="round" strokeLinejoin="round"/></svg></span>
       </summary>
       <div className="sml-picker-content">
-        <div className="sml-list-heading"><span>{bulkMode?'Đánh dấu các bản đồ muốn xóa khỏi danh sách sử dụng.':'Chọn một bản đồ để xem trước và cấu hình.'}</span><div className="ls-actions">{canDelete&&maps.length>0&&<button type="button" className={'ls-btn small '+(bulkMode?'':'danger')} disabled={pending||!!error} onClick={()=>{setBulkMode(value=>!value);setCheckedIds([]);}}>{bulkMode?'Hủy chọn':'Chọn để xóa'}</button>}<button type="button" className="ls-btn small" disabled={pending} onClick={()=>{setActivationError('');setNotice('');setRevision(v=>v+1);}}>Tải lại danh sách map</button></div></div>
-        {bulkMode&&<div className="sml-bulk-toolbar" role="group" aria-label="Chọn bản đồ để xóa"><label><input ref={selectAll} type="checkbox" checked={maps.length>0&&checkedIds.length===maps.length} disabled={loading||!!error||!maps.length} onChange={event=>setCheckedIds(event.target.checked?maps.map(m=>m.mapId):[])}/>Chọn tất cả</label><span role="status">Đã chọn {checkedIds.length}/{maps.length} bản đồ</span><button type="button" className="ls-btn small sml-delete-confirm" disabled={loading||!!error||!checkedIds.length} onClick={()=>{setNotice('');setDeleteTarget(maps.filter(m=>checkedIds.includes(m.mapId)));}}>Xóa đã chọn ({checkedIds.length})</button></div>}
+        <div className="sml-list-heading"><span>{bulkMode?'Đánh dấu các bản đồ muốn xóa khỏi danh sách sử dụng.':'Chọn một bản đồ để xem trước và cấu hình.'}</span><div className="ls-actions">{canDelete&&maps.length>0&&<button type="button" className={'ls-btn small '+(bulkMode?'':'danger')} disabled={pending||!!error} onClick={()=>{setBulkMode(value=>!value);setCheckedIds([]);}}>{bulkMode?'Hủy chọn':'Chọn để xóa'}</button>}<button type="button" className="ls-btn small" disabled={pending} onClick={()=>{setActivationFailed(false);setRevision(v=>v+1);}}>Tải lại danh sách map</button></div></div>
+        {bulkMode&&<div className="sml-bulk-toolbar" role="group" aria-label="Chọn bản đồ để xóa"><label><input ref={selectAll} type="checkbox" checked={maps.length>0&&checkedIds.length===maps.length} disabled={loading||!!error||!maps.length} onChange={event=>setCheckedIds(event.target.checked?maps.map(m=>m.mapId):[])}/>Chọn tất cả</label><span role="status">Đã chọn {checkedIds.length}/{maps.length} bản đồ</span><button type="button" className="ls-btn small sml-delete-confirm" disabled={loading||!!error||!checkedIds.length} onClick={()=>setDeleteTarget(maps.filter(m=>checkedIds.includes(m.mapId)))}>Xóa đã chọn ({checkedIds.length})</button></div>}
         <div className="sml-map-list" aria-label="Danh sách map đã quét">
           {maps.map(m=>{
             const checked=checkedIds.includes(m.mapId);
@@ -95,17 +100,16 @@ export default function SavedMapLibrary({onOpen,onDeleted,initialMapId=''}){
     </details>
 
     {loading&&<p className="sml-message" role="status">Đang tải danh sách map…</p>}
-    {notice&&<p className="sml-message sml-message--success" role="status">{notice}</p>}
     {error&&<div className="sml-message sml-message--error" role="alert"><span>Không tải được map: {error}</span><button type="button" className="ls-btn small" disabled={loading} onClick={()=>setRevision(v=>v+1)}>Thử lại</button></div>}
     {!loading&&!error&&!maps.length&&<div className="sml-empty"><span className="sml-picker-icon"><MapIcon/></span><h3>Chưa có bản đồ đã lưu</h3><p>Database chưa có bản đồ.</p><p>Chọn “Quét map mới” để tạo bản đồ từ robot.</p></div>}
 
     {map&&<section className="sml-preview" aria-label="Xem trước bản đồ đã chọn">
       <header className="sml-preview-heading">
         <div className="sml-preview-title"><span className="sml-eyebrow">BẢN ĐỒ ĐANG CHỌN</span><div><h3>{map.mapName}</h3><Status value={map.status}/></div><p>Kiểm tra bản đồ trước khi thiết lập vùng và điểm đích.</p></div>
-        <div className="sml-preview-actions">{canDelete&&!bulkMode&&<button type="button" className="ls-btn danger" disabled={pending||!!error} onClick={()=>{setNotice('');setDeleteTarget([map]);}}>Xóa bản đồ</button>}<button type="button" className="ls-btn" disabled={pending||bulkMode} onClick={()=>onOpen(map.mapId,'presentation')}>Chỉnh giao diện map</button>{canActivate&&<button type="button" className="ls-btn sml-activate" disabled={pending||bulkMode||!!error||!['DRAFT','INACTIVE'].includes(map.status)} onClick={activateMap}>{activating?'Đang kích hoạt…':map.status==='ACTIVE'?'Đã kích hoạt':'Kích hoạt bản đồ'}</button>}<button type="button" className="ls-btn primary" disabled={pending||bulkMode} onClick={()=>onOpen(map.mapId,'zone')}>Mở bản đồ <span aria-hidden="true">→</span></button></div>
+        <div className="sml-preview-actions">{canDelete&&!bulkMode&&<button type="button" className="ls-btn danger" disabled={pending||!!error} onClick={()=>setDeleteTarget([map])}>Xóa bản đồ</button>}<button type="button" className="ls-btn" disabled={pending||bulkMode} onClick={()=>onOpen(map.mapId,'presentation')}>Chỉnh giao diện map</button>{canActivate&&<button type="button" className="ls-btn sml-activate" disabled={pending||bulkMode||!!error||!['DRAFT','INACTIVE'].includes(map.status)} onClick={activateMap}>{activating?'Đang kích hoạt…':map.status==='ACTIVE'?'Đã kích hoạt':'Kích hoạt bản đồ'}</button>}<button type="button" className="ls-btn primary" disabled={pending||bulkMode} onClick={()=>onOpen(map.mapId,'zone')}>Mở bản đồ <span aria-hidden="true">→</span></button></div>
       </header>
       {canActivate&&['DRAFT','INACTIVE'].includes(map.status)&&<p className="sml-activation-hint">Kích hoạt để sử dụng bản đồ trong Điều phối và thiết lập robot. Bản đồ đang hoạt động cùng tầng sẽ được thay thế.</p>}
-      {activationError&&<div className="sml-message sml-message--error sml-activation-error" role="alert"><span>{activationError}</span><button type="button" className="ls-btn small" disabled={pending||bulkMode} onClick={()=>onOpen(map.mapId,'endpoint')}>Mở thiết lập bản đồ</button></div>}
+      {activationFailed&&<button type="button" className="ls-btn small" disabled={pending||bulkMode} onClick={()=>onOpen(map.mapId,'endpoint')}>Mở thiết lập bản đồ</button>}
       <dl className="sml-map-facts"><div><dt>Kích thước</dt><dd>{number(map.widthM)} × {number(map.heightM)} <span>m</span></dd></div><div><dt>Độ phân giải</dt><dd>{number(map.resolutionMPerPixel*100)} <span>cm/ô</span></dd></div><div><dt>Phiên bản</dt><dd>v{map.versionNo}</dd></div></dl>
       <div className="sml-canvas"><FacilityGeometryPreview key={map.mapId} map={map} zones={[]} endpoints={[]}/></div>
     </section>}

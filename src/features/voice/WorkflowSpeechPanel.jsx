@@ -1,3 +1,4 @@
+import { toast } from '../../shared/notifications/toast.js';
 import { confirmAction } from '../../shared/ui/appDialog.js';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -50,7 +51,6 @@ function SpeechWorkspace({ onDirtyChange }) {
   const [stepSearch, setStepSearch] = useState('');
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const [playing, setPlaying] = useState('');
   const savingRef = useRef(false);
@@ -100,7 +100,7 @@ function SpeechWorkspace({ onDirtyChange }) {
     }
     let active = true;
     const controller = new AbortController();
-    setDetail(null); setDrafts({}); setEditing(''); setError(''); setMessage('');
+    setDetail(null); setDrafts({}); setEditing(''); setError('');
     stop();
     if (!workflowId) { setLoading(false); return; }
     const timer = setTimeout(() => controller.abort(), 20000);
@@ -130,7 +130,7 @@ function SpeechWorkspace({ onDirtyChange }) {
     }, { replace: true });
   }
   function changeField(step, field, value) {
-    stop(); setMessage('');
+    stop();
     setDrafts(previous => {
       const data = { ...(previous[step.stepCode] ?? speechData(step)) };
       if (value === '') delete data[field];
@@ -145,7 +145,7 @@ function SpeechWorkspace({ onDirtyChange }) {
   function preview(step, data) {
     stop(); setError('');
     if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== 'function') {
-      setError('Trình duyệt này chưa hỗ trợ nghe thử giọng nói.'); return;
+      toast.warning('Trình duyệt này chưa hỗ trợ nghe thử giọng nói.'); return;
     }
     const issue = speechError(data);
     if (issue) { setError(issue); return; }
@@ -160,14 +160,14 @@ function SpeechWorkspace({ onDirtyChange }) {
     utterance.onerror = event => {
       if (!mounted.current || token !== playback.current) return;
       setPlaying('');
-      if (!['canceled', 'interrupted'].includes(event.error)) setError('Không phát được giọng đọc. Kiểm tra giọng đã cài trên máy.');
+      if (!['canceled', 'interrupted'].includes(event.error)) toast.error('Không phát được giọng đọc.', 'Kiểm tra giọng đọc đã cài trên máy.');
     };
     setPlaying(step.stepCode);
     speechSynthesis.speak(utterance);
   }
   async function save(publish) {
     if (savingRef.current || !dirty || invalid) return;
-    savingRef.current = true; setSaving(true); setError(''); setMessage(''); stop();
+    savingRef.current = true; setSaving(true); setError(''); stop();
     try {
       const saved = await workflowApi.saveSpeech(workflow.workflowId, {
         expectedRowVersion: workflow.rowVersion, publish, steps: changes,
@@ -177,9 +177,9 @@ function SpeechWorkspace({ onDirtyChange }) {
       try {
         const storageKey = designerStorageKey(API_BASE_URL, getSession()?.account);
         if (clearSyncedSpeechDrafts(localStorage, storageKey, saved.workflow.workflowId))
-          localNotice = ' Bạn có bản thiết kế chưa đồng bộ trên thiết bị. Kiểm tra lời nói trong bản đó trước khi lưu lại từ trình thiết kế.';
+          localNotice = 'Bạn có bản thiết kế chưa đồng bộ trên thiết bị. Kiểm tra lời nói trong bản đó trước khi lưu lại từ trình thiết kế.';
       } catch {
-        localNotice = ' Chưa cập nhật được bộ nhớ bản thiết kế trên thiết bị.';
+        localNotice = 'Chưa cập nhật được bộ nhớ bản thiết kế trên thiết bị.';
       }
       setDetail(saved); setDrafts({}); setEditing('');
       setCatalog(previous => [...previous.filter(item => item.workflowId !== saved.workflow.workflowId), saved.workflow]
@@ -191,12 +191,18 @@ function SpeechWorkspace({ onDirtyChange }) {
           next.set('workflowId', saved.workflow.workflowId);
           return next;
         }, { replace: true });
-        setMessage(`Đã phát hành phiên bản ${saved.workflow.versionNo}. Chọn phiên bản này khi giao nhiệm vụ mới.${localNotice}`);
-      } else setMessage((publish ? 'Đã lưu và phát hành lời nói mới.' : 'Đã lưu lời nói vào bản nháp workflow.') + localNotice);
+        toast.success(`Đã phát hành phiên bản ${saved.workflow.versionNo}.`, localNotice || 'Chọn phiên bản này khi giao nhiệm vụ mới.');
+      } else toast.success(publish ? 'Đã lưu và phát hành lời nói mới.' : 'Đã lưu lời nói vào bản nháp workflow.', localNotice);
     } catch (e) {
-      if (mounted.current) setError(e.status === 409 ? `${e.message} Các thay đổi đang nhập vẫn được giữ trên màn hình.`
-        : e.status === 404 || e.status === 405 ? 'Máy chủ chưa hỗ trợ lưu nhanh lời nói workflow. Cần cập nhật backend để sử dụng.'
-          : e.status === 0 || e.status >= 500 ? `${e.message} Hãy tải lại để kiểm tra phiên bản đã lưu trước khi thử lại.` : e.message);
+      if (mounted.current) {
+        if (e.status === 0 || e.status >= 500) {
+          toast.warning('Chưa xác nhận được kết quả lưu lời nói.', 'Tải lại để kiểm tra phiên bản trước khi thử lưu lại.');
+        } else {
+          const detail = e.status === 409 ? `${e.message} Nội dung đang nhập vẫn được giữ.`
+            : e.status === 404 || e.status === 405 ? 'Máy chủ chưa hỗ trợ lưu nhanh lời nói workflow.' : e.message;
+          toast.error('Không lưu được lời nói workflow.', detail);
+        }
+      }
     } finally {
       savingRef.current = false;
       if (mounted.current) setSaving(false);
@@ -229,7 +235,6 @@ function SpeechWorkspace({ onDirtyChange }) {
       {!catalogLoading && !catalogError && !catalog.length && <p>Chưa có workflow trên máy chủ. <Link className="ai-link" to="/workflow">Mở trình thiết kế workflow</Link></p>}</div>
     {catalogError && <p className="be-error" role="alert">{catalogError}</p>}
     {error && <p className="be-error" role="alert">{error}</p>}
-    {message && <p className="be-success" role="status">{message}</p>}
     {loading && <div className="be-card ws-loading" role="status"><span className="ws-small-icon"><SpeechIcon name="refresh" /></span><div><strong>Đang tải các bước tương tác…</strong><p>Nội dung lời nói sẽ xuất hiện tại đây.</p></div></div>}
     {!workflowId && !loading && <div className="be-card ws-empty"><span className="ws-empty-icon"><SpeechIcon name="speech" /></span><h3>Lời nói theo từng bước</h3><p>Chọn workflow để xem và chỉnh lời nói của robot.</p><span className="ws-empty-hint">Chỉnh nội dung · Nghe thử · Lưu và áp dụng</span></div>}
     {workflow && <>

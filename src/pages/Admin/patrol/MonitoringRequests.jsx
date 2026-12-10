@@ -4,6 +4,7 @@ import { operationsApi } from '../../../features/operations/operationsApi.js';
 import { allPatrolPages, patrolApi } from '../../../features/patrol/patrolApi.js';
 import { jobStatus } from '../../../features/patrol/patrolModel.js';
 import { Button } from '../../../shared/ui/WorkspaceControls.jsx';
+import { toast } from '../../../shared/notifications/toast.js';
 
 const types = { CROWD_MONITORING: 'Giám sát đám đông', RESTRICTED_AREA_MONITORING: 'Giám sát khu vực hạn chế' };
 const statuses = { DRAFT: 'Bản nháp', SUBMITTED: 'Đã gửi', QUEUED: 'Đã vào hàng đợi', IN_PROGRESS: 'Đang thực hiện', COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy', FAILED: 'Thất bại', RECOVERY_REQUIRED: 'Cần kiểm tra' };
@@ -52,7 +53,7 @@ function RequestList({ writable, revision }) {
 }
 
 function RequestDetail({ id, type, writable, revision, onChange }) {
-  const [data, setData] = useState(null), [loadError, setLoadError] = useState(''), [submitError, setSubmitError] = useState('');
+  const [data, setData] = useState(null), [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   useEffect(() => {
@@ -66,7 +67,6 @@ function RequestDetail({ id, type, writable, revision, onChange }) {
       if (request?.serviceRequestId !== id || request.requestType !== type) throw new Error('Yêu cầu đã chọn không thuộc loại giám sát này.');
       if (!controller.signal.aborted) {
         setData({ request, jobs: jobs.filter(job => job.serviceRequestId === id) });
-        if (request.status !== 'DRAFT') setSubmitError('');
       }
     }).catch(cause => { if (!controller.signal.aborted) setLoadError(cause.message); });
     return () => controller.abort();
@@ -74,22 +74,24 @@ function RequestDetail({ id, type, writable, revision, onChange }) {
 
   const submit = async () => {
     if (lock.current || !writable || data?.request.status !== 'DRAFT' || data.jobs.length) return;
-    lock.current = true; setBusy(true); setSubmitError('');
+    lock.current = true; setBusy(true);
     try {
       const current = await operationsApi.getRequest(id);
       if (current?.serviceRequestId !== id || current.requestType !== type) throw new Error('Yêu cầu đã thay đổi.');
-      if (current.status === 'DRAFT') await operationsApi.submitRequest(id);
+      if (current.status === 'DRAFT') {
+        await operationsApi.submitRequest(id);
+        toast.info('Đã gửi yêu cầu giám sát', 'Theo dõi nhiệm vụ trong hàng đợi.');
+      } else toast.info('Yêu cầu đã đổi trạng thái', statuses[current.status] || current.status);
     } catch (cause) {
-      setSubmitError(cause.message);
+      toast.error('Không thể gửi yêu cầu giám sát', cause.message);
     } finally {
       // A lost submit response may already have queued the job. Re-read before enabling another submit.
       setData(null); lock.current = false; setBusy(false); onChange();
     }
   };
 
-  const error = loadError || submitError;
   return <div className="pt-request-detail">
-    {error && <p className="pt-alert" role="alert">{error}</p>}
+    {loadError && <p className="pt-alert" role="alert">{loadError}</p>}
     {data ? <>
       <p><strong>{data.request.requestCode}</strong> · {statuses[data.request.status] || data.request.status}</p>
       {data.request.requestNote && <p>{data.request.requestNote}</p>}
@@ -97,6 +99,6 @@ function RequestDetail({ id, type, writable, revision, onChange }) {
         <Link to={`/admin/live-operations?jobId=${encodeURIComponent(job.jobId)}`}>{job.jobCode || job.jobId}</Link> · {jobStatus(job).label}
       </li>)}</ul> : <p>Chưa có nhiệm vụ cho yêu cầu này.</p>}
       {writable && data.request.status === 'DRAFT' && !data.jobs.length && <Button tone="primary" disabled={busy} onClick={submit}>{busy ? 'Đang gửi…' : 'Gửi yêu cầu vào hàng đợi'}</Button>}
-    </> : !error && <p role="status">Đang kiểm tra yêu cầu và nhiệm vụ…</p>}
+    </> : !loadError && <p role="status">Đang kiểm tra yêu cầu và nhiệm vụ…</p>}
   </div>;
 }

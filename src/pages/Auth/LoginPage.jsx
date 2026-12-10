@@ -1,16 +1,18 @@
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import AuthShell from './components/AuthShell.jsx';
 import LoginForm from './components/LoginForm.jsx';
 import { clearSession, createDemoSession, createSession, updateCurrentUser } from '../../shared/session/session.js';
 import { getCurrentUser, login as loginWithApi } from '../../features/auth/authApi.js';
 import { DEMO_USERNAME, loginWithMockApi } from '../../features/auth/mockAuthApi.js';
+import { clearToasts, toast } from '../../shared/notifications/toast.js';
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const location = useLocation();
   const login = async (credentials) => {
     if (credentials.username.toLowerCase() === DEMO_USERNAME) {
       createDemoSession(loginWithMockApi(credentials));
+      clearToasts();
+      toast.success('Đã đăng nhập');
       navigate('/admin');
       return;
     }
@@ -26,13 +28,14 @@ export default function LoginPage() {
       clearSession();
       throw error;
     }
+    clearToasts();
+    toast.success('Đã đăng nhập');
     navigate('/admin');
   };
 
   return (
     <AuthShell>
       <LoginForm
-        notice={location.state?.passwordChanged ? 'Đã đổi mật khẩu. Hãy đăng nhập lại bằng mật khẩu mới.' : ''}
         onHome={() => navigate('/')}
         onAuthenticated={login}
       />

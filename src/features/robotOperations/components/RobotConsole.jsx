@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest, API_BASE_URL } from '../../../shared/api/client.js';
 import { getSession } from '../../../shared/session/session.js';
+import { toast } from '../../../shared/notifications/toast.js';
 import { isOperator } from '../model.js';
 import { migrateNavigationPending, navigationStorageKey } from '../navigationScope.js';
 
@@ -36,6 +37,11 @@ export default function RobotConsole({ navigationOnly=false, mapId='', robotId='
     if(node){
       node.marRequest=consoleRequest;node.marCamera=import.meta.env.VITE_ROBOT_CAMERA_URL||'';
       node.marNavigationState=value=>stateListener.current?.({...value,receivedAt:Date.now()});
+      node.marNavigationResult=(tone,title,detail)=>{
+        if(frame.current!==node||!node.isConnected||!['success','error','info','warning'].includes(tone))return false;
+        toast[tone](title,detail);
+        return true;
+      };
     }
   },[]);
   useEffect(()=>{

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { vi } from '../../shared/i18n/vi.js';
+import { toast } from '../../shared/notifications/toast.js';
 import { injectStyles } from '../../shared/ui/injectStyles.js';
 import DispatchWorkspace from './DispatchWorkspace.jsx';
 import WorkstationLayout from './WorkstationLayout.jsx';
@@ -72,16 +73,14 @@ export default function WorkstationsPage({ sidebar }) {
   useEffect(() => {
     if (view !== 'working' || activeJob.status !== 'RUNNING') return undefined;
     setSimulationStep(0);
+    let step = 0;
     const timer = window.setInterval(() => {
-      setSimulationStep((current) => {
-        const next = current + 1;
-        if (next >= simulationStages.length) {
-          window.clearInterval(timer);
-          setActiveJob((job) => ({ ...job, status: 'SUCCEEDED' }));
-          return simulationStages.length - 1;
-        }
-        return next;
-      });
+      step++;
+      if (step >= simulationStages.length) {
+        window.clearInterval(timer);
+        setActiveJob((job) => ({ ...job, status: 'SUCCEEDED' }));
+        toast.success('Hoàn tất mô phỏng.', activeJob.id);
+      } else setSimulationStep(step);
     }, 1400);
     return () => window.clearInterval(timer);
   }, [view, activeJob.id, activeJob.status]);
@@ -119,11 +118,17 @@ export default function WorkstationsPage({ sidebar }) {
   }
   const review = () => { if (validate()) go(`review-${job.type}`); };
   function createJob(immediate = false) {
-    if (!station.enabled && immediate) { go('disabled'); return; }
+    if (!station.enabled && immediate) {
+      toast.error('Chưa chạy được nhiệm vụ mô phỏng', 'Cấu hình điều phối đang tắt.');
+      go('disabled');
+      return;
+    }
     if (!validate()) return;
     const id = `JOB-${job.type === 'escort' ? 'ESC' : 'DEL'}-${sequence + 1}`;
     const next = { ...job, id, status: immediate ? 'RUNNING' : 'CREATED' };
     setSequence(sequence + 1); setSimulationStep(0); setActiveJob(next);
+    if (immediate) toast.info('Đã bắt đầu mô phỏng', id);
+    else toast.success('Đã tạo nhiệm vụ mô phỏng', id);
     go(immediate ? 'working' : 'created');
   }
   function setStatus(status) {
@@ -147,17 +152,17 @@ export default function WorkstationsPage({ sidebar }) {
       onConfigure={() => { setButtonDraft(button); go('button'); }}
       onCancel={() => go('stations')}
     />;
-    footer = action('Save dispatch profile', () => { if (!stationDraft.name.trim()) { setErrors({ name: 'Enter a dispatch profile name.' }); return; } saveStation({ ...stationDraft, name: stationDraft.name.trim() }); go(stationDraft.enabled ? 'ready' : 'disabled'); }, true);
+    footer = action('Save dispatch profile', () => { if (!stationDraft.name.trim()) { setErrors({ name: 'Enter a dispatch profile name.' }); return; } saveStation({ ...stationDraft, name: stationDraft.name.trim() }); toast.success('Đã cập nhật cấu hình điều phối.'); go(stationDraft.enabled ? 'ready' : 'disabled'); }, true);
   } else if (view === 'button') {
     content = <ButtonFields draft={buttonDraft} onChange={setButtonDraft} errors={errors}
       workflowOptions={workflowOptions} loading={catalog.loading} />;
-    footer = action('Save Button', () => { if (!buttonDraft.label.trim() || Number(buttonDraft.limit) < 1 || !Number.isInteger(Number(buttonDraft.limit))) { setErrors({ label: !buttonDraft.label.trim() ? 'Enter a button label.' : '', limit: 'Use a positive whole number.' }); return; } setButton(buttonDraft); go('configuration'); }, true);
+    footer = action('Save Button', () => { if (!buttonDraft.label.trim() || Number(buttonDraft.limit) < 1 || !Number.isInteger(Number(buttonDraft.limit))) { setErrors({ label: !buttonDraft.label.trim() ? 'Enter a button label.' : '', limit: 'Use a positive whole number.' }); return; } setButton(buttonDraft); toast.success('Đã cập nhật nút điều phối.'); go('configuration'); }, true);
   } else if (view === 'ready') {
     content = <><Tile title={vi("Ready to Dispatch")}>{vi("MAR-01 is ready to receive a workflow dispatch.")}</Tile><h2>{vi("AVAILABLE WORKFLOWS")}</h2>{action(`Dispatch ${selectedWorkflow.label}`, () => { setJob({ ...initialJob, type: /escort/i.test(selectedWorkflow.label) ? 'escort' : 'delivery' }); go('request'); }, true)}<Tile title={vi(selectedWorkflow.label)}>{vi("Pharmacy → Room 305")}<br />{vi("Workflow definition · ")}{vi(button.repeat)}</Tile><p>{vi(button.dispatch)}{vi(" · Inputs are ready for review.")}</p>{action('Operator Prompts', () => go('prompt'))}{action('Dispatch History', () => go('history'))}{action('New workflow dispatch', () => newJob('delivery'))}</>;
     footer = action('Edit dispatch profile', editStation);
   } else if (view === 'disabled') {
     content = <><Tile title={vi("Dispatch profile disabled")}>{vi("Workflow dispatch is unavailable until this profile is enabled.")}</Tile><Field label="Dispatch profile" value={station.name} readOnly /><Field label="Linked endpoint" value={station.endpoint} readOnly />{action('Edit configuration', editStation)}</>;
-    footer = action('Enable dispatch profile', () => { saveStation({ ...station, enabled: true }); go('ready'); }, true);
+    footer = action('Enable dispatch profile', () => { saveStation({ ...station, enabled: true }); toast.success('Đã bật cấu hình điều phối.'); go('ready'); }, true);
   } else if (['delivery', 'escort'].includes(view)) {
     content = <NewJobFields
       job={job}

@@ -34,7 +34,7 @@ export default function MapPresentationWorkspace(props) {
     busy, saving, dirty, locked, preview, setPreview, opacity, setOpacity, endpoints, rooms, imageUrl, imageError,
     traceWalls, tracingWalls, hasScanImage, destinationGroups, groupsLoadFailed, retryGroups,
     zones, zoneLoadFailed, retryZones,
-    error, notice, history, future, undo, redo, action, discardReload, update, change,
+    error, history, future, undo, redo, action, discardReload, update, change,
     finish, zoom, view, setView, svgRef, pointerDown, pointerMove, pointerUp, pointerLeave, featureDown, roomLabelKeyDown,
     pointerCancel, expanded, setExpanded, spacePanning, showEndpoints, setShowEndpoints, duplicateSelected,
     rotation, rotate, beginRotation, endRotation, fitBounds, contentRef, showGrid, setShowGrid, autoRotation,
@@ -89,7 +89,7 @@ export default function MapPresentationWorkspace(props) {
         {hasPublished && <Link className="mp-button" to={`/admin/live-operations?mapId=${encodeURIComponent(entry.source.mapId)}#live-map`} target="_blank" rel="noopener">{applied ? 'Xem ở Vận hành ↗' : 'Xem bản đã áp dụng ↗'}</Link>}
       </div>
     </header>
-    {error && <p className="mp-error" role="alert">{error}</p>}{notice && <p className="mp-notice" role="status">{notice}</p>}
+    {error && <p className="mp-error" role="alert">{error}</p>}
     {zoneLoadFailed && <div className="mp-error" role="alert">Không tải được các vùng của bản đồ. <button type="button" className="mp-button" onClick={retryZones}>Tải lại vùng</button></div>}
     {!!props.removedRooms?.length && <p className="mp-notice" role="note">Có {props.removedRooms.length} phòng bị xóa khỏi bản vẽ: {props.removedRooms.map(room => room.roomName || room.label || room.roomCode).join(', ')}. Khi Áp dụng bản đồ, các điểm đến của phòng trên map này sẽ ngừng sử dụng; phòng ngừng hoạt động nếu không còn dùng trên map khác. Lưu nháp chưa thay đổi trạng thái phòng.</p>}
     {entry.sourceChanged && <p className="mp-error" role="alert">Map gốc đã thay đổi. Chọn đúng phiên bản map trong thư viện để tiếp tục.</p>}
