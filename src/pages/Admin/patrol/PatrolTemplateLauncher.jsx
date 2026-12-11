@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button, Icon } from '../../../shared/ui/WorkspaceControls.jsx';
 
-export default function PatrolTemplateLauncher({ templates, loading, error, pending, onOpen, onRefresh }) {
+export default function PatrolTemplateLauncher({ templates, loading, error, pending, onOpen, onRefresh, compact }) {
   const [count, setCount] = useState(null);
   const selected = templates.find(item => item.checkpointCount === count)
     || templates.find(item => item.available && item.workflowId)
@@ -13,7 +13,7 @@ export default function PatrolTemplateLauncher({ templates, loading, error, pend
         <span className="pt-launcher-icon"><Icon name="route" /></span>
         <h3 id="pt-launcher-title">Tuần tra theo mẫu</h3>
       </div>
-      <p>Chọn số điểm robot ghé trong mỗi vòng, rồi cấu hình bản đồ và lộ trình.</p>
+      {!compact && <p>Chọn số điểm robot ghé trong mỗi vòng, rồi cấu hình bản đồ và lộ trình.</p>}
       {error ? (
         <div className="pt-launcher-message" role="status">
           <span>{error}</span>

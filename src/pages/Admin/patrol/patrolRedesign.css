@@ -197,8 +197,64 @@
 .pt-route-kind label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
 .pt-route-kind input { accent-color: #1475a5; }
 .pt-planning-workspace > :only-child { grid-column: 1 / -1; }
-.pt-saved-route .pt-card-heading { flex-wrap: wrap; }
-.pt-saved-route .pt-card-heading h3 { overflow-wrap: anywhere; }
+.pt-saved-workspace { display: grid; gap: 16px; align-items: start; }
+.pt-saved-workspace > * { min-width: 0; }
+.pt-command-center .pt-saved-route .pt-card-heading { flex-wrap: wrap; gap: 10px 16px; padding: 17px 19px; }
+.pt-saved-route-heading { min-width: 0; }
+.pt-saved-route-heading h3 { margin: 0; overflow-wrap: anywhere; }
+.pt-command-center .pt-saved-route-heading .pt-route-meta { gap: 4px 12px; margin: 3px 0 0; font-size: 12px; color: #526e83; }
+.pt-saved-route-heading .pt-route-meta .pt-icon { width: 14px; height: 14px; }
+.pt-command-center .pt-saved-route > .pt-map .pt-map-canvas { height: clamp(350px, 45dvh, 510px); min-height: 0; }
+.pt-command-center .pt-saved-route .pt-map-footer { padding: 8px 16px; gap: 5px 12px; }
+.pt-saved-route-stops { padding: 11px 16px 15px; }
+.pt-command-center .pt-saved-route .pt-stop-heading { flex-direction: row; align-items: center; padding: 0 2px 8px; }
+.pt-command-center .pt-saved-route .pt-stop-heading h4 { margin: 0; font-size: 14px; }
+.pt-command-center .pt-saved-route .pt-stop-heading > span { color: #526e83; }
+.pt-command-center .pt-saved-route .pt-checkpoints { grid-template-columns: repeat(auto-fit, minmax(min(100%, 147px), 1fr)); gap: 8px; padding: 0; }
+.pt-command-center .pt-saved-route .pt-checkpoints li { gap: 8px; padding: 7px 9px; border: 0; border-radius: 8px; background: #f5f8fb; }
+.pt-command-center .pt-saved-route .pt-point-number { width: 27px; height: 27px; border-radius: 7px; }
+.pt-command-center .pt-saved-route .pt-checkpoints strong { font-size: 13px; line-height: 1.45; }
+.pt-command-center .pt-saved-route .pt-checkpoints li > div > span { margin-top: 1px; font-size: 11px; color: #526e83; }
+.pt-command-center .pt-saved-route .pt-checkpoints li.is-current { background: #eaf4fc; }
+.pt-saved-route .pt-checkpoints .is-visited .pt-point-number { color: #08796d; background: #e3f5ee; }
+
+.pt-saved-workspace .pt-launcher { gap: 9px; padding: 15px; border-color: #dce9f3; background: #fff; color: #183f60; }
+.pt-saved-workspace .pt-launcher-icon { width: 29px; height: 29px; border-radius: 7px; background: #e8f3fa; color: #236c92; }
+.pt-command-center .pt-saved-workspace .pt-launcher h3 { font-size: 15px; }
+.pt-saved-workspace .pt-launcher-size,
+.pt-saved-workspace .pt-launcher-message,
+.pt-saved-workspace .pt-launcher-message button { color: #456b84; }
+.pt-saved-workspace .pt-launcher :focus-visible { outline-color: #137eb6; }
+.pt-command-center .pt-saved-workspace .pt-launcher-size select { border-color: #d3e0ea; }
+.pt-command-center .pt-saved-workspace .pt-launcher-actions .pt-btn { padding-inline: 8px; border-color: #d4e2ed; background: #fff; color: #275572; }
+.pt-command-center .pt-saved-workspace .pt-launcher-actions .pt-btn-primary { border-color: #d3e6f2; background: #edf6fc; color: #175b83; }
+.pt-command-center .pt-saved-workspace .pt-launcher-actions .pt-btn:hover:not(:disabled) { background: #e1f0f9; border-color: #a6c8df; }
+
+@media (min-width: 1150px) {
+  .pt-saved-workspace { grid-template: 'route library' auto 'route launcher' 1fr / minmax(0, 1fr) clamp(264px, 22vw, 306px); }
+  .pt-saved-workspace .pt-saved-route { grid-area: route; }
+  .pt-saved-workspace .pt-route-library { grid-area: library; --index-pad: 14px; }
+  .pt-saved-workspace .pt-launcher { grid-area: launcher; }
+  .pt-saved-workspace .pt-index-heading { gap: 7px; padding-block: 12px 10px; }
+  .pt-saved-workspace .pt-index-heading > div { gap: 6px; min-width: 0; }
+  .pt-saved-workspace .pt-index-heading h3 { font-size: 15px; }
+  .pt-saved-workspace .pt-index-heading > .pt-btn { flex: none; min-height: 34px; width: 34px; padding: 0; }
+  .pt-saved-workspace .pt-index-heading > .pt-btn span { display: none; }
+  .pt-saved-workspace .pt-index-filters { display: grid; gap: 7px; padding-bottom: 10px; }
+  .pt-saved-workspace .pt-index-filters :is(input, select) { min-height: 37px; font-size: 13px; }
+  .pt-command-center .pt-saved-workspace .pt-route-list { grid-template-columns: 1fr; gap: 5px; max-height: 350px; padding-bottom: 12px; }
+  .pt-command-center .pt-saved-workspace .pt-route-card { gap: 8px; min-height: 47px; padding: 6px 9px; border-color: transparent; border-radius: 8px; }
+  .pt-command-center .pt-saved-workspace .pt-route-card.is-selected { border-color: #c9e1ef; }
+  .pt-command-center .pt-saved-workspace .pt-route-symbol { display: none; }
+  .pt-command-center .pt-saved-workspace .pt-route-card-copy strong { font-size: 14px; }
+  .pt-command-center .pt-saved-workspace .pt-route-card-copy > span { font-size: 12px; }
+}
+
+@media (max-width: 620px) {
+  .pt-command-center .pt-saved-route .pt-card-heading { padding-inline: 14px; }
+  .pt-command-center .pt-saved-route > .pt-map .pt-map-canvas { height: clamp(270px, 40dvh, 350px); }
+  .pt-command-center .pt-saved-workspace .pt-route-list { max-height: 228px; }
+}
 .pt-library-message[role="alert"] { padding: 12px var(--index-pad); color: #664c29; }
 .pt-command-center .pt-dispatch > .pt-btn + .pt-btn { margin-top: 9px; }
 .pt-command-center .pt-dispatch > .pt-muted, .pt-command-center .pt-dispatch > .pt-robot-placeholder { margin-bottom: 14px; }

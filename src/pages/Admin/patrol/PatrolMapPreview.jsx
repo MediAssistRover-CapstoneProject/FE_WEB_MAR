@@ -3,25 +3,23 @@ import { request } from '../../../features/robotOperations/api.js';
 import { loadSavedMap } from '../../../features/robotOperations/savedMap.js';
 import { mapGeometry } from '../../../features/facility/mapCoordinates.js';
 import { endpointRadius } from '../../../features/facility/mapMarkerSize.js';
+import { polygonPoints } from '../../../features/facility/mapZones.js';
 import { patrolMapPose, patrolPresentationMatrix } from '../../../features/patrol/patrolMapModel.js';
+import { usePatrolSimulation } from '../../../features/patrol/usePatrolSimulation.js';
+import { Button } from '../../../shared/ui/WorkspaceControls.jsx';
 import MapRobotMarker from '../../../features/maps/components/MapRobotMarker.jsx';
 import MapPresentationCanvas from '../mapStudio/MapPresentationCanvas.jsx';
 import { matchingPresentation, presentationViewport } from '../../../features/operations/monitorPresentation.js';
 import './patrolMapPreview.css';
 
-function vertices(value) {
-  try {
-    const polygon = typeof value === 'string' ? JSON.parse(value) : value;
-    return Array.isArray(polygon?.points) && polygon.points.length >= 3 && polygon.points.every(point => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)) ? polygon.points : [];
-  } catch { return []; }
-}
-
 const validPoint = point => Number.isFinite(point?.xM) && Number.isFinite(point?.yM);
 const label = point => point.endpointName || point.endpointCode || 'Điểm tuần tra';
+const simulationButtons = { ready: 'Mô phỏng', running: 'Tạm dừng', paused: 'Tiếp tục', complete: 'Chạy lại' };
 
-export default function PatrolMapPreview({ map, points = [], zones = [], onEndpoint, availableEndpoints = [], snapshot, robotName, targetEndpointId }) {
+export default function PatrolMapPreview({ map, points = [], zones = [], onEndpoint, availableEndpoints = [], snapshot, robotName, targetEndpointId, simulationId, onSimulationProgress }) {
   const mapId = map?.mapId;
   const [asset, setAsset] = useState(null);
+  const [pathResult, setPathResult] = useState(null);
   const [error, setError] = useState('');
   const [presentation, setPresentation] = useState(null), [presentationNotice, setPresentationNotice] = useState('');
   const [revision, setRevision] = useState(0);
@@ -31,6 +29,7 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
   const [viewport, setViewport] = useState({ width: 800, height: 450 });
   const svgRef = useRef(null);
   const gridId = `patrol-grid-${useId().replaceAll(':', '')}`;
+  const helpId = `${gridId}-help`;
 
   useEffect(() => {
     setAsset(null); setError(''); setZoom(1); setPan({ x: 0, y: 0 });
@@ -75,6 +74,39 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
 
   const current = asset?.mapId === mapId ? asset : null;
   const published = matchingPresentation(presentation, current?.metadata);
+  const visible = point => validPoint(point) && (!point.mapId || point.mapId === mapId);
+  const activeZones = zones.filter(zone => zone.mapId === mapId && zone.active === true)
+    .map(zone => ({ zone, polygon: polygonPoints(zone.polygonJson) }))
+    .filter(({ polygon }) => polygon.length >= 3);
+  const pathInput = points.length > 1 ? JSON.stringify({
+    stops: points.map(point => visible(point) ? [point.xM, point.yM] : null),
+    keepOut: activeZones.filter(({ zone }) => zone.zoneType === 'KEEP_OUT').map(({ polygon }) => polygon),
+  }) : null;
+  const imageUrl = current?.loaded ? current.url : null;
+  const geometry = current?.geometry, metadata = current?.metadata;
+  const currentPath = pathResult?.imageUrl === imageUrl && pathResult?.pathInput === pathInput ? pathResult : null;
+  const paths = currentPath?.paths ?? [];
+  const simulation = usePatrolSimulation(simulationId, error ? null : currentPath?.paths);
+  const { phase, frame: simulationFrame } = simulation;
+  const visited = simulationFrame?.visited ?? 0;
+  const destination = phase === 'complete' || !simulationFrame ? null : simulationFrame.legIndex + 2;
+
+  useEffect(() => {
+    onSimulationProgress?.(visited ? { routeId: simulationId, visited, destination } : null);
+  }, [simulationId, onSimulationProgress, visited, destination]);
+
+  useEffect(() => {
+    if (!imageUrl || !pathInput) return undefined;
+    const worker = new Worker(new URL('../../../features/patrol/patrolPath.worker.js', import.meta.url), { type: 'module' });
+    const finish = result => {
+      worker.terminate();
+      setPathResult({ imageUrl, pathInput, ...result });
+    };
+    worker.onmessage = ({ data }) => finish(data);
+    worker.onerror = () => finish({ error: true });
+    worker.postMessage({ imageUrl, geometry, metadata, ...JSON.parse(pathInput) });
+    return () => worker.terminate();
+  }, [imageUrl, geometry, metadata, pathInput]);
 
   useEffect(() => {
     const svg = svgRef.current;
@@ -89,7 +121,6 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
 
   if (!mapId) return <div className="pt-map pt-map-empty"><MapIcon /><strong>Chọn tuyến để xem bản đồ</strong><span>Các điểm tuần tra sẽ xuất hiện theo thứ tự trên bản đồ đã lưu.</span></div>;
 
-  const geometry = current?.geometry;
   const corners = geometry ? [[0, 0], [geometry.widthM, 0], [geometry.widthM, geometry.heightM], [0, geometry.heightM]].map(([a, b]) => [geometry.originXM + a * Math.cos(geometry.originYawRad) - b * Math.sin(geometry.originYawRad), geometry.originYM + a * Math.sin(geometry.originYawRad) + b * Math.cos(geometry.originYawRad)]) : null;
   const minX = corners ? Math.min(...corners.map(point => point[0])) : 0;
   const maxX = corners ? Math.max(...corners.map(point => point[0])) : 1;
@@ -124,9 +155,9 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
     else if (event.key === '-') changeZoom(Math.max(1, zoom / 1.4));
     else if (zoom > 1) setPan(boundedPan(pan.x + (event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0) * viewWidth / 10, pan.y + (event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0) * viewHeight / 10));
   };
-  const visible = point => validPoint(point) && (!point.mapId || point.mapId === mapId);
   const route = points.map((point, index) => ({ ...point, routeNumber: index + 1 }));
   const missingCount = points.filter(point => point && !visible(point)).length;
+  const unreachable = paths.flatMap((path, index) => path ? [] : [`${index + 1} → ${index + 2}`]);
   const routeIds = new Set(route.map(point => point.endpointId));
   const otherEndpoints = availableEndpoints.filter(point => point.active === true && visible(point) && !routeIds.has(point.endpointId));
   const select = (event, point) => {
@@ -134,13 +165,25 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
     if (event.type === 'keydown') event.preventDefault();
     onEndpoint?.(point);
   };
+  const simulationStatus = phase === 'complete' ? 'Hoàn thành mô phỏng'
+    : phase === 'paused' ? 'Đã tạm dừng'
+    : simulationFrame ? `${simulationFrame.arrived ? 'Đã đến' : 'Đang đến'} điểm ${destination} · ${label(route[destination - 1])}`
+    : imageUrl && pathInput && !currentPath ? 'Đang tính lộ trình…' : 'Chưa có lộ trình đầy đủ để mô phỏng';
 
   const overlay = current?.loaded ? <>
-          {zones.filter(zone => zone.mapId === mapId && zone.active === true).map(zone => {
-            const polygon = vertices(zone.polygonJson);
-            return polygon.length > 0 && <polygon key={zone.zoneId} points={polygon.map(([x, y]) => `${x},${-y}`).join(' ')} fill={zone.zoneType === 'KEEP_OUT' ? '#f43f5e18' : '#2f7df612'} stroke={zone.zoneType === 'KEEP_OUT' ? '#e998a5' : '#93b6e5'} strokeWidth={unit} strokeDasharray={`${unit * 4} ${unit * 4}`}><title>{zone.zoneName}</title></polygon>;
+          {activeZones.map(({ zone, polygon }) => <polygon key={zone.zoneId} points={polygon.map(([x, y]) => `${x},${-y}`).join(' ')} fill={zone.zoneType === 'KEEP_OUT' ? '#f43f5e18' : '#2f7df612'} stroke={zone.zoneType === 'KEEP_OUT' ? '#e998a5' : '#93b6e5'} strokeWidth={unit} strokeDasharray={`${unit * 4} ${unit * 4}`}><title>{zone.zoneName}</title></polygon>)}
+          {paths.map((path, index) => {
+            if (!path) return null;
+            const coordinates = path.map(([x, y]) => `${x},${-y}`).join(' ');
+            const progress = !simulationFrame || index > simulationFrame.legIndex ? 0 : index < simulationFrame.legIndex ? 1 : simulationFrame.progress;
+            return <g key={`leg-${index}`} pointerEvents="none">
+              <polyline data-patrol-leg={index + 1} points={coordinates} fill="none" stroke="#2f7df6" strokeWidth={unit * 2.5}
+                strokeDasharray={`${unit * 5} ${unit * 5}`} strokeLinecap="round" strokeLinejoin="round" opacity=".8" />
+              {progress > 0 && <polyline data-patrol-travelled={index + 1} points={coordinates} pathLength={100}
+                fill="none" stroke="#09877b" strokeWidth={unit * 2.5} strokeDasharray={progress < 1 ? `${progress * 100} 100` : undefined}
+                strokeLinecap="round" strokeLinejoin="round" />}
+            </g>;
           })}
-          {route.slice(1).map((point, index) => visible(point) && visible(route[index]) && <line key={`leg-${index}`} data-patrol-leg={index + 1} x1={route[index].xM} y1={-route[index].yM} x2={point.xM} y2={-point.yM} stroke="#2f7df6" strokeWidth={unit * 2.5} strokeDasharray={`${unit * 5} ${unit * 5}`} strokeLinecap="round" opacity=".8" />)}
           {otherEndpoints.map(point => <g key={point.endpointId} transform={`translate(${point.xM} ${-point.yM})`} role={onEndpoint ? 'button' : undefined} tabIndex={onEndpoint ? 0 : undefined} aria-label={`Thêm ${label(point)} vào tuyến`} onClick={event => select(event, point)} onKeyDown={event => select(event, point)} className={onEndpoint ? 'pt-map-point-button' : undefined}>
             <circle r={Math.max(pointRadius, unit * 8)} fill="transparent" />
             <circle className="pt-map-point-disc" r={pointRadius} fill="#fff" stroke="#8297b6" strokeWidth={1.8} vectorEffect="non-scaling-stroke" />
@@ -148,18 +191,38 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
           </g>)}
   </> : null;
   const routeMarkers = current?.loaded ? <>
-          {route.filter(visible).map(point => <g key={`stop-${point.routeNumber}`} transform={`translate(${point.xM} ${-point.yM})`} role={onEndpoint ? 'button' : undefined} tabIndex={onEndpoint ? 0 : undefined} aria-label={`Điểm ${point.routeNumber}: ${label(point)}`} onClick={event => select(event, point)} onKeyDown={event => select(event, point)} className={onEndpoint ? 'pt-map-point-button' : undefined}>
-            <circle r={stopRadius * 1.6} fill={point.endpointId === targetEndpointId ? '#10b981' : '#2f7df6'} opacity=".14" />
-            <circle className="pt-map-point-disc" r={stopRadius} fill={point.endpointId === targetEndpointId ? '#159577' : '#2f7df6'} stroke="#fff" strokeWidth={1.8} vectorEffect="non-scaling-stroke" />
-            <text y={unit * .5} transform={published ? `rotate(${-geometry.originYawRad * 180 / Math.PI - (published.document.rotationDegrees || 0)})` : undefined} textAnchor="middle" dominantBaseline="central" fontFamily="inherit" fontWeight="700" fontSize={unit * 12} fill="#fff" pointerEvents="none">{point.routeNumber}</text><title>{point.routeNumber}. {label(point)}</title>
-          </g>)}
+          {route.filter(visible).map(point => {
+            const highlighted = point.endpointId === targetEndpointId || point.routeNumber <= visited;
+            return <g key={`stop-${point.routeNumber}`} transform={`translate(${point.xM} ${-point.yM})`}
+              role={onEndpoint ? 'button' : undefined} tabIndex={onEndpoint ? 0 : undefined} aria-label={`Điểm ${point.routeNumber}: ${label(point)}`}
+              onClick={event => select(event, point)} onKeyDown={event => select(event, point)} className={onEndpoint ? 'pt-map-point-button' : undefined}>
+              <circle r={stopRadius * 1.6} fill={highlighted ? '#10b981' : '#2f7df6'} opacity=".14" />
+              <circle className="pt-map-point-disc" r={stopRadius} fill={highlighted ? '#159577' : '#2f7df6'} stroke="#fff" strokeWidth={1.8} vectorEffect="non-scaling-stroke" />
+              <text y={unit * .5} transform={published ? `rotate(${-geometry.originYawRad * 180 / Math.PI - (published.document.rotationDegrees || 0)})` : undefined}
+                textAnchor="middle" dominantBaseline="central" fontFamily="inherit" fontWeight="700" fontSize={unit * 12} fill="#fff" pointerEvents="none">{point.routeNumber}</text>
+              <title>{point.routeNumber}. {label(point)}</title>
+            </g>;
+          })}
           {pose && <g data-patrol-robot="" transform={`translate(${pose.xM} ${-pose.yM}) rotate(${-pose.yawRad * 180 / Math.PI})`}><MapRobotMarker length={unit * 32} live={pose.live}/><title>{robotName || 'Robot'} · {pose.live ? 'Vị trí trực tiếp' : 'Vị trí gần nhất, chưa cập nhật'}</title></g>}
+          {simulationFrame && <g data-patrol-simulation-robot="" role="img" aria-label="Robot mô phỏng" pointerEvents="none"
+            transform={`translate(${simulationFrame.pose.xM} ${-simulationFrame.pose.yM}) rotate(${-simulationFrame.pose.yawRad * 180 / Math.PI})`}>
+            <MapRobotMarker length={unit * 30} live={false} color="#0ea5e9" frontColor="#10b981" />
+          </g>}
 
   </> : null;
 
   return <div className="pt-map">
-    <div className="pt-map-toolbar">
-      <span className="pt-map-saved"><MapIcon/>{published ? 'Bản đồ đã áp dụng' : 'Bản đồ đã lưu'}{map.versionNo ? ` · v${map.versionNo}` : ''}</span>
+    <div className={`pt-map-toolbar${simulationId ? ' pt-map-toolbar-simulation' : ''}`}>
+      {simulationId ? <div className="pt-map-simulation" role="group" aria-label="Xem trước một lượt tuần tra">
+        <div className="pt-map-simulation-actions">
+          <Button className="pt-map-simulation-toggle" icon={phase === 'running' ? 'pause' : 'play'} disabled={!simulation.ready} onClick={simulation.toggle}>{simulationButtons[phase]}</Button>
+          {phase !== 'ready' && <Button icon="refresh" onClick={simulation.reset}>Về đầu</Button>}
+        </div>
+        <div className="pt-map-simulation-status" role="status">
+          {simulation.ready && phase === 'ready' ? <span>Xem trước một lượt</span> : <strong>{simulationStatus}</strong>}
+          {simulationFrame && <span>{visited}/{route.length} điểm đã ghé</span>}
+        </div>
+      </div> : <span className="pt-map-saved"><MapIcon/>{published ? 'Bản đồ đã áp dụng' : 'Bản đồ đã lưu'}{map.versionNo ? ` · v${map.versionNo}` : ''}</span>}
       <div className="pt-map-zoom" role="group" aria-label="Điều chỉnh bản đồ">
         <button type="button" aria-label="Thu nhỏ bản đồ" onClick={() => changeZoom(Math.max(1, zoom / 1.4))} disabled={!current?.loaded || zoom <= 1}>−</button>
         <button type="button" onClick={fit} disabled={!current?.loaded} aria-label="Vừa khung bản đồ">Vừa khung</button>
@@ -173,11 +236,12 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
         imageUrl={current.url} svgRef={svgRef}
         className={`pt-map-svg ${zoom > 1 ? 'pt-map-can-pan' : ''}`} role="group" tabIndex={0}
         aria-label={`Bản đồ ${map.mapName || ''}, thứ tự ${points.length} điểm tuần tra`}
+        aria-describedby={current?.loaded ? helpId : undefined}
         viewBox={`${publishedView.x + pan.x} ${publishedView.y + pan.y} ${viewWidth} ${viewHeight}`}
         onPointerDown={startPan} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} onKeyDown={keyboardPan}>
         <g transform={presentationTransform}>{overlay}</g>
       </MapPresentationCanvas>}
-      {geometry && !published && <svg ref={svgRef} className={`pt-map-svg ${zoom > 1 ? 'pt-map-can-pan' : ''}`} role="group" tabIndex={0} aria-label={`Bản đồ ${map.mapName || ''}, thứ tự ${points.length} điểm tuần tra`} onPointerDown={startPan} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} onKeyDown={keyboardPan} viewBox={`${(minX + maxX - viewWidth) / 2 + pan.x} ${(-minY -maxY - viewHeight) / 2 + pan.y} ${viewWidth} ${viewHeight}`}>
+      {geometry && !published && <svg ref={svgRef} className={`pt-map-svg ${zoom > 1 ? 'pt-map-can-pan' : ''}`} role="group" tabIndex={0} aria-label={`Bản đồ ${map.mapName || ''}, thứ tự ${points.length} điểm tuần tra`} aria-describedby={current?.loaded ? helpId : undefined} onPointerDown={startPan} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} onKeyDown={keyboardPan} viewBox={`${(minX + maxX - viewWidth) / 2 + pan.x} ${(-minY -maxY - viewHeight) / 2 + pan.y} ${viewWidth} ${viewHeight}`}>
         <defs><pattern id={gridId} width={size / 20} height={size / 20} patternUnits="userSpaceOnUse"><path d={`M ${size / 20} 0 H 0 V ${size / 20}`} fill="none" stroke="#dce5ee" strokeWidth={unit * .7} /></pattern></defs>
         <rect x={minX - size * 2} y={-maxY - size * 2} width={size * 5} height={size * 5} fill={`url(#${gridId})`} />
         <image href={current.url} x="0" y={-geometry.heightM} width={geometry.widthM} height={geometry.heightM} preserveAspectRatio="none" transform={`translate(${geometry.originXM} ${-geometry.originYM}) rotate(${-geometry.originYawRad * 180 / Math.PI})`} style={{ imageRendering: 'pixelated' }} onLoad={() => setAsset(value => value?.url === current.url ? { ...value, loaded: true } : value)} onError={() => { setError('Không đọc được ảnh bản đồ đã lưu. Hãy thử tải lại.'); setAsset(value => value?.url === current.url ? { ...value, loaded: false } : value); }} />
@@ -187,9 +251,21 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
       {!current?.loaded && !error && <div className="pt-map-overlay" role="status"><span className="pt-map-spinner" /><strong>Đang tải bản đồ…</strong></div>}
       {error && <div className="pt-map-overlay pt-map-error" role="alert"><MapIcon /><strong>Chưa xem được bản đồ</strong><p>{error}</p><button type="button" onClick={() => setRevision(value => value + 1)}>Tải lại bản đồ</button></div>}
     </div>
-    <div className="pt-map-footer"><span className="pt-map-legend"><i />Thứ tự điểm tuần tra</span>{(snapshot || robotName) && <span>{pose ? `${robotName || 'Robot'} · ${pose.live ? 'Vị trí trực tiếp' : 'Vị trí gần nhất, chưa cập nhật'}` : snapshot ? 'Chưa có vị trí robot hợp lệ trên bản đồ này' : 'Chọn robot để xem vị trí thực tế'}</span>}</div>
-    {current?.loaded && <div className="pt-map-help">{zoom > 1 ? 'Kéo bản đồ để di chuyển · Phím mũi tên để dịch chuyển · Home để vừa khung' : 'Phóng to để xem chi tiết và kéo bản đồ'}</div>}
-    {current?.loaded && <p className="pt-map-presentation-status" role="status">{published ? 'Đang dùng cùng giao diện bản đồ đã áp dụng với trang Vận hành trực tiếp.' : presentationNotice || 'Giao diện bản đồ chưa khớp phiên bản map. Đang dùng map gốc.'}</p>}
+    <div className="pt-map-footer">
+      <div className="pt-map-legends">
+        <span className="pt-map-legend">{paths.some(Boolean) ? <><i />{simulationId ? 'Tuyến dự kiến' : 'Lộ trình mô phỏng'}</> : 'Điểm tuần tra'}</span>
+        {simulationFrame && <span className="pt-map-legend pt-map-legend-travelled"><i />Đoạn đã đi</span>}
+      </div>
+      {!simulationId && imageUrl && pathInput && !currentPath && <span role="status">Đang tính lộ trình…</span>}
+      {simulationId && current?.loaded && (published
+        ? <span>Giao diện đã áp dụng{map.versionNo ? ` · v${map.versionNo}` : ''}</span>
+        : <span role="status">{presentationNotice || 'Giao diện chưa khớp phiên bản. Đang dùng bản đồ gốc.'}</span>)}
+      {(snapshot || robotName) && <span>{pose ? `${robotName || 'Robot'} · ${pose.live ? 'Vị trí trực tiếp' : 'Vị trí gần nhất, chưa cập nhật'}` : snapshot ? 'Chưa có vị trí robot hợp lệ trên bản đồ này' : 'Chọn robot để xem vị trí thực tế'}</span>}
+    </div>
+    {currentPath?.error && <p className="pt-map-warning" role="status">Chưa tính được lộ trình từ ảnh bản đồ gốc.</p>}
+    {unreachable.length > 0 && <p className="pt-map-warning" role="status">Không tìm thấy đường qua vùng trống cho chặng {unreachable.join(', ')}.</p>}
+    {current?.loaded && <div id={helpId} className="pt-map-help" hidden={Boolean(simulationId)}>{zoom > 1 ? 'Kéo bản đồ để di chuyển · Phím mũi tên để dịch chuyển · Home để vừa khung' : 'Phóng to để xem chi tiết và kéo bản đồ'}</div>}
+    {!simulationId && current?.loaded && <p className="pt-map-presentation-status" role="status">{published ? 'Đang dùng cùng giao diện bản đồ đã áp dụng với trang Vận hành trực tiếp.' : presentationNotice || 'Giao diện bản đồ chưa khớp phiên bản map. Đang dùng map gốc.'}</p>}
     {missingCount > 0 && <p className="pt-map-warning" role="status">{missingCount} điểm chưa có tọa độ hợp lệ trên bản đồ này. Hãy kiểm tra lại tuyến.</p>}
   </div>;
 }

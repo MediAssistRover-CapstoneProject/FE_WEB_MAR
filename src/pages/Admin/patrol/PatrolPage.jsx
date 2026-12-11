@@ -152,7 +152,7 @@ function PatrolWorkspace({ session }) {
 
   return <section className="pt-page pt-command-center">
     <header className="pt-workspace-heading">
-      <div><h2>Điều phối tuần tra</h2><p>{activeView.description}</p></div>
+      <div><h2>Điều phối tuần tra</h2>{(view !== 'routes' || !savedRoute) && <p>{activeView.description}</p>}</div>
       <div className="pt-heading-actions">
         {writable && defaultTemplate && !catalog.templateError && <Button
           className={view === 'routes' ? 'pt-mobile-run' : ''}
@@ -174,14 +174,14 @@ function PatrolWorkspace({ session }) {
     {pendingTemplate && <div className="pt-pending" role="status"><div><strong>Lượt tuần tra đang chờ xác nhận</strong><p>{pendingTemplate.workflowName}</p></div>
       <Button disabled={!writable} icon="refresh" onClick={() => setCreating({ kind: 'template', count: pendingTemplate.draft.checkpointCount, templateId: pendingTemplate.workflowId })}>Kiểm tra lượt đã gửi</Button>
     </div>}
-    {view === 'routes' && <div className={writable ? 'pt-route-overview' : ''}>
+    {view === 'routes' && <div className={savedRoute ? 'pt-saved-workspace' : writable ? 'pt-route-overview' : ''}>
       {library}
-      {writable && <PatrolTemplateLauncher templates={catalog.templates} loading={loading || loadingResources}
+      {savedRoute && <SavedPatrolRouteDetail route={savedRoute} catalog={catalog}
+        disabled={!writable || loadingResources || loadingSaved || !!pendingTemplate}
+        onOpen={timing => setCreating({ kind: 'template', savedRoute, timing })}/>}
+      {writable && <PatrolTemplateLauncher compact={Boolean(savedRoute)} templates={catalog.templates} loading={loading || loadingResources}
         error={catalog.templateError} pending={!!pendingTemplate} onOpen={openTemplate} onRefresh={refresh} />}
     </div>}
-    {view === 'routes' && savedRoute && <SavedPatrolRouteDetail route={savedRoute} catalog={catalog}
-      disabled={!writable || loadingResources || loadingSaved || !!pendingTemplate}
-      onOpen={timing => setCreating({ kind: 'template', savedRoute, timing })}/>}
     {view === 'routes' && missingRoute && <div className="pt-alert" role="alert">{requestedRouteId
       ? 'Không tìm thấy tuyến đã lưu từ liên kết này.' : 'Không tìm thấy tuyến đã phát hành từ liên kết này.'} Chọn một tuyến trong thư viện để tiếp tục.</div>}
     <PatrolOperations catalog={catalog} view={view} loading={loading || loadingResources}

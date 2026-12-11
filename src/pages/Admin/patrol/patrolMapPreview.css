@@ -5,3 +5,21 @@
 .pt-map-point-button { cursor: pointer; outline: none; }
 .pt-map-point-button:hover > .pt-map-point-disc,
 .pt-map-point-button:focus-visible > .pt-map-point-disc { stroke: #163d76; stroke-width: 3; }
+
+.pt-map-legends { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; }
+.pt-map-legend-travelled i { border-top: 2px solid #09877b; }
+.pt-map-toolbar-simulation { flex-wrap: wrap; gap: 8px 16px; padding: 9px 16px; }
+.pt-map-simulation { display: flex; align-items: center; flex-wrap: wrap; flex: 1 1 280px; gap: 8px 12px; min-width: 0; }
+.pt-map-simulation-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.pt-map .pt-map-simulation-actions .pt-btn { min-height: 38px; padding: 7px 10px; border-radius: 7px; font-size: 13px; }
+.pt-map .pt-map-simulation-toggle { color: #095984; background: #e8f4fb; border-color: #c8e2f1; min-width: 102px; }
+.pt-map .pt-map-simulation-toggle:hover:not(:disabled) { background: #daf0fc; border-color: #92c4df; }
+.pt-map-simulation-status { display: grid; gap: 1px; min-width: 0; flex: 1 1 110px; }
+.pt-map-simulation-status strong { font-size: 12px; color: #183153; overflow-wrap: anywhere; }
+.pt-map-simulation-status span { font-size: 11px; color: #536d89; }
+.pt-map-toolbar-simulation .pt-map-zoom { margin-left: auto; }
+@media (max-width: 620px) {
+  .pt-map-toolbar-simulation { padding-inline: 12px; }
+  .pt-map .pt-map-simulation-actions .pt-btn,
+  .pt-map .pt-map-toolbar-simulation .pt-map-zoom button { min-height: 44px; }
+}

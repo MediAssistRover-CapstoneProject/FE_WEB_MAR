@@ -62,6 +62,8 @@ const png = Buffer.from(await page.evaluate(() => {
   const labels = ['Tiếp đón', 'Phòng khám 101', 'Phòng khám 102', 'Khu điều dưỡng', 'Phòng chờ', 'Khu nội trú'];
   for (let i = 0; i < 6; i++) { const x = 70 + i % 3 * 286, y = i < 3 ? 60 : 380; c.fillStyle = '#f5f8fb'; c.fillRect(x + 4, y + 4, 278, 152); c.strokeRect(x, y, 286, 160); c.fillStyle = '#75869a'; c.fillText(labels[i], x + 143, y + 85); }
   c.fillStyle = '#fff'; c.fillRect(74, 224, 852, 152); c.fillStyle = '#9eacbb'; c.fillText('HÀNH LANG · TẦNG 1', 500, 315);
+  // The first two checkpoints are separated by this wall, with a gap at its lower end.
+  c.fillStyle = '#000'; c.fillRect(320, 0, 20, 350);
   return canvas.toDataURL().split(',')[1];
 }), 'base64');
 const jobDetail = job => ({ job, tasks: [], steps: [], patrol: { round, repeatCount: 3, continuous: false, resumeRequested: job.status === 'SUSPENDED', phase: job.status === 'SUSPENDED' ? 'SUSPENDED' : 'MOVE', targetEndpointId: endpoints[1].endpointId, holds, resumeBlockedReason: holds.some(h => h.source !== 'MANUAL') ? 'Priority work is still active' : null } });
@@ -316,6 +318,52 @@ async function verifyNamedPresets(library) {
   assert.deepEqual(attempts[1], attempts[0], 'A lost response and page reload reuse the same save key and payload');
   assert.equal(presets.filter(item => item.name === recoveryName).length, 1);
   await expect(detailPanel).toContainText(recoveryName);
+
+  const playback = detailPanel.getByRole('group', { name: 'Xem trước một lượt tuần tra' });
+  const simulatedRobot = detailPanel.locator('[data-patrol-simulation-robot]');
+  const simulate = playback.getByRole('button', { name: 'Mô phỏng', exact: true });
+  const writesBeforePlayback = writes.length;
+  await expect(simulate).toBeEnabled();
+  const detailBounds = await detailPanel.boundingBox();
+  const libraryBounds = await library.boundingBox();
+  const canvas = detailPanel.locator('.pt-map-canvas');
+  assert.ok(detailBounds.x + detailBounds.width <= libraryBounds.x, 'The selected route leads the desktop workspace');
+  assert.ok((await simulate.boundingBox()).y < (await canvas.boundingBox()).y, 'Playback controls are above the map');
+  await expect(playback.getByRole('button', { name: 'Về đầu' })).toHaveCount(0);
+  await expect(detailPanel.locator('.pt-map-help')).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 900 });
+  assert.ok((await library.boundingBox()).y < (await detailPanel.boundingBox()).y, 'The route picker stays before the map on mobile');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'The saved-route layout must fit on mobile');
+  await page.setViewportSize({ width: 1440, height: 1080 });
+  await expect(simulatedRobot).toHaveCount(0);
+  await simulate.click();
+  await expect(simulatedRobot.locator('[data-robot-part="chassis"]')).toBeVisible();
+  await expect(simulatedRobot.locator('[data-map-robot-marker]')).toHaveAttribute('data-live', 'false');
+  const transform = () => simulatedRobot.getAttribute('transform');
+  const initialPose = await transform();
+  await expect.poll(transform).not.toEqual(initialPose);
+  await playback.getByRole('button', { name: 'Tạm dừng' }).click();
+  await expect(playback).toContainText('Đã tạm dừng');
+  const pausedPose = await transform();
+  await page.locator('.pt-saved-workspace').screenshot({ path: `${output}/saved-route-preview.png` });
+  // Zooming causes a render while paused but must not change the robot's pose.
+  await detailPanel.getByRole('button', { name: 'Phóng to bản đồ' }).click();
+  await expect(simulatedRobot).toHaveAttribute('transform', pausedPose);
+  await playback.getByRole('button', { name: 'Tiếp tục' }).click();
+  await expect(playback).toContainText('Hoàn thành mô phỏng', { timeout: 15000 });
+  await expect(playback).toContainText('3/3 điểm đã ghé');
+  await expect(detailPanel.locator('[data-patrol-travelled]')).toHaveCount(2);
+  await expect(detailPanel.locator('.pt-checkpoints .is-visited')).toHaveCount(3);
+  await playback.getByRole('button', { name: 'Chạy lại' }).click();
+  await playback.getByRole('button', { name: 'Về đầu' }).click();
+  await expect(simulatedRobot).toHaveCount(0);
+  await expect(playback.getByRole('status')).toHaveText('Xem trước một lượt');
+  await simulate.click();
+  await card(other).click();
+  await expect(simulatedRobot).toHaveCount(0);
+  await expect(detailPanel).toContainText('Không tìm thấy đường qua vùng trống cho chặng 3 → 4');
+  await expect(simulate).toBeDisabled();
+  assert.equal(writes.length, writesBeforePlayback, 'Preview playback sends no robot command or other write');
 }
 
 async function verifyDynamicLauncher() {
@@ -475,6 +523,16 @@ try {
   await expect(page.locator('.pt-map-canvas')).toHaveAttribute('data-map-view', 'published');
   await expect(page.locator('.pt-map [data-feature-id="hospital-room"]')).toBeVisible();
   await expect(page.locator('.pt-map [data-feature-id="hospital-wall"]')).toBeVisible();
+  const firstLeg = page.locator('.pt-map polyline[data-patrol-leg="1"]');
+  await expect(firstLeg).toBeVisible();
+  assert.ok(await firstLeg.evaluate(node => {
+    const points = node.getAttribute('points').split(' ').map(pair => pair.split(',').map(Number));
+    return points.some(([x, y], index) => {
+      const next = points[index + 1];
+      return x < 3.3 && next?.[0] >= 3.3 && -(y + (next[1] - y) * (3.3 - x) / (next[0] - x)) < 2.5;
+    });
+  }), 'The published-map overlay follows the opening rather than crossing the wall');
+  await expect(page.locator('.pt-map-legend')).toContainText('Lộ trình mô phỏng');
   assert.equal(writes.length, 0, 'Loading the page never issues commands');
 
   await page.getByRole('button', { name: 'Tạo tuyến tuần tra', exact: true }).click();
@@ -999,7 +1057,7 @@ try {
   for (const resource of [`/api/v1/jobs/${id(5)}`, `/api/v1/schedules/${id(70)}`]) {
     assert.ok(reads.some(read => read.path === resource && read.query.includeDeleted === 'true'), `${resource} preserves archived/retired detail visibility`);
   }
-  console.log('Patrol browser checks passed: saved and empty route libraries, publishing and reusing templates, filters, partial API failures, dispatch, schedules, monitoring, recovery and responsive layout.');
+  console.log('Patrol browser checks passed: saved routes, preview playback, publishing and reusing templates, filters, partial API failures, dispatch, schedules, monitoring, recovery and responsive layout.');
 } catch (error) {
   await page.screenshot({ path: `${output}/failure.png`, fullPage: true });
   console.error({ errors, unknownApis });

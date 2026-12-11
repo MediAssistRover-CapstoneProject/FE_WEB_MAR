@@ -25,7 +25,7 @@ export function RouteLibrary({ catalog, loading, error, entries, selected, selec
   const readyCount = catalog.published.length + catalog.savedRoutes.length;
   const publishedIds = new Set(catalog.published.map(item => item.workflowId));
   const inactive = catalog.workflows.filter(item => !publishedIds.has(item.workflowId) && !item.archivedAt && inactiveStatuses[item.status]);
-  const create = writable && <Button icon="plus" tone="primary" disabled={preparing} onClick={onCreate}>Tạo tuyến tuần tra</Button>;
+  const create = writable && <Button icon="plus" tone="primary" aria-label="Tạo tuyến tuần tra" title="Tạo tuyến tuần tra" disabled={preparing} onClick={onCreate}>Tạo tuyến tuần tra</Button>;
   const loadingFirst = loading && !readyCount && !inactive.length;
   return <section className="pt-card pt-library pt-route-library" aria-labelledby="pt-library-title" aria-busy={loading}>
     <div className="pt-index-heading">
