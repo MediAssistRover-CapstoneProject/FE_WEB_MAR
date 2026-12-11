@@ -27,7 +27,7 @@ try {
   const floating = await viewport.boundingBox();
   assert.equal(floating.width, 260);
   assert.ok(Math.abs(1100 - floating.x - floating.width - 16) < 1);
-  assert.ok(Math.abs(760 - floating.y - floating.height - 16) < 1);
+  assert.ok(Math.abs(floating.y - 80) < 1, 'Toast must be pinned near the top');
   const receivesClicks = await success.evaluate(node => {
     const bounds = node.getBoundingClientRect();
     return !!document.elementFromPoint(bounds.x + 5, bounds.y + 5)?.closest('.mar-toast');
@@ -74,6 +74,9 @@ try {
   });
   const stack = viewport.locator('.mar-toast');
   await expect(stack).toHaveCount(3);
+  const mobile = await viewport.boundingBox();
+  assert.ok(Math.abs(mobile.y - 80) < 1);
+  assert.ok(Math.abs(390 - mobile.x - mobile.width - 16) < 1);
   await stack.first().getByRole('button', { name: 'Đóng thông báo' }).click();
   await expect(stack.filter({ hasText: 'Đã xử lý' })).toHaveCount(1);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
