@@ -1,3 +1,4 @@
+import { applyMapPresentation, openMapPanel, selectMapObject } from './fixtures/map-presentation-controls.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
@@ -141,9 +142,9 @@ async function checkAutomaticTracing() {
   await expect(page.getByRole('status')).toContainText(/đã có/i);
   await expect(saveDraft).toBeDisabled();
   await expect(generated).toHaveCount(count);
-  await layers.filter({ hasNotText: wall.label }).first().click();
+  await selectMapObject(page, layers.filter({ hasNotText: wall.label }).first());
   await page.getByLabel('Tên hiển thị', { exact: true }).fill('Tường đã dò');
-  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await applyMapPresentation(page);
   await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
   assert.equal(entry.published.features.filter(f => f.label === 'Tường đã dò').length, 1);
   assert.deepEqual(entry.published.features, entry.draft.features);
@@ -152,7 +153,7 @@ async function checkAutomaticTracing() {
   scanPng = await mapImage(page, source.widthPx, source.heightPx, floor);
   await resetDraft([wall]);
   await autoWall.click();
-  await expect(page.getByRole('status')).toContainText(/không.*tường/i);
+  await expect(page.getByRole('alert').filter({ hasText: /không.*tường/i })).toBeVisible();
   await expect(layers).toHaveCount(1);
   await expect(saveDraft).toBeDisabled();
 
@@ -244,7 +245,7 @@ try {
   await expect(content.locator('[data-feature-id="reference-wall"] > polyline')).toHaveAttribute('points', '2,4 6,2');
   await expect(content.locator('[data-feature-id="saved-door"]')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await applyMapPresentation(page);
   await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
   const published = structuredClone(entry.published);
   assert.deepEqual(published.features.find(f => f.id === savedDoor.id), savedDoor);
@@ -287,7 +288,7 @@ try {
   samePoint(addedWalls()[0].points[1], { x: 5, y: 4 });
 
   await resetDraft([wall, savedDoor], 1);
-  await layers.filter({ hasText: wall.label }).click();
+  await selectMapObject(page, layers.filter({ hasText: wall.label }));
 
   // Undo while a pointer remains held must end that gesture. A later move from
   // the same pointer must not reapply the stale drag document over the undo.
@@ -346,9 +347,11 @@ try {
   await linkCharger.selectOption(chargerId);
   await expect(content.locator(`[data-endpoint-id="${chargerId}"] ${glyph}`)).toHaveCount(0);
   const showEndpoints = page.getByRole('checkbox', { name: 'Điểm đích', exact: true });
+  await openMapPanel(page, 'Hiển thị');
   await showEndpoints.uncheck();
   await expect(placedStations).toHaveCount(1);
   await showEndpoints.check();
+  await openMapPanel(page, 'Thuộc tính');
   await page.getByRole('button', { name: /Nhân bản/ }).click();
   await expect(placedStations).toHaveCount(2);
   const copy = await screen({ x: stationPoint.x + .15, y: stationPoint.y + .15 });
@@ -368,7 +371,7 @@ try {
   await page.reload();
   await expect(placedStations).toHaveCount(2);
   await expect(content.locator('[data-feature-id="charger-sign"]')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await applyMapPresentation(page);
   await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
   assert.deepEqual(entry.published.features, entry.draft.features);
   assert.deepEqual(entry.published.features.find(f => f.id === landmark.id), landmark);

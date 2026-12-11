@@ -1,3 +1,4 @@
+import { applyMapPresentation, selectMapObject } from './fixtures/map-presentation-controls.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
@@ -43,7 +44,7 @@ async function changeRoomColor(value) {
 }
 try {
   await page.goto(`${base}/admin/map?mapId=${mapId}&stage=presentation`);
-  await expect(page.getByText('Biến map đã quét thành sơ đồ dễ đọc')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Map tầng 1 đã quét', exact: true })).toBeVisible();
   await expect(svg.locator('image')).toHaveCount(1);
   await page.getByRole('button', { name: 'Vẽ phòng (R)', exact: true }).click();
   const a = await point(1, 1), b = await point(4, 4);
@@ -65,7 +66,7 @@ try {
   await page.mouse.click(wallA.x, wallA.y); await page.mouse.click(wallB.x, wallB.y);
   await expect(svg.locator('polyline')).toHaveCount(1);
   await expect(svg.locator('polyline')).toHaveAttribute('stroke', '#334155');
-  await page.locator('.mp-layers button').filter({ hasText: 'Phòng Nội' }).click();
+  await selectMapObject(page, page.locator('.mp-layers button').filter({ hasText: 'Phòng Nội' }));
   await page.getByLabel('Gắn điểm đích thật').selectOption(endpointId);
   await page.getByRole('button', { name: '↶ Hoàn tác', exact: true }).click();
   await expect(page.getByLabel('Gắn điểm đích thật')).toHaveValue('');
@@ -85,7 +86,7 @@ try {
   await expect(page.getByRole('status')).toContainText('Đã lưu bản nháp');
   assert.equal(entry.draft.features[0].endpointId, endpointId);
   assert.deepEqual(entry.draft.features[0].points.map(p => [Math.round(p.x), Math.round(p.y)]), [[1, 1], [4, 1], [4, 4], [1, 4]]);
-  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await applyMapPresentation(page);
   await expect(page.getByRole('status')).toContainText('Đã áp dụng');
   await page.getByLabel('Tên hiển thị', { exact: true }).fill('Bản nháp mới');
   await page.keyboard.press('Control+s');
@@ -115,13 +116,13 @@ try {
   await page.getByRole('button', { name: 'Mở rộng vùng vẽ', exact: true }).click();
   await expect(page.locator('.mp-editor')).toHaveClass(/is-expanded/);
   await page.getByRole('button', { name: 'Thu gọn vùng vẽ', exact: true }).click();
-  await page.locator('.mp-layers button').filter({ hasText: 'Bản nháp mới' }).click();
+  await selectMapObject(page, page.locator('.mp-layers button').filter({ hasText: 'Bản nháp mới' }));
   await page.getByRole('button', { name: /Nhân bản/ }).click();
   await expect(svg.locator('polygon')).toHaveCount(2);
   assert.equal(new Set(await svg.locator('polygon').evaluateAll(elements => elements.map(element => element.getAttribute('fill')))).size, 2, 'Room duplicates receive a distinguishable color');
   await page.keyboard.press('Delete');
   await expect(svg.locator('polygon')).toHaveCount(1);
-  await page.locator('.mp-layers button').filter({ hasText: 'Bản nháp mới' }).click();
+  await selectMapObject(page, page.locator('.mp-layers button').filter({ hasText: 'Bản nháp mới' }));
   await page.getByLabel('Tên hiển thị', { exact: true }).fill('Chỉnh sửa chưa lưu'); conflict = true;
   await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('phiên khác');
@@ -134,14 +135,14 @@ try {
   await page.setViewportSize({ width: 760, height: 1000 });
   await expect(svg).toBeVisible();
   await page.screenshot({ path: '.workstation-build/map-presentation/admin-editor-narrow.png', fullPage: true });
-  await page.locator('.mp-map-options summary').click();
+  await page.locator('.mp-document-actions summary').click();
   await page.getByRole('button', { name: 'Ngừng xuất bản', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Đã bỏ áp dụng');
   assert.equal(entry.published, null);
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.getByRole('button', { name: '← Thư viện bản đồ', exact: true }).click();
   await page.getByRole('button', { name: 'Chỉnh giao diện map', exact: true }).click();
-  await expect(page.getByText('Biến map đã quét thành sơ đồ dễ đọc')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Map tầng 1 đã quét', exact: true })).toBeVisible();
 
   // Adjacent rooms keep distinct, translucent colors across selection, manual
   // color editing, save/reload and publication. Source pixels stay available.
@@ -171,7 +172,7 @@ try {
   await expect(rooms.nth(2)).toHaveAttribute('fill-opacity', '0.18');
   await expect(rooms.nth(2)).toHaveAttribute('stroke-width', '1.5');
   await expect(svg.locator('image')).toHaveAttribute('opacity', '1');
-  await page.locator('.mp-layers button').filter({ hasText: 'Phòng 02' }).click();
+  await selectMapObject(page, page.locator('.mp-layers button').filter({ hasText: 'Phòng 02' }));
   await expect(rooms.nth(1)).toHaveAttribute('fill-opacity', '0.18');
   await expect(rooms.nth(2)).toHaveAttribute('fill-opacity', '0.09');
   const customColor = '#0f766e';
@@ -188,7 +189,7 @@ try {
   await expect(svg.locator('polygon')).toHaveCount(3);
   assert.deepEqual(await svg.locator('polygon').evaluateAll(elements => elements.map(element => element.getAttribute('fill'))), savedRooms.map(room => room.color));
   await expect(svg.locator('image')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await applyMapPresentation(page);
   await expect(page.getByRole('status')).toContainText('Đã áp dụng');
   assert.deepEqual(entry.published.features, savedRooms);
   assert.deepEqual(entry.source, source);
@@ -208,7 +209,7 @@ try {
   await expect(oldA).toBeVisible(); await expect(oldB).toBeVisible();
   const originalLegacyColors = [await oldA.getAttribute('fill'), await oldB.getAttribute('fill')];
   assert.notEqual(originalLegacyColors[0], originalLegacyColors[1], 'Legacy neighboring rooms are visually distinguishable');
-  await page.locator('.mp-layers button').filter({ hasText: 'Phòng cũ A' }).click();
+  await selectMapObject(page, page.locator('.mp-layers button').filter({ hasText: 'Phòng cũ A' }));
   await changeRoomColor('#7c3aed');
   await expect(oldA).toHaveAttribute('fill', /^#7c3aed$/i);
   await expect(oldB).toHaveAttribute('fill', originalLegacyColors[1]);
@@ -218,7 +219,7 @@ try {
   await page.getByRole('button', { name: '↶ Hoàn tác', exact: true }).click();
   await expect(oldA).toHaveAttribute('fill', /^#7c3aed$/i);
   await expect(oldB).toHaveAttribute('fill', originalLegacyColors[1]);
-  await page.locator('.mp-layers button').filter({ hasText: 'Phòng cũ A' }).click();
+  await selectMapObject(page, page.locator('.mp-layers button').filter({ hasText: 'Phòng cũ A' }));
   await changeRoomColor('#dbeafe');
   await expect(oldA).toHaveAttribute('fill', /^#dbeafe$/i);
   await expect(page.getByLabel('Màu phòng', { exact: true })).toHaveValue('#dbeafe');
@@ -229,7 +230,7 @@ try {
   await page.reload();
   await expect(oldA).toHaveAttribute('fill', /^#dbeafe$/i);
   await expect(oldB).toHaveAttribute('fill', originalLegacyColors[1]);
-  await page.locator('.mp-layers button').filter({ hasText: 'Phòng cũ A' }).click();
+  await selectMapObject(page, page.locator('.mp-layers button').filter({ hasText: 'Phòng cũ A' }));
   await expect(page.getByLabel('Màu phòng', { exact: true })).toHaveValue('#dbeafe');
   assert.deepEqual(entry.source, source);
   assert.deepEqual(errors, []);

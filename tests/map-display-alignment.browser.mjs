@@ -1,3 +1,4 @@
+import { openMapPanel } from './fixtures/map-presentation-controls.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { deflateSync } from 'node:zlib';
@@ -130,6 +131,7 @@ try{
   await page.getByRole('button', {name:'Vừa khung', exact:true}).click();
   await page.getByRole('button', {name:'Thu gọn vùng vẽ', exact:true}).click();
   const paper=await page.locator('.mp-map-paper').evaluate(el=>{const m=el.getScreenCTM();return{b:m.b,c:m.c};});near(paper.b,0);near(paper.c,0);
+  await openMapPanel(page, 'Căn chỉnh');
   await angle.fill('0');await angle.press('Enter');await page.getByRole('button',{name:'Căn thẳng tự động',exact:true}).click();await expect(angle).toHaveValue('-37.6');
   await page.locator('.mp-stage').screenshot({path:output+'/presentation.png'});
   assert.equal(writes.length,0,'Auto alignment is local until explicit save');

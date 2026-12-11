@@ -1,4 +1,5 @@
 .workspace .content:has(.ls-studio){max-width:none;min-width:0;padding:20px 24px 28px}
+.workspace .content:has(.ls-presentation-studio){padding:12px clamp(8px,1.5vw,20px) 20px}
 .ls-studio{color:#172b4d;font:13px/1.5 Inter,Arial,sans-serif;min-width:0;--ls-line:#dce5f0;--ls-muted:#64748b}
 .ls-studio *{box-sizing:border-box}.ls-studio h2,.ls-studio h3,.ls-studio p{margin:0}.ls-studio button,.ls-studio input,.ls-studio select{font:inherit}
 .ls-studio h4{margin:12px 0 4px}.ls-studio .workspace-tabs{margin:0 0 18px}

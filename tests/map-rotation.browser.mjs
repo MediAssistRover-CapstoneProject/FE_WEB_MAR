@@ -1,3 +1,4 @@
+import { applyMapPresentation, openMapPanel, selectMapObject } from './fixtures/map-presentation-controls.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
@@ -152,6 +153,7 @@ async function point(x, y) {
   }, { x, y });
 }
 async function setAngle(value) {
+  await openMapPanel(page, 'Căn chỉnh');
   await angle.fill(String(value));
   await angle.press('Enter');
   await expect.poll(async () => content.evaluate(element => {
@@ -187,11 +189,13 @@ async function assertFits() {
 try {
   await page.goto(`${base}/admin/map?mapId=${mapId}&stage=presentation`);
   await expect(angle).toHaveValue('0');
+  await openMapPanel(page, 'Căn chỉnh');
   await angle.fill('360');
   await angle.press('Enter');
   await expect(angle).toHaveValue('0');
   await expect(content).toHaveAttribute('transform', 'rotate(0 5 3)');
   await expect(content.locator('image')).toHaveCount(1);
+  await openMapPanel(page, 'Hiển thị');
   await expect(zoneToggle).toBeChecked();
   await expect(zonePolygons).toHaveCount(2);
   await expect(speedPolygon.locator('title')).toHaveText('Lối đi chậm · Khu vực giới hạn tốc độ');
@@ -305,7 +309,7 @@ try {
   await preview.uncheck();
 
   // Vertex drag uses the inverse content transform while retaining source units.
-  await page.locator('.mp-layers button').filter({ hasText: 'Mốc kiểm tra' }).click();
+  await selectMapObject(page, page.locator('.mp-layers button').filter({ hasText: 'Mốc kiểm tra' }));
   const markerGroup = content.locator(`[data-feature-id="${marker.id}"]`);
   const markerVertex = markerGroup.locator('circle').first();
   const markerStart = await point(7, 2), markerEnd = await point(7.4, 2.25);
@@ -316,7 +320,7 @@ try {
   // An older server may acknowledge a save while silently dropping rotation.
   ignoreRotation = true;
   await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Máy chủ chưa lưu được góc xoay');
+  await expect(page.getByRole('alert').filter({ hasText: 'Máy chủ chưa lưu được góc xoay' })).toBeVisible();
   await expect(angle).toHaveValue('-23.5');
   await expect(page.getByText('Có thay đổi chưa lưu', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Lưu nháp', exact: true })).toBeEnabled();
@@ -325,7 +329,7 @@ try {
   ignoreRotation = false;
   ignoreRoomLabel = true;
   await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Máy chủ chưa lưu được vị trí tên phòng');
+  await expect(page.getByRole('alert').filter({ hasText: 'Máy chủ chưa lưu được vị trí tên phòng' })).toBeVisible();
   assert.equal(writes.at(-1).body.expectedRevision, ignoredRevision);
   assert.deepEqual(await readAnchor(), positioned, 'A server that drops the label position leaves the draft available');
   const retryRevision = entry.revision;
@@ -353,19 +357,24 @@ try {
   assert.deepEqual(await readAnchor(), positioned, 'Reload keeps the label at the chosen position');
 
   // Published orientation remains a snapshot when later draft angle changes.
-  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await applyMapPresentation(page);
   await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
   const operationMapUrl = `/admin/live-operations?mapId=${mapId}#live-map`;
-  await expect(page.getByRole('link', { name: 'Xem ở Vận hành ↗' })).toHaveAttribute('href', operationMapUrl);
+  await page.locator('.mp-document-actions summary').click();
+  await expect(page.getByRole('link', { name: 'Xem bản đã áp dụng ↗' })).toHaveAttribute('href', operationMapUrl);
+  await page.locator('.mp-document-actions summary').click();
   assert.deepEqual(entry.published.features.find(f => f.id === roomId).labelPosition, savedRoom.labelPosition);
   await setAngle(-10);
   await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Đã lưu bản nháp' })).toBeVisible();
   await expect(page.getByText('Bản nháp chưa áp dụng', { exact: true })).toBeVisible();
+  await page.locator('.mp-document-actions summary').click();
   await expect(page.getByRole('link', { name: 'Xem bản đã áp dụng ↗' })).toHaveAttribute('href', operationMapUrl);
+  await page.locator('.mp-document-actions summary').click();
   assert.equal(entry.published.rotationDegrees, -23.5);
   assert.equal(entry.draft.rotationDegrees, -10);
   // Ctrl+S must commit a pending numeric angle before saving the document.
+  await openMapPanel(page, 'Căn chỉnh');
   await angle.fill('-24.7');
   await angle.press('Control+s');
   await expect.poll(() => entry.draft.rotationDegrees).toBe(-24.7);
@@ -373,6 +382,7 @@ try {
   assert.equal(entry.published.rotationDegrees, -23.5);
 
   // Coarse/fine turns, undo/redo and fit after 90-degree turns.
+  await openMapPanel(page, 'Căn chỉnh');
   await page.getByRole('button', { name: 'Về 0°', exact: true }).click();
   await expect(angle).toHaveValue('0');
   const slider = page.getByRole('slider', { name: 'Thanh trượt xoay bản đồ', exact: true });
@@ -387,6 +397,7 @@ try {
   await expect(angle).toHaveValue('0');
   await page.getByRole('button', { name: '↷ Làm lại', exact: true }).click();
   await expect.poll(async () => Number(await angle.inputValue())).toBe(gestureAngle);
+  await openMapPanel(page, 'Căn chỉnh');
   await page.getByRole('button', { name: 'Về 0°', exact: true }).click();
   await expect(angle).toHaveValue('0');
   await page.getByRole('button', { name: 'Xoay phải 90 độ', exact: true }).click();
@@ -404,6 +415,7 @@ try {
   await expect(angle).toHaveValue('0');
 
   // Two points on a wall bring the closest axis into alignment.
+  await openMapPanel(page, 'Căn chỉnh');
   await page.getByRole('button', { name: 'Căn theo tường', exact: true }).click();
   const wallA = await point(2, 4.5), wallB = await point(8, 2.5);
   await page.mouse.click(wallA.x, wallA.y); await page.mouse.click(wallB.x, wallB.y);
@@ -452,7 +464,7 @@ try {
   await expect(zonePolygons).toHaveCount(2);
   await expect(content.locator('image')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await applyMapPresentation(page);
   await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
   assert.equal(entry.published.rotationDegrees, -18.5);
   assert.deepEqual(entry.published.features, []);
@@ -460,17 +472,18 @@ try {
   await expect(angle).toHaveValue('-18.5');
   await expect(content.locator('image')).toHaveCount(1);
   await assertFits();
+  await openMapPanel(page, 'Căn chỉnh');
   await page.getByRole('button', { name: 'Về 0°', exact: true }).click();
   await expect(angle).toHaveValue('0');
   await expect(page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await applyMapPresentation(page);
   await expect.poll(() => entry.published.rotationDegrees).toBe(0);
   assert.deepEqual(entry.published.features, []);
   zonesUnavailable = true;
   await page.reload();
   await expect(angle).toHaveValue('0');
   await expect(content.locator('image')).toHaveCount(1);
-  await expect(page.getByRole('alert')).toContainText('Không tải được các vùng');
+  await expect(page.getByRole('alert').filter({ hasText: 'Không tải được các vùng' })).toBeVisible();
   await setAngle(12);
   zonesUnavailable = false;
   await page.getByRole('button', { name: 'Tải lại vùng', exact: true }).click();
@@ -481,7 +494,7 @@ try {
   entry = { ...entry, draft: { ...entry.draft, features: [savedRoom] }, published: null, publishedRevision: null };
   await page.reload();
   const roomRow = page.locator('.mp-layers button').filter({ hasText: savedRoom.label });
-  await roomRow.click();
+  await selectMapObject(page, roomRow);
   const roomDestination = page.getByLabel(/Điểm đến của phòng/);
   const groupValue = `group:${roomGroup.endpointGroupId}`;
   await expect(roomDestination.locator(`option[value="${groupValue}"]`)).toHaveText('Nhóm điểm phòng khám · 2 điểm');
@@ -493,13 +506,13 @@ try {
   assert.equal(entry.draft.features[0].endpointId, null);
   assert.equal(entry.draft.features[0].endpointGroupId, roomGroup.endpointGroupId);
   await page.reload();
-  await roomRow.click();
+  await selectMapObject(page, roomRow);
   await expect(roomDestination).toHaveValue(groupValue);
-  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await applyMapPresentation(page);
   await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
   assert.equal(entry.published.features[0].endpointGroupId, roomGroup.endpointGroupId);
   await roomDestination.selectOption(endpointId);
-  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await applyMapPresentation(page);
   await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
   assert.equal(entry.published.features[0].endpointId, endpointId);
   assert.equal(entry.published.features[0].endpointGroupId, null);
@@ -508,38 +521,38 @@ try {
   ignoreRoomGroup = true;
   entry = { ...entry, draft: { ...entry.draft, features: [structuredClone(savedRoom)] }, published: null, publishedRevision: null };
   await page.reload();
-  await roomRow.click();
+  await selectMapObject(page, roomRow);
   await roomDestination.selectOption(groupValue);
   assert.equal(roomWrites.length, 0);
   rejectRoomUpdate = true;
-  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Đã áp dụng bản đồ. Chưa lưu được nhóm điểm của phòng.');
+  await applyMapPresentation(page);
+  await expect(page.getByRole('alert').filter({ hasText: 'Đã áp dụng bản đồ. Chưa lưu được nhóm điểm của phòng.' })).toBeVisible();
   assert.equal(entry.published.features[0].roomId, legacyRoomId);
   assert.equal(entry.published.features[0].endpointId, endpointId);
   assert.equal(entry.published.features[0].endpointGroupId, undefined);
   assert.equal(legacyRoom.defaultEndpointGroupId, null);
   await page.reload();
-  await roomRow.click();
+  await selectMapObject(page, roomRow);
   await expect(roomDestination).toHaveValue(groupValue);
   await expect(page.getByText('Có thay đổi chưa lưu', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await applyMapPresentation(page);
   await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
   assert.equal(legacyRoomCreations, 1);
   assert.equal(legacyRoom.defaultEndpointGroupId, roomGroup.endpointGroupId);
   assert.deepEqual(roomWrites.map(body => body.defaultEndpointGroupId), [roomGroup.endpointGroupId, roomGroup.endpointGroupId]);
   await page.reload();
-  await roomRow.click();
+  await selectMapObject(page, roomRow);
   await expect(roomDestination).toHaveValue(groupValue);
   await roomDestination.selectOption(endpointId);
-  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await applyMapPresentation(page);
   await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
   assert.equal(legacyRoom.defaultEndpointGroupId, null);
   await roomDestination.selectOption(groupValue);
   await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Lựa chọn nhóm được giữ trong tab này');
+  await expect(page.getByRole('status').filter({ hasText: 'Lựa chọn nhóm được giữ trong tab này' })).toBeVisible();
   assert.equal(legacyRoom.defaultEndpointGroupId, null);
   await page.reload();
-  await roomRow.click();
+  await selectMapObject(page, roomRow);
   await expect(roomDestination).toHaveValue(groupValue);
 
   // Select an existing unscoped pair before the room exists. A conflict must be caught before publishing.
@@ -549,43 +562,42 @@ try {
   entry = { ...entry, revision: entry.revision + 1, draft: { ...entry.draft, features: [structuredClone(savedRoom)] }, published: null, publishedRevision: null };
   otherRoom = { roomId: 'other-room', roomName: 'Phòng khác', roomCode: 'OTHER_ROOM', floorId, active: true, defaultEndpointGroupId: roomGroup.endpointGroupId };
   await page.reload();
-  await roomRow.click();
+  await selectMapObject(page, roomRow);
   await roomDestination.selectOption(groupValue);
   const bindPair = page.getByRole('checkbox', { name: 'Gắn nhóm và hai điểm vào phòng khi áp dụng' });
-  const apply = page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true });
-  await expect(bindPair).toBeChecked();
+    await expect(bindPair).toBeChecked();
   const beforeConflict = writes.length;
-  await apply.click();
-  await expect(page.getByRole('alert')).toContainText('đang là nhóm mặc định của phòng khác');
+  await applyMapPresentation(page);
+  await expect(page.getByRole('alert').filter({ hasText: 'đang là nhóm mặc định của phòng khác' })).toBeVisible();
   assert.equal(writes.length, beforeConflict);
   assert.deepEqual(bindingWrites, []);
 
   otherRoom = null;
   await page.reload();
-  await roomRow.click();
+  await selectMapObject(page, roomRow);
   await roomDestination.selectOption(groupValue);
   await expect(page.locator('.mp-room-pair')).toContainText('Điểm chính');
   await expect(page.locator('.mp-room-pair')).toContainText('Điểm dự phòng');
   await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Lựa chọn nhóm được giữ trong tab này');
+  await expect(page.getByRole('status').filter({ hasText: 'Lựa chọn nhóm được giữ trong tab này' })).toBeVisible();
   assert.equal(legacyRoom, null);
   assert.deepEqual(bindingWrites, []);
   await page.reload();
-  await roomRow.click();
+  await selectMapObject(page, roomRow);
   await expect(roomDestination).toHaveValue(groupValue);
   await expect(bindPair).toBeChecked();
 
   rejectGroupBinding = true;
-  await apply.click();
-  await expect(page.getByRole('alert')).toContainText('Group binding unavailable');
+  await applyMapPresentation(page);
+  await expect(page.getByRole('alert').filter({ hasText: 'Group binding unavailable' })).toBeVisible();
   assert.equal(legacyRoomCreations, 1);
   assert.equal(legacyRoom.defaultEndpointGroupId, null);
   assert.deepEqual(bindingWrites, ['endpoint', 'group']);
   const beforeRetry = writes.length;
   await page.reload();
-  await roomRow.click();
+  await selectMapObject(page, roomRow);
   await expect(bindPair).toBeChecked();
-  await apply.click();
+  await applyMapPresentation(page);
   await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
   assert.equal(writes.length, beforeRetry, 'Retry completes the binding using the published room');
   assert.equal(legacyRoomCreations, 1);
@@ -594,7 +606,7 @@ try {
   assert.equal(roomGroup.roomId, legacyRoomId);
   assert.equal(fallbackRoomId, legacyRoomId);
   await page.reload();
-  await roomRow.click();
+  await selectMapObject(page, roomRow);
   await expect(roomDestination).toHaveValue(groupValue);
   await expect(bindPair).toHaveCount(0);
 

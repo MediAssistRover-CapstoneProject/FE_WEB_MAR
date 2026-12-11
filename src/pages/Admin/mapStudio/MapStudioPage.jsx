@@ -63,11 +63,24 @@ export default function MapStudioPage({initialStage='scan'}) {
     <SavedMapLibrary onOpen={openMap} onDeleted={mapDeleted} initialMapId={mapId}/>
   </section>;
 
+  const stages = <WorkspaceTabs label={vi('Map Studio stages')} active={stage} onSelect={switchStage}
+    items={workflow.map(([id,label],i)=>({id,label:`${i+1}. ${vi(label)}`}))}/>;
+  if (stage === 'presentation') {
+    const stageNavigation = <div className="mp-stage-navigation">
+      {stages}
+      <Button onClick={openLibrary}>← Thư viện bản đồ</Button>
+    </div>;
+    return <section className="ls-studio ls-presentation-studio">
+      <MapPresentationEditor key={mapId} mapId={mapId} onOpenLibrary={openLibrary}
+        onDirtyChange={setPresentationDirty} stageNavigation={stageNavigation}/>
+    </section>;
+  }
+
   return <section className={'ls-studio' + (stage === 'scan' ? ' ls-scan-studio' : '')}>
     <header className="ls-heading">
       <div>
         <h2>{stage==='scan'?'Quét bản đồ':vi(workflow[index][1])}</h2>
-        <p>{stage==='scan'?'Quét không gian để tạo bản đồ cho robot.':stage==='zone'?'Thiết lập vùng di chuyển trên bản đồ đã chọn.':stage==='presentation'?'Chỉnh map thô thành bản đồ dễ đọc, thêm phòng, tường và nhãn.':'Đặt vị trí và hướng đến của robot trên bản đồ.'}</p>
+        <p>{stage==='scan'?'Quét không gian để tạo bản đồ cho robot.':stage==='zone'?'Thiết lập vùng di chuyển trên bản đồ đã chọn.':'Đặt vị trí và hướng đến của robot trên bản đồ.'}</p>
       </div>
       <div className="ls-actions">
         <Button onClick={openLibrary}>← Thư viện bản đồ</Button>
@@ -75,12 +88,10 @@ export default function MapStudioPage({initialStage='scan'}) {
         {stage==='zone'&&<Button onClick={()=>switchStage('endpoint')}>Tiếp tục: Điểm đích →</Button>}
       </div>
     </header>
-    <div className="ls-stage-nav"><WorkspaceTabs label={vi('Map Studio stages')} active={stage} onSelect={switchStage}
-      items={workflow.map(([id,label],i)=>({id,label:`${i+1}. ${vi(label)}`}))}/></div>
+    <div className="ls-stage-nav">{stages}</div>
     {copyNotice&&<p className="ls-notice" role="status">{copyNotice}</p>}
     {stage==='scan'
       ? <LiveMapping embedded onMapSaved={id=>openMap(id,'zone')}/>
-      : stage==='presentation' ? <MapPresentationEditor key={mapId} mapId={mapId} onOpenLibrary={openLibrary} onDirtyChange={setPresentationDirty}/>
       : <FacilityCatalogEditor key={mapId||'catalog'} stage={stage} initialMapId={mapId} onMapChange={setMapId}
         endpointTab={params.get('endpointTab') === 'group' ? 'group' : 'point'} onEndpointTabChange={selectEndpointTab}
         onOpenLibrary={()=>setShowLibrary(true)} onMapCopied={id=>{setCopyNotice('Đã mở bản đồ tương thích dẫn đường. BE giữ nguyên bản gốc và sao chép điểm đích; kiểm tra lại vùng, nhóm điểm và liên kết phòng trên bản này trước khi kích hoạt.');openMap(id,'zone');}}/>}

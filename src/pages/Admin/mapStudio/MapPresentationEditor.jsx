@@ -28,6 +28,22 @@ import './mapPresentation.css';
 const arrowSteps = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const samePosition = (a, b) => !!a && !!b && Math.hypot(a.x - b.x, a.y - b.y) < 1e-8;
 
+function roomPublishIssues(features, groups) {
+  const missingFields = [];
+  const invalidGroups = [];
+  for (const feature of features) {
+    const name = feature.roomName || feature.label || 'chưa đặt tên';
+    if (feature.type === 'ROOM' && ((!feature.endpointId && !feature.endpointGroupId) ||
+      !feature.roomCode?.trim() || !(feature.roomName || feature.label)?.trim() || !feature.roomType?.trim())) {
+      missingFields.push({ id: feature.id, message: `Phòng "${name}" cần đủ mã phòng, tên, loại phòng và một điểm hoặc nhóm điểm trước khi áp dụng.` });
+    } else if (feature.endpointGroupId && !groups.some(group =>
+      group.endpointGroupId === feature.endpointGroupId && groupMatchesRoom(group, feature.roomId))) {
+      invalidGroups.push({ id: feature.id, message: `Kiểm tra lại nhóm điểm của phòng "${name}" trước khi áp dụng.` });
+    }
+  }
+  return [...missingFields, ...invalidGroups];
+}
+
 function reshapeFeature(feature, points, offset) {
   const next = { ...feature, points };
   if (feature.type === 'ROOM' && feature.labelPosition) {
@@ -60,8 +76,9 @@ function constrainLabel(target, previous, points, corners) {
   return inside;
 }
 
-export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyChange }) {
+export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyChange, stageNavigation }) {
   const [entry, setEntry] = useState(null), [document, setDocument] = useState(null), [saved, setSaved] = useState('');
+  const [mapName, setMapName] = useState('');
   const [zoneCatalog, setZoneCatalog] = useState({ rows: [], failed: false });
   const [zoneRetry, setZoneRetry] = useState(0);
   const [targetCatalog, setTargetCatalog] = useState({ groups: [], members: [], failed: false });
@@ -129,7 +146,9 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     Promise.all([mapPresentationApi.get(mapId, controller.signal), allFacilityPages(facilityApi.listEndpoints), allFacilityPages(params => facilityApi.listRooms({ ...params, ...(getSession()?.account?.role === 'ADMIN' ? { includeDeleted: true } : {}) })), allFacilityPages(facilityApi.listMaps), loadRoomGroupCatalog(controller.signal)]).then(([value, rows, roomRows, maps, targets]) => {
       if (controller.signal.aborted) return;
       const mapEndpoints = rows.filter(e => e.mapId === mapId);
-      const floorId = maps.find(map => map.mapId === mapId)?.floorId;
+      const map = maps.find(value => value.mapId === mapId);
+      const floorId = map?.floorId;
+      setMapName(map?.mapName || '');
       roomFloorId.current = floorId; setCatalogStale(false);
       const mapRooms = roomRows.filter(room => !floorId || room.floorId === floorId);
       roomCatalog.current = roomRows;
@@ -447,12 +466,8 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
       const fallbacks = roomFallbackSelections(snapshot);
       const hasFallbacks = Object.keys(fallbacks).length > 0;
       if (name === 'publish') {
-        const incomplete = snapshot.features.find(feature => feature.type === 'ROOM' && ((!feature.endpointId && !feature.endpointGroupId)
-          || !feature.roomCode?.trim() || !(feature.roomName || feature.label)?.trim() || !feature.roomType?.trim()));
-        if (incomplete) throw Error(`Phòng "${incomplete.roomName || incomplete.label || 'chưa đặt tên'}" cần đủ mã phòng, tên, loại phòng và một điểm hoặc nhóm điểm trước khi áp dụng.`);
-        const invalidGroup = snapshot.features.find(feature => feature.endpointGroupId && !destinationGroups.some(group =>
-          group.endpointGroupId === feature.endpointGroupId && groupMatchesRoom(group, feature.roomId)));
-        if (invalidGroup) throw Error(`Kiểm tra lại nhóm điểm của phòng "${invalidGroup.roomName || invalidGroup.label}" trước khi áp dụng.`);
+        const [issue] = roomPublishIssues(snapshot.features, destinationGroups);
+        if (issue) throw Error(issue.message);
         if (hasFallbacks) roomFallbackBindings(snapshot, fallbacks, { groups: destinationGroups, rooms: roomCatalog.current, endpoints });
       }
       let value = entry;
@@ -653,11 +668,12 @@ export default function MapPresentationEditor({ mapId, onOpenLibrary, onDirtyCha
     window.addEventListener('keydown', keydown); window.addEventListener('keyup', keyup); window.addEventListener('blur', blur);
     return () => { window.removeEventListener('keydown', keydown); window.removeEventListener('keyup', keyup); window.removeEventListener('blur', blur); };
   }, [entry, document, busy, preview, history, future, selectedId, tool, points, snapEnabled, spacePanning]);
-  if (!mapId) return <div className="mp-empty"><h3>Chọn bản đồ đã quét</h3><p>Mở một bản đồ trong thư viện để chỉnh giao diện bản đồ.</p><button className="ls-btn primary" onClick={onOpenLibrary}>Chọn bản đồ</button></div>;
-  if (loading) return <p role="status">Đang tải bản đồ và bản vẽ…</p>;
-  if (!entry || !document) return <div className="mp-empty" role="alert"><p>{error}</p><button className="ls-btn" onClick={discardReload}>Tải lại</button></div>;
+  if (!mapId) return <>{stageNavigation}<div className="mp-empty"><h3>Chọn bản đồ đã quét</h3><p>Mở một bản đồ trong thư viện để chỉnh giao diện bản đồ.</p><button className="ls-btn primary" onClick={onOpenLibrary}>Chọn bản đồ</button></div></>;
+  if (loading) return <>{stageNavigation}<p role="status">Đang tải bản đồ và bản vẽ…</p></>;
+  if (!entry || !document) return <>{stageNavigation}<div className="mp-empty" role="alert"><p>{error}</p><button className="ls-btn" onClick={discardReload}>Tải lại</button></div></>;
   const locked = busy || entry.sourceChanged;
   return <MapPresentationWorkspace {...{
+    mapName, stageNavigation, publishIssues: roomPublishIssues(document.features, destinationGroups),
     entry, document, selected, selectedId, setSelectedId, tool, setTool, points, setPoints,
     busy, saving, dirty, locked, preview, setPreview, opacity, setOpacity, endpoints, rooms, imageUrl: displayImage.url, imageError,
     destinationGroups, groupsLoadFailed: targetCatalog.failed, retryGroups: () => refreshRoomGroups.current?.(),

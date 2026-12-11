@@ -1,3 +1,4 @@
+import { applyMapPresentation, selectMapObject } from './fixtures/map-presentation-controls.mjs';
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 
@@ -65,7 +66,7 @@ try {
   assert.equal(writes.length, 0);
 
   // A label can include "Cửa". Saving its edit preserves hidden features.
-  await layers.filter({ hasText: lobbyLabel.label }).click();
+  await selectMapObject(page, layers.filter({ hasText: lobbyLabel.label }));
   const renamed = 'Cửa tiếp đón chính';
   await page.getByLabel('Tên hiển thị', { exact: true }).fill(renamed);
   await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
@@ -78,7 +79,7 @@ try {
   await page.getByRole('checkbox', { name: 'Xem bản đẹp' }).check();
   await expect(content.getByText(renamed, { exact: true })).toBeVisible();
   await expectLegacyShapesHidden();
-  await page.getByRole('button', { name: 'Áp dụng bản đồ', exact: true }).click();
+  await applyMapPresentation(page);
   await expect(page.getByRole('status').filter({ hasText: 'Đã áp dụng' })).toBeVisible();
   assert.deepEqual(entry.published.features, entry.draft.features);
   await page.reload();
