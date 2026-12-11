@@ -7,14 +7,22 @@
   width: 248px;
   padding: 24px 12px 12px;
   overflow: hidden;
-  background: #fff;
-  border-right: 1px solid #e5eaf2;
+  background: #f8fcff;
+  border-right: 1px solid var(--mar-line);
   color: #334155;
   font-family: Inter, Arial, sans-serif;
 }
-.app .workspace { margin-left: 248px; width: calc(100% - 248px); }
-.app .topbar { height: auto; min-height: 64px; padding-block: 8px; gap: 12px; }
-.app .topbar h1 { min-width: 0; overflow-wrap: anywhere; }
+.app .workspace { margin-left: 248px; width: calc(100% - 248px); background: var(--mar-page); }
+.app .workspace > .topbar {
+  height: auto;
+  min-height: 64px;
+  padding-block: 8px;
+  gap: 12px;
+  color: var(--mar-ink);
+  background: var(--mar-chrome);
+  border-bottom: 1px solid var(--mar-line);
+}
+.app .topbar h1 { min-width: 0; overflow-wrap: anywhere; color: inherit; }
 .workflows-screen .workflows-main { margin-left: 248px; }
 .sidebar.mediassist-sidebar button {
   margin: 0;
@@ -107,10 +115,10 @@
 }
 .sidebar.mediassist-sidebar .sidebar-group-label { flex: 1; min-width: 0; }
 .sidebar.mediassist-sidebar .sidebar-group-toggle > .sidebar-icon { color: #7c8ba1; }
-.sidebar.mediassist-sidebar .sidebar-group-toggle:hover { background: #f5f8fc; color: #172b4d; }
+.sidebar.mediassist-sidebar .sidebar-group-toggle:hover { background: var(--mar-chrome); color: var(--mar-ink); }
 .sidebar.mediassist-sidebar .current-group > h3 .sidebar-group-toggle {
-  background: #f5f8fe;
-  color: #2563eb;
+  background: var(--mar-chrome);
+  color: var(--mar-accent);
   font-weight: 650;
 }
 .sidebar.mediassist-sidebar .current-group > h3 .sidebar-group-toggle > .sidebar-icon { color: #2f80ff; }
@@ -150,10 +158,10 @@
   color: #64748b;
   background: transparent;
 }
-.sidebar.mediassist-sidebar .nav-item:hover { background: #f5f8fc; color: #1d4ed8; }
+.sidebar.mediassist-sidebar .nav-item:hover { background: var(--mar-chrome); color: var(--mar-accent); }
 .sidebar.mediassist-sidebar .nav-item.active {
-  background: #eaf2ff;
-  color: #1d62d9;
+  background: var(--mar-selected);
+  color: var(--mar-accent);
   font-weight: 600;
 }
 .sidebar.mediassist-sidebar .nav-item.active::before {

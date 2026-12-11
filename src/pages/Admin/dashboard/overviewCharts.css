@@ -1,0 +1,112 @@
+.mo-chart {
+  --mo-chart-ink: var(--mar-ink);
+  --mo-chart-muted: #566b7c;
+  --mo-chart-completed: #287cae;
+  --mo-chart-remainder: #d1e4f1;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.mo-chart .mo-chart-state {
+  margin: 24px 0;
+  color: var(--mo-chart-muted);
+  font-size: 14px;
+}
+
+.mo-chart .mo-chart-error { color: #a34227; }
+.mo-chart .mo-bars { margin: 22px 0 9px; }
+.mo-chart .mo-bars ul,
+.mo-chart .mo-rate-legend { list-style: none; margin: 0; padding: 0; }
+
+.mo-chart .mo-bars li {
+  display: grid;
+  grid-template-columns: minmax(82px, .52fr) minmax(24px, 1fr) max-content;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--mo-chart-ink);
+}
+
+.mo-chart .mo-bar-label { overflow-wrap: anywhere; }
+.mo-chart .mo-bars b { font-size: 12px; font-variant-numeric: tabular-nums; }
+.mo-chart .mo-bar-track {
+  display: block;
+  height: 16px;
+  border-radius: 0 4px 4px 0;
+  background: #f0f4fb;
+}
+.mo-chart .mo-bar-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #3978da;
+}
+.mo-chart .mo-bars[data-kind="alerts"] .mo-bar-track { background: #f8f3ea; }
+.mo-chart .mo-bars[data-kind="alerts"] .mo-bar-track i { background: #b67526; }
+
+.mo-chart .mo-performance-body {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: clamp(14px, 6cqw, 40px);
+  padding: 18px 0 8px;
+  min-height: 180px;
+}
+
+.mo-chart .mo-rate-ring {
+  display: grid;
+  place-items: center;
+  flex: 0 1 160px;
+  min-width: 0;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: conic-gradient(var(--mo-chart-completed) 0 var(--mo-completed), var(--mo-chart-remainder) var(--mo-completed) 100%);
+}
+.mo-chart .mo-rate-ring.mo-rate-unknown { background: #e7edf1; }
+.mo-chart .mo-rate-ring strong {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 77%;
+  aspect-ratio: 1;
+  background: #fff;
+  color: var(--mo-chart-ink);
+  font-size: clamp(18px, 6.5cqw, 31px);
+  font-weight: 700;
+  letter-spacing: -.045em;
+  font-variant-numeric: tabular-nums;
+}
+.mo-chart .mo-rate-info {
+  min-width: 84px;
+  flex: 0 1 148px;
+  display: grid;
+  gap: 4px;
+  color: var(--mo-chart-muted);
+  font-size: 13px;
+}
+.mo-chart .mo-rate-info > strong {
+  font-size: clamp(28px, 8.5cqw, 41px);
+  line-height: 1.1;
+  color: var(--mo-chart-ink);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.05em;
+}
+.mo-chart .mo-rate-legend { margin-top: 12px; display: grid; gap: 5px; font-size: 12px; }
+.mo-chart .mo-rate-legend li { display: flex; align-items: center; gap: 7px; }
+.mo-chart .mo-rate-legend li::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--mo-chart-completed);
+}
+.mo-chart .mo-rate-legend li + li::before { background: var(--mo-chart-remainder); }
+
+@container (max-width: 320px) {
+  .mo-chart .mo-bars li { grid-template-columns: minmax(68px, .78fr) minmax(20px, 1fr) max-content; gap: 6px; }
+  .mo-chart .mo-performance-body { min-height: 140px; gap: 12px; }
+  .mo-chart .mo-rate-info { flex-basis: 110px; }
+}

@@ -3,16 +3,16 @@
   --sky-2: #087f99;
   --teal: #087d8d;
   --violet: #3a6bb0;
-  --card: linear-gradient(155deg,#e8f5ff,#cfe8ff);
-  --line: #bdd9ed;
-  --text: #0f2a4a;
+  --card: #fff;
+  --line: var(--mar-line);
+  --text: var(--mar-ink);
   --muted: #4e6c87;
   position: relative;
   isolation: isolate;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  background: radial-gradient(1100px 650px at 78% 38%,#d3edf9 0%,transparent 65%),linear-gradient(150deg,#edf7ff 0%,#dcefff 55%,#e7f7ff 100%);
+  background: radial-gradient(1100px 650px at 78% 38%,var(--mar-selected),transparent 65%),var(--mar-page);
   color: var(--text);
   font-family: 'Be Vietnam Pro',Inter,ui-sans-serif,system-ui,sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -77,7 +77,7 @@
   gap: 16px;
   border: 1px solid var(--line);
   border-radius: 18px;
-  background: #ffffffc9;
+  background: var(--mar-chrome);
   backdrop-filter: blur(16px);
   box-shadow: 0 18px 40px -22px #286b9d30;
 }
@@ -355,8 +355,8 @@
 }
 
 .auth-home:hover {
-  background: #e1f0fc;
-  color: #174d78;
+  background: var(--mar-selected);
+  color: var(--mar-accent);
   transform: translateX(-2px);
 }
 
@@ -455,7 +455,7 @@
   width: 100%;
   border: 0;
   border-radius: 14px;
-  background: linear-gradient(135deg,#1675c5,#087f99);
+  background: linear-gradient(135deg,var(--mar-accent),#087684);
   background-size: 180% 180%;
   box-shadow: 0 12px 28px -8px #1675c570,inset 0 1px 0 #ffffff55;
   color: #fff;

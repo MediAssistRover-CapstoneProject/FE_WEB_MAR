@@ -5,9 +5,15 @@ html { min-width: 320px; }
 body { margin: 0; }
 
 :root {
+  --mar-page: #f0f7ff;
+  --mar-chrome: #e6f2ff;
+  --mar-selected: #d6eaff;
+  --mar-ink: #183650;
+  --mar-accent: #216597;
+  --mar-line: #ccdfef;
   font-family: 'DM Sans', Arial, sans-serif;
-  color: #0f172a;
-  background: #f7f9fc;
+  color: var(--mar-ink);
+  background: var(--mar-page);
 }
 
 button {

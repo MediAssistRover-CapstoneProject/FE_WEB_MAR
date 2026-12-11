@@ -3,97 +3,186 @@ import { Link } from 'react-router-dom';
 import { getSession } from '../../../shared/session/session.js';
 import { callBackend } from '../../../shared/api/contractRequest.js';
 import { recordTitle, recordTimestamp, statusTone } from '../../../features/admin/workspace/workspaceCatalog.js';
-import { notificationLabels, restrictedAlertType, restrictedAlertsUrl } from '../../../features/monitoring/monitoringModel.js';
+import { alertStates, notificationLabels, severityLabels, restrictedAlertType, restrictedAlertsUrl } from '../../../features/monitoring/monitoringModel.js';
+import { statusInfo } from '../../../features/operations/liveOperations.js';
 import { useMonitoringData } from '../../../features/monitoring/useMonitoringData.js';
+import RobotIllustration from '../../../shared/ui/RobotIllustration.jsx';
+import OperationsIcon from '../liveOperations/OperationsIcon.jsx';
 import { displayValue } from '../resources/RecordDetails.jsx';
+import { ActivitySwitch, DistributionChart, PerformanceChart } from './OverviewCharts.jsx';
 import '../resources/resources.css';
-import './dashboard.css';
 import '../resources/presentation.css';
+import './dashboard.css';
 
 const sources = [
-  { id: 'robots', title: 'Robot', path: '/api/v1/robots', screen: 'Robot Status', link: 'Xem tất cả robot', empty: 'Chưa có robot nào.' },
-  { id: 'jobs', title: 'Công việc gần đây', path: '/api/v1/jobs', screen: 'Live Operations', link: 'Xem công việc', empty: 'Chưa có công việc gần đây.' },
-  { id: 'alerts', title: 'Cảnh báo', path: '/api/v1/alerts', screen: 'Alerts', link: 'Xem cảnh báo', empty: 'Không có cảnh báo nào.' },
+  { id: 'robots', path: '/api/v1/robots' },
+  { id: 'jobs', path: '/api/v1/jobs' },
+  { id: 'alerts', path: '/api/v1/alerts' },
 ];
+const dateFormat = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'full' });
 
-const metrics = [
-  { key: 'succeededJobs', label: 'Công việc thành công', symbol: '✓', tone: 'success' },
-  { key: 'jobCompletionRatePercent', label: 'Tỷ lệ hoàn tất', symbol: '%', tone: 'primary', percent: true },
-  { key: 'openAlerts', label: 'Cảnh báo đang mở', symbol: '!', tone: 'warning' },
-  { key: 'activeEmergencyIncidents', label: 'Sự cố đang xử lý', symbol: '+', tone: 'danger' },
-];
+function firstRows(result) {
+  const rows = Array.isArray(result) ? result : result?.content;
+  return Array.isArray(rows) ? rows.slice(0, 5) : [];
+}
+
+async function loadJobs(result, admin, signal) {
+  const rows = firstRows(result);
+  const ids = [...new Set(rows.filter(row => !row.workflowName || !row.serviceType).map(row => row.workflowId).filter(Boolean))];
+  const endpoint = admin ? 'GET /api/v1/admin/workflows/{id}' : 'GET /api/v1/workflows/published/{id}';
+  const workflows = new Map(await Promise.all(ids.map(async id => {
+    try {
+      const detail = await callBackend(endpoint, { path: { id } }, { signal });
+      return [id, detail?.workflow || detail];
+    } catch {
+      return [id, undefined];
+    }
+  })));
+  return rows.map(row => ({
+    ...row,
+    workflowName: row.workflowName || workflows.get(row.workflowId)?.workflowName,
+    serviceType: row.serviceType || workflows.get(row.workflowId)?.serviceType,
+  }));
+}
+
+function countLabel(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString('vi-VN') : '—';
+}
+
+const robotLabel = robot => robot.robotName || robot.robotCode || recordTitle(robot);
+const robotStates = {
+  OFFLINE: 'Ngoại tuyến', ONLINE: 'Trực tuyến', STARTING: 'Đang khởi động',
+  IDLE: 'Sẵn sàng', BUSY: 'Đang bận', EMERGENCY_STOP: 'Dừng khẩn cấp',
+  ERROR: 'Có lỗi', MAINTENANCE: 'Đang bảo trì', RETIRED: 'Ngừng hoạt động',
+};
+
+function RobotCard({ robots, loading, error, to }) {
+  const [selectedId, setSelectedId] = useState('');
+  const robot = robots.find(item => item.robotId === selectedId) || robots[0];
+  const battery = robot?.batteryPercent;
+  const hasBattery = Number.isFinite(battery) && battery >= 0 && battery <= 100;
+
+  return <article className="mo-hero" aria-label="Trạng thái robot">
+    <div className="mo-hero-copy">
+      <p className="mo-kicker"><OperationsIcon name="robot" /> Trạng thái robot</p>
+      {robot ? <>
+        {robots.length > 1
+          ? <select className="mo-picker" aria-label="Chọn robot" value={robot.robotId} onChange={event => setSelectedId(event.target.value)}>
+              {robots.map(item => <option key={item.robotId} value={item.robotId}>{robotLabel(item)}</option>)}
+            </select>
+          : <h3 className="mo-robot-name">{robotLabel(robot)}</h3>}
+        {robot.model && <small className="mo-model">{robot.model}</small>}
+        <span className="mo-status" data-tone={statusTone(robot.status)}>{robotStates[robot.status] || robot.status || 'Chưa rõ trạng thái'}</span>
+        <div className="mo-battery"><span>Pin ghi nhận gần nhất</span><strong>{hasBattery ? `${battery.toLocaleString('vi-VN')}%` : '—'}</strong></div>
+        {hasBattery && <div className="mo-track" aria-hidden="true"><i style={{ width: `${battery}%` }} /></div>}
+      </> : <p className="mo-message" role={error ? 'alert' : 'status'}>{error || (loading ? 'Đang tải robot…' : 'Chưa có robot nào.')}</p>}
+      <Link className="mo-hero-link" to={to}>Xem tất cả robot <span aria-hidden="true">→</span></Link>
+    </div>
+    <div className="mo-hardware">
+      <RobotIllustration alt="Robot MediAssistRover" />
+    </div>
+  </article>;
+}
+
+function AlertSummary({ overview, restricted }) {
+  const count = restricted.value?.totalElements;
+  const hasCount = !restricted.stale && Number.isSafeInteger(count) && count >= 0;
+  const unavailable = restricted.error || restricted.receivedAt;
+  return <article className="mo-card mo-alerts" aria-label="Cảnh báo và sự cố">
+    <header className="mo-card-head"><h3><OperationsIcon name="alert" /> Cảnh báo &amp; sự cố</h3></header>
+    <div className="mo-alert-count"><strong>{countLabel(overview?.openAlerts)}</strong><span>Cảnh báo đang mở</span></div>
+    <div className="mo-totals">
+      <Link to={restrictedAlertsUrl()} className={hasCount && count > 0 ? 'has-alerts' : undefined}>
+        {hasCount ? <strong>{countLabel(count)}</strong> : <span>{unavailable ? 'Chưa tải được số lượng' : 'Đang tải…'}</span>}
+        <span>Cảnh báo vùng cấm đang mở <span aria-hidden="true">↗</span></span>
+      </Link>
+      <div><strong>{countLabel(overview?.activeEmergencyIncidents)}</strong><span>Sự cố đang xử lý</span></div>
+    </div>
+  </article>;
+}
+
+function RecentActivity({ kind, rows, loading, error, onKindChange, pathForScreen }) {
+  const jobs = kind === 'jobs';
+  const category = jobs ? 'Công việc' : 'Cảnh báo';
+  return <section id="overview-history" className="mo-card mo-history" aria-label="Hoạt động gần đây">
+    <header className="mo-card-head">
+      <div><h3>Hoạt động gần đây</h3>
+        {!loading && !error && <p>{rows.length} {jobs ? 'công việc' : 'cảnh báo'} gần nhất</p>}
+      </div>
+      <ActivitySwitch kind={kind} onKindChange={onKindChange} />
+    </header>
+    {error || loading || !rows.length
+      ? <p className="mo-message" role={error ? 'alert' : 'status'}>{error || (loading ? 'Đang tải hoạt động…' : `Chưa có ${jobs ? 'công việc' : 'cảnh báo'} nào.`)}</p>
+      : <table className="be-dashboard-list mo-table" aria-label={`${category} gần đây`}>
+          <thead><tr><th scope="col">{category}</th><th scope="col">Trạng thái</th><th scope="col">Thời điểm</th></tr></thead>
+          <tbody>{rows.map((row, index) => {
+            const title = jobs ? recordTitle(row) : row.message || notificationLabels[row.notificationType] || recordTitle(row);
+            const status = row.status || row.severity;
+            const statusLabel = jobs ? statusInfo(status).label : alertStates[status] || severityLabels[status] || status;
+            return <tr key={row.jobId || row.alertId || index}>
+              <td>{title}</td>
+              <td>{status ? <span className="mo-badge" data-tone={['SUCCEEDED', 'COMPLETED'].includes(status) ? 'success' : statusTone(status)}>{statusLabel}</span> : '—'}</td>
+              <td>{displayValue(recordTimestamp(row))}</td>
+            </tr>;
+          })}</tbody>
+        </table>}
+    <footer className="mo-links"><Link to={pathForScreen(jobs ? 'Live Operations' : 'Alerts')}>{jobs ? 'Xem công việc' : 'Xem cảnh báo'} <span aria-hidden="true">→</span></Link></footer>
+  </section>;
+}
 
 export default function DashboardPage({ pathForScreen }) {
-  const [data, setData] = useState({}), [errors, setErrors] = useState({}), [loading, setLoading] = useState(true), [revision, setRevision] = useState(0);
+  const [data, setData] = useState({});
+  const [errors, setErrors] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
+  const [kind, setKind] = useState('jobs');
   const admin = getSession()?.account?.role === 'ADMIN';
   const restricted = useMonitoringData('GET /api/v1/alerts',
     { type: restrictedAlertType, status: 'OPEN', page: 0, size: 1 }, { enabled: admin, auto: admin });
-  const count = restricted.value?.totalElements;
-  const hasCount = !restricted.stale && Number.isSafeInteger(count) && count >= 0;
+
   useEffect(() => {
-    const controller = new AbortController(); setLoading(true); setErrors({}); setData({});
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoading(true);
+    setErrors({});
+    setData({});
     const requests = admin ? [...sources, { id: 'overview', path: '/api/v1/admin/reports/overview' }] : sources;
     Promise.all(requests.map(async source => {
       try {
-        let result = await callBackend(`GET ${source.path}`, { query: { page: 0, size: 5 } }, { signal: controller.signal });
-        if (source.id === 'jobs') {
-          const rows = result?.content || (Array.isArray(result) ? result : []);
-          const workflowIds = [...new Set(rows.map(row => row.workflowId).filter(Boolean))];
-          const names = new Map(await Promise.all(workflowIds.map(async id => {
-            try {
-              const detail = await callBackend(admin ? 'GET /api/v1/admin/workflows/{id}' : 'GET /api/v1/workflows/published/{id}', { path: { id } }, { signal: controller.signal });
-              return [id, detail?.workflow?.workflowName || detail?.workflowName];
-            } catch { return [id, undefined]; }
-          })));
-          const namedRows = rows.map(row => ({ ...row, workflowName: row.workflowName || names.get(row.workflowId) }));
-          result = Array.isArray(result) ? namedRows : { ...result, content: namedRows };
-        }
-        if (!controller.signal.aborted) setData(prev => ({ ...prev, [source.id]: result }));
-      } catch (e) { if (!controller.signal.aborted) setErrors(prev => ({ ...prev, [source.id]: e.message })); }
-    })).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+        const result = await callBackend(`GET ${source.path}`, { query: { page: 0, size: 5 } }, { signal });
+        const value = source.id === 'jobs' ? await loadJobs(result, admin, signal) : result;
+        if (!signal.aborted) setData(prev => ({ ...prev, [source.id]: value }));
+      } catch (error) {
+        if (!signal.aborted) setErrors(prev => ({ ...prev, [source.id]: error.message || 'Không tải được dữ liệu.' }));
+      }
+    })).finally(() => { if (!signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [admin, revision]);
-  const overview = data.overview;
-  return <section className="be-workspace be-dashboard" aria-label="Tổng quan vận hành">
-    <header className="be-dashboard-intro">
-      <div><h2>Tổng quan vận hành</h2><p>Theo dõi robot, công việc và cảnh báo tại một nơi.</p></div>
-      <button type="button" className="be-dashboard-refresh" disabled={loading} onClick={() => { setRevision(v => v + 1); if (admin) restricted.refresh(); }}><span aria-hidden="true">↻</span> Tải lại</button>
+
+  function refresh() {
+    setRevision(value => value + 1);
+    if (admin) restricted.refresh();
+  }
+  const pending = key => loading && !(key in data) && !errors[key];
+  const rows = firstRows(data[kind]);
+  const gridClass = admin ? 'mo-grid' : 'mo-grid mo-grid--single';
+
+  return <section id="overview-summary" className="be-workspace be-dashboard mar-overview" aria-label="Tổng quan vận hành">
+    <header className="mo-heading">
+      <div><p className="mo-date">{dateFormat.format(new Date())}</p><h2>Tổng quan vận hành</h2></div>
+      <button type="button" className="mo-refresh" disabled={loading} onClick={refresh}>
+        <OperationsIcon name="refresh" width="16" height="16" /> {loading ? 'Đang tải…' : 'Tải lại'}
+      </button>
     </header>
-    {loading && <p role="status" className="be-dashboard-loading">Đang tải dữ liệu…</p>}
     {errors.overview && <p role="alert" className="be-error">Không tải được tổng quan: {errors.overview}</p>}
-    {admin && <div className="be-dashboard-metrics" aria-label="Số liệu tổng quan">
-      <Link to={restrictedAlertsUrl()} className={`be-dashboard-metric be-dashboard-restricted${hasCount && count > 0 ? ' has-alerts' : ''}`}>
-        <span className="be-dashboard-metric-top"><span>Cảnh báo vùng cấm đang mở</span><span aria-hidden="true">→</span></span>
-        {hasCount ? <strong>{count.toLocaleString('vi-VN')}</strong>
-          : <span className="be-dashboard-count-status">{restricted.error || restricted.receivedAt ? 'Chưa tải được số lượng' : 'Đang tải…'}</span>}
-      </Link>
-      {overview && metrics.map(metric => {
-        const value = overview[metric.key];
-        const numericPercent = Number(value);
-        return <article className={`be-dashboard-metric be-dashboard-metric--${Number(value) > 0 ? metric.tone : 'primary'}`} key={metric.key}>
-          <div className="be-dashboard-metric-top"><span>{metric.label}</span><span className="be-dashboard-metric-symbol" aria-hidden="true">{metric.symbol}</span></div>
-          <strong>{value == null ? '—' : `${Number(value).toLocaleString('vi-VN', { maximumFractionDigits: 2 })}${metric.percent ? '%' : ''}`}</strong>
-          {metric.percent && Number.isFinite(numericPercent) && <div className="be-dashboard-progress" role="progressbar" aria-label="Tỷ lệ hoàn tất" aria-valuenow={numericPercent} aria-valuemin="0" aria-valuemax="100"><span style={{ width: `${Math.max(0, Math.min(100, numericPercent))}%` }} /></div>}
-        </article>;
-      })}
-    </div>}
-    <div className="be-dashboard-grid">{sources.map(source => {
-      const rows = data[source.id]?.content || (Array.isArray(data[source.id]) ? data[source.id] : []);
-      return <article className={`be-dashboard-panel be-dashboard-panel--${source.id}`} key={source.id}>
-        <header className="be-dashboard-panel-header"><div className="be-dashboard-panel-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{source.id === 'robots' ? <><rect x="4" y="7" width="16" height="13" rx="4"/><path d="M12 3v4M8 12h.01M16 12h.01M9 16h6"/></> : source.id === 'jobs' ? <><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6M8 12l3 3 5-6"/></> : <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></>}</svg></div><div><h3>{source.title}</h3><p>{rows.length ? `${rows.length} ${source.id === 'robots' ? 'robot trong danh sách' : source.id === 'jobs' ? 'công việc gần nhất' : 'cảnh báo gần nhất'}` : 'Thông tin hiện tại'}</p></div></header>
-        {errors[source.id] ? <p role="alert" className="be-error">{errors[source.id]}</p> : rows.length ? <ul className="be-dashboard-list">{rows.map((row, i) => {
-          const title = source.id === 'alerts' ? row.message || notificationLabels[row.notificationType] || recordTitle(row) : recordTitle(row);
-          return <li key={row.jobId || row.robotId || row.alertId || i}>
-            <div className="be-dashboard-row-copy">
-              <strong title={title}>{title}</strong>
-              {source.id !== 'robots' && recordTimestamp(row) && <small>{displayValue(recordTimestamp(row))}</small>}
-              {row.batteryPercent != null && <small>Pin {row.batteryPercent}%</small>}
-            </div>
-            {(row.status || row.severity) && <span className={`be-dashboard-status be-tone-${statusTone(row.status || row.severity)}`}>{displayValue(row.status || row.severity)}</span>}
-          </li>;
-        })}</ul> : !loading && <p className="be-dashboard-empty">{source.empty}</p>}
-        <Link className="be-dashboard-link" to={pathForScreen(source.screen)}>{source.link}<span aria-hidden="true">→</span></Link>
-      </article>;
-    })}</div>
+    <div className={gridClass}>
+      <RobotCard robots={firstRows(data.robots)} loading={pending('robots')} error={errors.robots} to={pathForScreen('Robot Status')} />
+      {admin && <AlertSummary overview={data.overview} restricted={restricted} />}
+    </div>
+    <div id="overview-charts" className={gridClass}>
+      <DistributionChart kind={kind} rows={rows} loading={pending(kind)} error={errors[kind]} onKindChange={setKind} />
+      {admin && <PerformanceChart overview={data.overview} loading={pending('overview')} error={errors.overview} />}
+    </div>
+    <RecentActivity kind={kind} rows={rows} loading={pending(kind)} error={errors[kind]} onKindChange={setKind} pathForScreen={pathForScreen} />
   </section>;
 }

@@ -6,7 +6,7 @@ export default function AdminLayout({ screen, title, children }) {
   return <AdminNotificationsProvider><div className="app">
     <AdminSidebar active={screen} />
     <main className="workspace">
-      <AdminTopbar title={title} />
+      <AdminTopbar title={title} overview={screen === 'Dashboard'} />
       <div className="content">{children}</div>
     </main>
   </div></AdminNotificationsProvider>;
