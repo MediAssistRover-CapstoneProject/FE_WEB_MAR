@@ -87,34 +87,34 @@ function intersects(a, b, c, d) {
   return cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0 || on(a, b, c) || on(a, b, d) || on(c, d, a) || on(c, d, b);
 }
 export function zoneError(draft, zone) {
-  if (!zone.name.trim()) return 'Enter a zone name.';
-  if (draft.zones.some(z => z.id !== zone.id && z.name.toLowerCase() === zone.name.trim().toLowerCase())) return 'A zone with this name already exists.';
-  if (!ZONE_TYPES.some(t => t.id === zone.type)) return 'Select a zone type.';
-  if (zone.points.length < 3 || zone.points.length > 24 || zone.points.some(p => !validPoint(p))) return 'Draw a zone with 3–24 corners inside the map.';
+  if (!zone.name.trim()) return 'Nhập tên vùng.';
+  if (draft.zones.some(z => z.id !== zone.id && z.name.toLowerCase() === zone.name.trim().toLowerCase())) return 'Tên vùng đã tồn tại.';
+  if (!ZONE_TYPES.some(t => t.id === zone.type)) return 'Chọn loại vùng.';
+  if (zone.points.length < 3 || zone.points.length > 24 || zone.points.some(p => !validPoint(p))) return 'Vẽ vùng từ 3–24 đỉnh nằm trong bản đồ.';
   for (let i = 0; i < zone.points.length; i++) {
     const a = zone.points[i], b = zone.points[(i + 1) % zone.points.length];
-    if (Math.hypot(a.x - b.x, a.y - b.y) < 2) return 'Zone corners must be distinct.';
+    if (Math.hypot(a.x - b.x, a.y - b.y) < 2) return 'Các đỉnh không được trùng nhau.';
     for (let j = i + 2; j < zone.points.length; j++) {
       if (i === 0 && j === zone.points.length - 1) continue;
-      if (intersects(a, b, zone.points[j], zone.points[(j + 1) % zone.points.length])) return 'Zone edges must not cross. Undo the last corner or redraw the zone.';
+      if (intersects(a, b, zone.points[j], zone.points[(j + 1) % zone.points.length])) return 'Các cạnh không được cắt nhau. Hoàn tác đỉnh cuối hoặc vẽ lại.';
     }
   }
-  if (polygonArea(zone.points) < 100) return 'Draw a larger zone (at least 0.25 m²).';
+  if (polygonArea(zone.points) < 100) return 'Vẽ vùng lớn hơn, tối thiểu 0,25 m².';
   // OTTO zones are overlays: they can cross walls and unknown/occupied cells.
   // Only endpoints require observed traversable floor.
   if ((blockedZone(zone) || noStopZone(zone)) && draft.endpoints.some(e => inPolygon(e, zone.points) || zone.points.some((p,i)=>distanceToSegment(e,p,zone.points[(i+1)%zone.points.length]) < 8))) return zone.type==='KEEP_OUT'?'Vùng cấm quá gần hoặc phủ lên điểm đích đã lưu. Hãy di chuyển điểm đích trước.':'Vùng NO_STOP không được phủ lên điểm đích đã lưu. Hãy di chuyển điểm đích trước.';
-  if (zone.type === 'SPEED' && (!Number.isFinite(zone.speed) || zone.speed < 0.1 || zone.speed > 1.5)) return 'Set a speed between 0.1 and 1.5 m/s.';
+  if (zone.type === 'SPEED' && (!Number.isFinite(zone.speed) || zone.speed < 0.1 || zone.speed > 1.5)) return 'Nhập tốc độ từ 0,1 đến 1,5 m/s.';
   return '';
 }
 export function endpointError(draft, endpoint) {
-  if (!endpoint.name.trim()) return 'Enter an endpoint name.';
-  if (!ENDPOINT_TYPES.includes(endpoint.type)) return 'Select an endpoint type.';
+  if (!endpoint.name.trim()) return 'Nhập tên điểm đích.';
+  if (!ENDPOINT_TYPES.includes(endpoint.type)) return 'Chọn loại điểm đích.';
   if (!freePoint(endpoint)) return 'Place the endpoint on scanned free space, at least 0.3 m from walls and obstacles.';
   if (!isCurrentMap(draft) && draft.scan?.trail?.length && !draft.scan.trail.some(point => Math.hypot(point.x - endpoint.x, point.y - endpoint.y) <= 150)) return 'Place the endpoint inside the area recorded by LiDAR.';
   if (!pointAllowed(draft, endpoint)) return 'An endpoint cannot be placed inside a KEEP_OUT zone.';
   if (draft.zones.some(z => noStopZone(z) && inPolygon(endpoint, z.points))) return 'An endpoint cannot be placed inside a NO_STOP zone.';
-  if (draft.endpoints.some(e => e.id !== endpoint.id && e.name.toLowerCase() === endpoint.name.trim().toLowerCase())) return 'An endpoint with this name already exists.';
-  if (draft.endpoints.some(e => e.id !== endpoint.id && Math.hypot(e.x - endpoint.x, e.y - endpoint.y) < 16)) return 'Keep endpoints at least 0.8 m apart.';
+  if (draft.endpoints.some(e => e.id !== endpoint.id && e.name.toLowerCase() === endpoint.name.trim().toLowerCase())) return 'Tên điểm đích đã tồn tại.';
+  if (draft.endpoints.some(e => e.id !== endpoint.id && Math.hypot(e.x - endpoint.x, e.y - endpoint.y) < 16)) return 'Các điểm đích phải cách nhau ít nhất 0,8 m.';
   for (const key of ['queueId','exitId']) if (endpoint[key] && (endpoint[key] === endpoint.id || !draft.endpoints.some(e=>e.id===endpoint[key] && e.enabled !== false && ['WAYPOINT','PARK'].includes(e.type)))) return 'Điểm chờ/thoát phải là một điểm đường hoặc điểm đỗ khác đang bật.';
   if (endpoint.queueId && endpoint.queueId === endpoint.exitId) return 'Điểm chờ và điểm thoát phải khác nhau.';
   if (endpoint.tasks && (!Array.isArray(endpoint.tasks) || endpoint.tasks.length > 12 || endpoint.tasks.some(t=>!['WAIT','LOAD','UNLOAD','NOTIFY'].includes(t.action) || !Number.isFinite(t.seconds) || t.seconds < 0 || t.seconds > 300))) return 'Mỗi điểm có tối đa 12 tác vụ, thời gian mỗi tác vụ từ 0 đến 300 giây.';
@@ -122,7 +122,7 @@ export function endpointError(draft, endpoint) {
 }
 export function mapIssues(draft) {
   const groups=groupsFor(draft);
-  return [!isCurrentMap(draft) ? 'Bản đồ cũ chưa gắn với ảnh LiDAR hiện tại. Xuất bản nháp cũ để lưu giữ, rồi tạo bản quét mới và đặt lại điểm.' : '', draft.scan.status !== 'complete' ? 'Finish the scan first.' : '', !draft.name.trim() ? 'Enter a map name.' : '', !draft.endpoints.length ? 'Add at least one endpoint.' : '', ...draft.zones.map(z => zoneError(draft, z)), ...draft.endpoints.map(e => endpointError(draft, e)), ...groups.map(g=>groupError(g,groups,draft.endpoints))].filter(Boolean);
+  return [!isCurrentMap(draft) ? 'Bản đồ cũ chưa gắn với ảnh LiDAR hiện tại. Xuất bản nháp cũ để lưu giữ, rồi tạo bản quét mới và đặt lại điểm.' : '', draft.scan.status !== 'complete' ? 'Hãy hoàn tất quét trước.' : '', !draft.name.trim() ? 'Nhập tên bản đồ.' : '', !draft.endpoints.length ? 'Thêm ít nhất một điểm đích.' : '', ...draft.zones.map(z => zoneError(draft, z)), ...draft.endpoints.map(e => endpointError(draft, e)), ...groups.map(g=>groupError(g,groups,draft.endpoints))].filter(Boolean);
 }
 export function saveMap(draft, timestamp) {
   if (mapIssues(draft).length) return draft;

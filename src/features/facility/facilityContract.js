@@ -1,10 +1,14 @@
-import { vi } from '../../shared/i18n/vi.js';
 import { requestSchema, schemaOf } from '../../shared/api/contract.js';
 import { insideMap } from './mapCoordinates.js';
 
 export const ZONE_CATEGORIES={KEEP_OUT:'Khu vực cấm',SPEED:'Khu vực giới hạn tốc độ',NO_STOP:'Khu vực không được dừng'};
 const endpointTypes = schemaOf(requestSchema('POST /api/v1/endpoints').properties.endpointType).enum;
-export const ENDPOINT_CATEGORIES = Object.fromEntries(endpointTypes.map(type => [type, vi(type)]));
+const endpointCategoryLabels = {
+  WAYPOINT: 'Điểm đường',
+  CHARGER: 'Điểm sạc',
+  PARK: 'Điểm đỗ',
+};
+export const ENDPOINT_CATEGORIES = Object.fromEntries(endpointTypes.map(type => [type, endpointCategoryLabels[type] ?? type]));
 
 const text=(value,name,max)=>{if(typeof value!=='string'||!value.trim()||value.length>max)throw Error(`${name} bắt buộc, tối đa ${max} ký tự.`);return value.trim();};
 const number=(value,name)=>{if(value===''||value==null||!Number.isFinite(Number(value)))throw Error(`${name} phải là số hữu hạn.`);return Number(value);};

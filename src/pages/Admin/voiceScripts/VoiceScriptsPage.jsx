@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { confirmAction } from '../../../shared/ui/appDialog.js';
 import { getSession } from '../../../shared/session/session.js';
-import { vi } from '../../../shared/i18n/vi.js';
 import WorkflowSpeechPanel from '../../../features/voice/WorkflowSpeechPanel.jsx';
 import RobotSpeechPanel from '../../../features/voice/RobotSpeechPanel.jsx';
 import KnowledgeWorkspace from './knowledge/KnowledgeWorkspace.jsx';
@@ -40,7 +39,7 @@ export default function VoiceScriptsPage({ section }) {
     }, { replace: true });
   }
 
-  return <section className="be-workspace" aria-label={vi(section)}>
+  return <section className="be-workspace" aria-label="Giọng nói & kịch bản">
     <WorkspaceIntro section={section} role={role} />
     <nav className="be-tabs" aria-label="Danh mục chức năng">
       {tabs.map(item => <button type="button" key={item.id} className={item.id === tab ? 'selected' : ''}

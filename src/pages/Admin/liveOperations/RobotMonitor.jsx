@@ -16,8 +16,7 @@ import MapPresentationCanvas from '../mapStudio/MapPresentationCanvas.jsx';
 import { mapZoneShapes, zoneColors } from '../../../features/facility/mapZones.js';
 import MapZonePolygons from '../../../features/maps/components/MapZonePolygons.jsx';
 import MapChargingStation, { ChargingStationGlyph } from '../../../features/maps/components/MapChargingStation.jsx';
-import { allowedJobActions, dataFreshness, jobPresentation, newerJob, selectedStep, statusInfo } from '../../../features/operations/liveOperations.js';
-import { vi } from '../../../shared/i18n/vi.js';
+import { allowedJobActions, dataFreshness, jobPresentation, newerJob, selectedStep, statusInfo, stepTitle } from '../../../features/operations/liveOperations.js';
 import RobotCamera from '../robotOperations/RobotCamera.jsx';
 import { useJobFeed } from '../../../features/operations/useJobFeed.js';
 import { useRobotRealtime } from '../../../features/operations/useRobotRealtime.js';
@@ -398,7 +397,7 @@ export default function RobotMonitor({ jobs, catalogs, auto, revision, onJobDeta
   const { rows, caption, empty } = tabs[tab];
   return <div className="rm-monitor">
     <div className={`rm-robot-bar is-${connection.phase}`}>
-      <div className="rm-robot-identity"><span className="rm-robot-avatar"><BrandMark /></span><div><small>Robot đang theo dõi</small><div className="rm-robot-name"><strong>{[robot?.robotName, robot?.robotCode].find(value => value?.trim() && value.trim().toLowerCase() !== 'string') || 'Robot'}</strong><span className={'rm-pill ' + (connection.connected ? 'is-good' : '')}>{connection.connected ? vi(robot?.status) : connection.phase === 'syncing' ? 'Đang đồng bộ' : 'Chưa có kết nối mới'}</span></div></div></div>
+      <div className="rm-robot-identity"><span className="rm-robot-avatar"><BrandMark /></span><div><small>Robot đang theo dõi</small><div className="rm-robot-name"><strong>{[robot?.robotName, robot?.robotCode].find(value => value?.trim() && value.trim().toLowerCase() !== 'string') || 'Robot'}</strong><span className={'rm-pill ' + (connection.connected ? 'is-good' : '')}>{connection.connected ? robot?.status : connection.phase === 'syncing' ? 'Đang đồng bộ' : 'Chưa có kết nối mới'}</span></div></div></div>
       <div className="rm-robot-telemetry"><div title={connection.detail + (error ? ` ${error}` : '')}><OperationsIcon name="signal" /><span><small>Kết nối</small><strong>{connection.label}</strong></span></div>
         <RobotBattery key={robotId} robotId={robotId} auto={auto} revision={revision} now={now} policy={policy} policyUnavailable={policyUnavailable} chargerName={charger?.endpointName || charger?.endpointCode} />
         <div className="rm-robot-updated"><OperationsIcon name="time" /><span><small>Lần nhận gần nhất</small><strong>{receivedAt ? new Date(receivedAt).toLocaleTimeString('vi-VN') : 'Đang chờ dữ liệu'}</strong></span></div></div>
@@ -440,7 +439,7 @@ const CurrentMission = memo(function CurrentMission({ current, catalogs, detail,
       <header><div className="rm-card-title"><span className="rm-card-icon"><OperationsIcon name="activity" /></span><h3>Nhiệm vụ hiện tại</h3></div>{current && <span className={`rm-pill is-${statusInfo(current.status).tone}`}>{statusInfo(current.status).label}</span>}</header>
       <div className="rm-mission-body" role="region" aria-label="Nội dung nhiệm vụ hiện tại" tabIndex={current ? 0 : undefined}>
       {current ? <><strong className="rm-mission-title">{info.title}</strong><p>{info.target || 'Chưa có điểm đến'}</p><small>{current.jobCode}</small>
-        {Array.isArray(detail?.job?.inputJson?.checkpoints) ? <PatrolCheckpointProgress detail={detail} catalog={catalogs} /> : (<ol>{(detail?.steps || []).slice().sort((a, b) => a.executionSequenceNo - b.executionSequenceNo).map(item => <li key={item.jobStepId} className={item.status === 'SUCCEEDED' ? 'is-done' : item.jobStepId === step?.jobStepId ? 'is-current' : ''}><strong>{vi(item.stepTypeSnapshot)}</strong><small>{statusInfo(item.status).label}</small></li>)}</ol>)}
+        {Array.isArray(detail?.job?.inputJson?.checkpoints) ? <PatrolCheckpointProgress detail={detail} catalog={catalogs} /> : (<ol>{(detail?.steps || []).slice().sort((a, b) => a.executionSequenceNo - b.executionSequenceNo).map(item => <li key={item.jobStepId} className={item.status === 'SUCCEEDED' ? 'is-done' : item.jobStepId === step?.jobStepId ? 'is-current' : ''}><strong>{stepTitle(item.stepTypeSnapshot)}</strong><small>{statusInfo(item.status).label}</small></li>)}</ol>)}
         {detailError && <p className="rm-caption" role="status">Chưa cập nhật được tiến trình mới; đang giữ lần ghi nhận gần nhất.</p>}{!detail && <p className="rm-caption">Đang tải tiến trình chi tiết…</p>}
       </> : <div className="rm-placeholder rm-mission-empty"><span><OperationsIcon name="robot" /></span><strong>Chưa có nhiệm vụ đang thực hiện.</strong><p>Theo dõi công việc mới của robot tại đây.</p></div>}
       </div>

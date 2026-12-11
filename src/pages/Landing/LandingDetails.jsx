@@ -1,4 +1,3 @@
-import { vi } from '../../shared/i18n/vi.js';
 import robotImage from '../../shared/assets/mentorpi-m1.png';
 
 const Icon = {
@@ -38,7 +37,7 @@ export function LandingDetails() {
           <span className="lp-eyebrow">Tính năng</span>
           <h2>Ít đi lại hơn.<br /><em>Nhiều thời gian chăm sóc hơn.</em></h2>
         </div>
-        <p className="lp-lead">{vi('Practical support for the moments that keep your hospital moving.')}</p>
+        <p className="lp-lead">Hỗ trợ thiết thực để bệnh viện vận hành thông suốt.</p>
       </div>
       <div className="lp-features">
         {features.map((f, i) => <article key={f.tag} data-reveal="" style={{ '--d': `${i * 0.12}s`, '--c': f.c, '--c2': f.c2 }} className={`lp-card ${f.featured ? 'lp-card--featured' : ''}`}>
@@ -69,7 +68,7 @@ export function LandingDetails() {
 
     <section id="how-it-works" className="lp-section">
       <div data-reveal="">
-        <span className="lp-eyebrow">{vi('Simple by design')}</span>
+        <span className="lp-eyebrow">Thiết kế đơn giản</span>
         <h2>Kết nối chu đáo.<br /><em>Từ yêu cầu đến khi tới nơi.</em></h2>
       </div>
       <div className="lp-steps">

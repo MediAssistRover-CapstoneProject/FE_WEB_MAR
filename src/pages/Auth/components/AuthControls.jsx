@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { vi } from '../../../shared/i18n/vi.js';
 
 export function AuthButton({ secondary, children, onClick, disabled = false, type = 'button' }) {
-  return <button type={type} disabled={disabled} className={secondary ? 'auth-button auth-button--secondary' : 'auth-button'} onClick={onClick}>{vi(children)}</button>;
+  return <button type={type} disabled={disabled} className={secondary ? 'auth-button auth-button--secondary' : 'auth-button'} onClick={onClick}>{children}</button>;
 }
 
 export function AuthField({ label, type = 'text', placeholder, value, onChange }) {
@@ -11,13 +10,13 @@ export function AuthField({ label, type = 'text', placeholder, value, onChange }
   const inputType = isPassword && revealed ? 'text' : type;
 
   return <label className="auth-field">
-    <span>{vi(label)}</span>
+    <span>{label}</span>
     <span className="auth-input-wrap">
       <input
         className={isPassword ? 'has-toggle' : undefined}
-        aria-label={vi(label)}
+        aria-label={label}
         type={inputType}
-        placeholder={vi(placeholder)}
+        placeholder={placeholder}
         value={value}
         onChange={(event) => onChange?.(event.target.value)}
       />

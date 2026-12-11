@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { callBackend } from '../../../shared/api/contractRequest.js';
-import { vi } from '../../../shared/i18n/vi.js';
 import { toast } from '../../../shared/notifications/toast.js';
 import { breakdownTarget, dateQuery, isUuid, presetRange, REPORT_TIMEZONE } from '../../../features/monitoring/monitoringModel.js';
 import { useMonitoringCatalogs, useMonitoringData } from '../../../features/monitoring/useMonitoringData.js';
@@ -41,7 +40,7 @@ function ReportView({ tab, initialRange, drill, onRange, catalogs, onTab }) {
       const blob = await callBackend('GET /api/v1/admin/reports/jobs/export.csv', { query: { ...applied } }, { signal: controller.signal, responseType: 'blob', headers: { Accept: 'text/csv' } });
       const url = URL.createObjectURL(blob), anchor = document.createElement('a'); anchor.href = url; anchor.download = 'bao-cao-cong-viec.csv'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
       if (!controller.signal.aborted) toast.success('Đã xuất báo cáo CSV', 'Báo cáo dùng bộ lọc đã áp dụng.');
-    } catch (cause) { if (!controller.signal.aborted) toast.error('Không thể xuất báo cáo CSV', vi(cause.message)); }
+    } catch (cause) { if (!controller.signal.aborted) toast.error('Không thể xuất báo cáo CSV', cause.message); }
     finally { exportLock.current = false; if (!controller.signal.aborted) setExporting(false); }
   };
   return <Frame title="Phân tích vận hành" description="Đọc kết quả thực thi, xu hướng theo thời gian và tra cứu công việc phía sau số liệu." icon="activity" actions={<><RefreshButton feed={feed} />{jobs && <button type="button" className="mw-button mw-primary" disabled={exporting || feed.stale || feed.loading || !feed.value} onClick={exportCsv}>{exporting ? 'Đang xuất…' : 'Xuất CSV'}</button>}</>}>
@@ -58,7 +57,7 @@ function ReportView({ tab, initialRange, drill, onRange, catalogs, onTab }) {
   </Frame>;
 }
 function Overview({ value }) {
-  return <><Metrics items={[[ 'Công việc thành công', number(value.succeededJobs) ], [ 'Tỷ lệ thành công', number(value.jobCompletionRatePercent, '%'), 'Trên các công việc đã kết thúc' ], [ 'Cảnh báo đang mở', number(value.openAlerts) ], [ 'Sự cố đang xử lý', number(value.activeEmergencyIncidents) ]]} /><div className="mw-chart-grid mw-three-charts">{[[ 'Công việc theo trạng thái', value.jobsByStatus ], [ 'Robot theo trạng thái', value.robotsByStatus ], [ 'Yêu cầu theo loại', value.requestsByType ]].map(([title, values]) => <Breakdown key={title} title={title} entries={Object.entries(values || {}).map(([key, total]) => ({ key, label: vi(key), total }))} />)}</div></>;
+  return <><Metrics items={[[ 'Công việc thành công', number(value.succeededJobs) ], [ 'Tỷ lệ thành công', number(value.jobCompletionRatePercent, '%'), 'Trên các công việc đã kết thúc' ], [ 'Cảnh báo đang mở', number(value.openAlerts) ], [ 'Sự cố đang xử lý', number(value.activeEmergencyIncidents) ]]} /><div className="mw-chart-grid mw-three-charts">{[[ 'Công việc theo trạng thái', value.jobsByStatus ], [ 'Robot theo trạng thái', value.robotsByStatus ], [ 'Yêu cầu theo loại', value.requestsByType ]].map(([title, values]) => <Breakdown key={title} title={title} entries={Object.entries(values || {}).map(([key, total]) => ({ key, label: values === value.jobsByStatus ? jobStates[key] || key : key, total }))} />)}</div></>;
 }
 function AnalyticsReport({ value, drill, catalogs }) {
   const jobs = value.jobs || {};

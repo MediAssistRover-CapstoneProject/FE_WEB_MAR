@@ -14,7 +14,7 @@ test('zone catalog contains exactly the canonical contract values',()=>{
   assert.deepEqual(ZONE_TYPES.map(type=>type.id),['KEEP_OUT','SPEED','NO_STOP']);
   assert.equal(new Set(ZONE_TYPES.map(type=>type.id)).size,3);
   assert.ok(ZONE_TYPES.every(type=>!zoneError(base(),rect(type.id,type.id,330,320,80,55))));
-  assert.match(zoneError(base(),rect('legacy','EXCLUSION',330,320,80,55)),/Select a zone type/);
+  assert.match(zoneError(base(),rect('legacy','EXCLUSION',330,320,80,55)),/Chọn loại vùng/);
 });
 
 test('KEEP_OUT blocks travel and SPEED changes travel duration',()=>{

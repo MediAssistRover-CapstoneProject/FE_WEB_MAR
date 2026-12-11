@@ -1,4 +1,3 @@
-import { vi } from '../../shared/i18n/vi.js';
 import RobotIllustration from '../../shared/ui/RobotIllustration.jsx';
 import { LandingAccountActions } from './LandingNavigation.jsx';
 
@@ -16,8 +15,8 @@ export function LandingHero({ onLogin, onRegister }) {
         <div className="lp-hero-copy">
           <span className="lp-badge"><i>LIVE</i>Robot dịch vụ bệnh viện thông minh</span>
           <h1>Thêm thời gian cho <em>sự chăm sóc</em> của con người.</h1>
-          <p>{vi('MediAssistRover quietly takes care of the little journeys, so your team can stay present for the moments that matter.')}</p>
-          <LandingAccountActions idPrefix="hero" loginLabel="Log in to workspace" onLogin={onLogin} onRegister={onRegister} />
+          <p>MediAssistRover hỗ trợ các công việc di chuyển hằng ngày, để đội ngũ tập trung vào những khoảnh khắc quan trọng.</p>
+          <LandingAccountActions idPrefix="hero" loginLabel="Đăng nhập không gian làm việc" onLogin={onLogin} onRegister={onRegister} />
           <div className="lp-stats">
             <div><b>24/7</b><span>Hỗ trợ đội ngũ y tế</span></div>
             <div><b>Mọi khoa</b><span>Kết nối liền mạch</span></div>

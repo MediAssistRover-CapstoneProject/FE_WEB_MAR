@@ -1,3 +1,4 @@
+import { screenTitles } from '../../../app/router/navigation.js';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { getSession } from '../../../shared/session/session.js';
@@ -5,8 +6,6 @@ import { callBackend } from '../../../features/facility/operationalCatalog.js';
 import { watchJob } from '../../../features/operations/jobStream.js';
 import { operations, canUse, prepareValue } from '../../../shared/api/contract.js';
 import { resources, resourceOperations, actionLabel, recordTitle, recordTimestamp, recordStatus, settingDisplayValue, statusTone } from '../../../features/admin/workspace/workspaceCatalog.js';
-import { screenTitles } from '../../../shared/i18n/screenTitles.js';
-import { vi } from '../../../shared/i18n/vi.js';
 import SchemaFields from './SchemaFields.jsx';
 import RecordDetails, { displayValue } from './RecordDetails.jsx';
 import ListFilters from './ListFilters.jsx';
@@ -37,7 +36,7 @@ export default function ResourceWorkspace({ section }) {
       return next;
     }, { replace: true });
   }
-  return <section className="be-workspace" aria-label={screenTitles[section] || vi(section)}>
+  return <section className="be-workspace" aria-label={screenTitles[section] || section}>
     <WorkspaceIntro section={section} role={role} />
     {available.length > 1 && <nav className="be-tabs" aria-label="Danh mục chức năng">
       {available.map(item => <button type="button" key={item.id} className={item.id === resource.id ? 'selected' : ''}

@@ -1,6 +1,5 @@
 import { MAP, inPolygon } from './lidarGeometry.js';
 import { pointAllowed, mapIssues } from './mapDraft.js';
-import { vi } from '../../../shared/i18n/vi.js';
 import { groupsFor, groupCandidates } from '../../facility/endpointGroups.js';
 
 const STEP=10, WIDTH=121, HEIGHT=69;
@@ -43,7 +42,7 @@ export function findRoute(map,start,end){
 }
 const defaultTasks={PARK:[{action:'WAIT',seconds:2}]};
 export function createDispatchPlan(map,startId,stops,options={}){
-  const issues=mapIssues(map);if(issues.length)throw Error('Bản đồ chưa hợp lệ: '+vi(issues[0]));
+  const issues=mapIssues(map);if(issues.length)throw Error('Bản đồ chưa hợp lệ: '+issues[0]);
   let current=map.endpoints.find(e=>e.id===startId);if(!current||current.enabled===false)throw Error('Chọn điểm xuất phát đang hoạt động.');
   if(current.occupancy==='BUSY')throw Error('Điểm xuất phát đang được sử dụng.');
   if(!stops.length)throw Error('Thêm ít nhất một điểm dừng.');

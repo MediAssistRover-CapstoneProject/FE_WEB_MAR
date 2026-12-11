@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { vi } from '../../shared/i18n/vi.js';
 import { toast } from '../../shared/notifications/toast.js';
 import { injectStyles } from '../../shared/ui/injectStyles.js';
 import DispatchWorkspace from './DispatchWorkspace.jsx';
@@ -32,22 +31,22 @@ const initialHistory = [
   { id: 'JOB-DEL-101', type: 'delivery', destination: 'Room 305', status: 'CANCELLED' },
 ];
 const simulationStages = [
-  { label: 'Validating workflow inputs', left: '84%', top: '23%' },
-  { label: 'Leaving Pharmacy Pickup', left: '84%', top: '42%' },
-  { label: 'Navigating the main corridor', left: '60%', top: '64%' },
-  { label: 'Approaching destination', left: '37%', top: '64%' },
-  { label: 'Delivery completed', left: '23%', top: '79%' },
+  { label: 'Kiểm tra thông số quy trình', left: '84%', top: '23%' },
+  { label: 'Rời điểm nhận thuốc', left: '84%', top: '42%' },
+  { label: 'Đang qua hành lang chính', left: '60%', top: '64%' },
+  { label: 'Đang tiếp cận điểm đến', left: '37%', top: '64%' },
+  { label: 'Giao hàng hoàn tất', left: '23%', top: '79%' },
 ];
-const titles = { stations: 'Dispatch', configuration: 'Dispatch — Configuration', ready: 'Dispatch — Pharmacy Counter', disabled: 'Dispatch — Disabled', delivery: 'Dispatch — New Job', request: 'Dispatch — Delivery Request', escort: 'Dispatch — New Escort Job', 'review-delivery': 'Dispatch — Review Delivery', 'review-escort': 'Dispatch — Review Escort', missing: 'Dispatch — Missing Input', button: 'Dispatch — Workflow Button', working: 'Dispatch — Workflow Simulation', prompt: 'Dispatch — Pharmacy Counter', history: 'Dispatch — Pharmacy Counter', 'escort-running': 'Job — Patient Escort Running' };
+const titles = { stations: 'Điều phối', configuration: 'Điều phối — Cấu hình', ready: 'Điều phối — Quầy thuốc', disabled: 'Điều phối — Đã tắt', delivery: 'Điều phối — Công việc mới', request: 'Điều phối — Yêu cầu giao hàng', escort: 'Điều phối — Công việc hướng dẫn mới', 'review-delivery': 'Điều phối — Kiểm tra giao hàng', 'review-escort': 'Điều phối — Kiểm tra hướng dẫn', missing: 'Điều phối — Thiếu thông tin', button: 'Điều phối — Nút quy trình', working: 'Điều phối — Mô phỏng quy trình', prompt: 'Điều phối — Quầy thuốc', history: 'Điều phối — Quầy thuốc', 'escort-running': 'Công việc — Đang hướng dẫn bệnh nhân' };
 const storageKey = 'mediassist-workstations-v1';
 const validViews = new Set([...figmaScreens.map(screen => screen.view), 'running', 'waiting', 'paused', 'succeeded', 'failed', 'cancelled']);
 function readSaved() { try { return JSON.parse(localStorage.getItem(storageKey)) || {}; } catch { return {}; } }
 
 function Tile({ title, children, onClick }) {
   const Tag = onClick ? 'button' : 'div';
-  return <Tag type={onClick ? 'button' : undefined} className="ws-tile" onClick={onClick}><strong>{vi(title)}</strong>{vi(children && <span>{vi(children)}</span>)}</Tag>;
+  return <Tag type={onClick ? 'button' : undefined} className="ws-tile" onClick={onClick}><strong>{title}</strong>{children && <span>{children}</span>}</Tag>;
 }
-function Parameter({ label, value, help }) { return <div className="ws-parameter"><span>{vi(label)}</span><div>{vi(value)}</div>{vi(help && <small>{vi(help)}</small>)}</div>; }
+function Parameter({ label, value, help }) { return <div className="ws-parameter"><span>{label}</span><div>{value}</div>{help && <small>{help}</small>}</div>; }
 
 export default function WorkstationsPage({ sidebar }) {
   const navigate = useNavigate();
@@ -89,7 +88,7 @@ export default function WorkstationsPage({ sidebar }) {
   const selectWorkspaceTab = id => id === 'workflow' ? navigate('/workflow') : go('stations');
   if (view === 'stations') {
     return (
-      <WorkstationLayout sidebar={sidebar} screenId={source?.id} title="Dispatch" studio onSelectTab={selectWorkspaceTab}>
+      <WorkstationLayout sidebar={sidebar} screenId={source?.id} title="Điều phối" studio onSelectTab={selectWorkspaceTab}>
         <DispatchWorkspace definitions={catalog.workflows} loading={catalog.loading} error={catalog.error} />
       </WorkstationLayout>
     );
@@ -106,13 +105,13 @@ export default function WorkstationsPage({ sidebar }) {
   const editStation = () => { setStationDraft(station); go('configuration'); };
   const newJob = type => { setSimulationStep(0); setJob({ ...initialJob, type, description: type === 'escort' ? 'Escort patient to Room 305' : initialJob.description }); go(type); };
   const update = (key, value) => setJob(previous => ({ ...previous, [key]: value }));
-  const action = (label, onClick, primary = false) => <MarButton variant={primary ? 'primary' : 'subtle'} className="ws-action" onClick={onClick}>{vi(label)}</MarButton>;
+  const action = (label, onClick, primary = false) => <MarButton variant={primary ? 'primary' : 'subtle'} className="ws-action" onClick={onClick}>{label}</MarButton>;
   function validate() {
     const invalid = {};
-    if (!job.destination.trim()) invalid.destination = 'Choose an existing destination.';
-    if (job.type === 'delivery' && !job.payload.trim()) invalid.payload = 'Select or scan the expected payload.';
-    if (job.type === 'delivery' && !job.pickup.trim()) invalid.pickup = 'Select a pickup endpoint.';
-    if (job.type === 'escort' && !job.session.trim()) invalid.session = 'Enter a patient session.';
+    if (!job.destination.trim()) invalid.destination = 'Chọn điểm đến có sẵn.';
+    if (job.type === 'delivery' && !job.payload.trim()) invalid.payload = 'Chọn hoặc quét hàng cần vận chuyển.';
+    if (job.type === 'delivery' && !job.pickup.trim()) invalid.pickup = 'Chọn điểm nhận hàng.';
+    if (job.type === 'escort' && !job.session.trim()) invalid.session = 'Nhập phiên bệnh nhân.';
     if (Object.keys(invalid).length) { go('missing'); setErrors(invalid); return false; }
     return true;
   }
@@ -139,7 +138,7 @@ export default function WorkstationsPage({ sidebar }) {
   const jobView = Object.keys(statusHelp).map(s => s.toLowerCase()).includes(view) || view === 'escort-running';
   const details = jobView || ['review-delivery', 'review-escort', 'missing'].includes(view);
   const currentStatus = view === 'escort-running' ? 'RUNNING' : view.toUpperCase();
-  const title = titles[view] || `Job — ${currentStatus}`;
+  const title = titles[view] || `Công việc — ${currentStatus}`;
   let content, footer;
 
   if (view === 'configuration') {
@@ -152,17 +151,17 @@ export default function WorkstationsPage({ sidebar }) {
       onConfigure={() => { setButtonDraft(button); go('button'); }}
       onCancel={() => go('stations')}
     />;
-    footer = action('Save dispatch profile', () => { if (!stationDraft.name.trim()) { setErrors({ name: 'Enter a dispatch profile name.' }); return; } saveStation({ ...stationDraft, name: stationDraft.name.trim() }); toast.success('Đã cập nhật cấu hình điều phối.'); go(stationDraft.enabled ? 'ready' : 'disabled'); }, true);
+    footer = action('Lưu hồ sơ điều phối', () => { if (!stationDraft.name.trim()) { setErrors({ name: 'Nhập tên hồ sơ điều phối.' }); return; } saveStation({ ...stationDraft, name: stationDraft.name.trim() }); toast.success('Đã cập nhật cấu hình điều phối.'); go(stationDraft.enabled ? 'ready' : 'disabled'); }, true);
   } else if (view === 'button') {
     content = <ButtonFields draft={buttonDraft} onChange={setButtonDraft} errors={errors}
       workflowOptions={workflowOptions} loading={catalog.loading} />;
-    footer = action('Save Button', () => { if (!buttonDraft.label.trim() || Number(buttonDraft.limit) < 1 || !Number.isInteger(Number(buttonDraft.limit))) { setErrors({ label: !buttonDraft.label.trim() ? 'Enter a button label.' : '', limit: 'Use a positive whole number.' }); return; } setButton(buttonDraft); toast.success('Đã cập nhật nút điều phối.'); go('configuration'); }, true);
+    footer = action('Lưu nút', () => { if (!buttonDraft.label.trim() || Number(buttonDraft.limit) < 1 || !Number.isInteger(Number(buttonDraft.limit))) { setErrors({ label: !buttonDraft.label.trim() ? 'Nhập nhãn nút.' : '', limit: 'Nhập số nguyên dương.' }); return; } setButton(buttonDraft); toast.success('Đã cập nhật nút điều phối.'); go('configuration'); }, true);
   } else if (view === 'ready') {
-    content = <><Tile title={vi("Ready to Dispatch")}>{vi("MAR-01 is ready to receive a workflow dispatch.")}</Tile><h2>{vi("AVAILABLE WORKFLOWS")}</h2>{action(`Dispatch ${selectedWorkflow.label}`, () => { setJob({ ...initialJob, type: /escort/i.test(selectedWorkflow.label) ? 'escort' : 'delivery' }); go('request'); }, true)}<Tile title={vi(selectedWorkflow.label)}>{vi("Pharmacy → Room 305")}<br />{vi("Workflow definition · ")}{vi(button.repeat)}</Tile><p>{vi(button.dispatch)}{vi(" · Inputs are ready for review.")}</p>{action('Operator Prompts', () => go('prompt'))}{action('Dispatch History', () => go('history'))}{action('New workflow dispatch', () => newJob('delivery'))}</>;
-    footer = action('Edit dispatch profile', editStation);
+    content = <><Tile title={'Sẵn sàng điều phối'}>MAR-01 is ready to receive a workflow dispatch.</Tile><h2>Quy trình có sẵn</h2>{action(`Điều phối ${selectedWorkflow.label}`, () => { setJob({ ...initialJob, type: /escort/i.test(selectedWorkflow.label) ? 'escort' : 'delivery' }); go('request'); }, true)}<Tile title={selectedWorkflow.label}>Khoa Dược → Phòng 305<br />{'Định nghĩa quy trình · '}{button.repeat}</Tile><p>{button.dispatch}{' · Inputs are ready for review.'}</p>{action('Lời nhắc người vận hành', () => go('prompt'))}{action('Lịch sử điều phối', () => go('history'))}{action('Điều phối quy trình mới', () => newJob('delivery'))}</>;
+    footer = action('Sửa hồ sơ điều phối', editStation);
   } else if (view === 'disabled') {
-    content = <><Tile title={vi("Dispatch profile disabled")}>{vi("Workflow dispatch is unavailable until this profile is enabled.")}</Tile><Field label="Dispatch profile" value={station.name} readOnly /><Field label="Linked endpoint" value={station.endpoint} readOnly />{action('Edit configuration', editStation)}</>;
-    footer = action('Enable dispatch profile', () => { saveStation({ ...station, enabled: true }); toast.success('Đã bật cấu hình điều phối.'); go('ready'); }, true);
+    content = <><Tile title={'Hồ sơ điều phối đã tắt'}>Điều phối không khả dụng cho đến khi bật hồ sơ này.</Tile><Field label="Hồ sơ điều phối" value={station.name} readOnly /><Field label="Điểm đích liên kết" value={station.endpoint} readOnly />{action('Sửa cấu hình', editStation)}</>;
+    footer = action('Bật hồ sơ điều phối', () => { saveStation({ ...station, enabled: true }); toast.success('Đã bật cấu hình điều phối.'); go('ready'); }, true);
   } else if (['delivery', 'escort'].includes(view)) {
     content = <NewJobFields
       job={job}
@@ -179,42 +178,42 @@ export default function WorkstationsPage({ sidebar }) {
         setJob(current => ({ ...current, type: /escort/i.test(selected?.label || '') ? 'escort' : 'delivery' }));
       }}
     />;
-    footer = action(job.type === 'escort' ? 'Create Job' : 'Review Job Inputs', review, true);
+    footer = action(job.type === 'escort' ? 'Tạo công việc' : 'Kiểm tra thông số công việc', review, true);
   } else if (view === 'request') {
-    content = <><h2>{vi("PRECONFIGURED WORKSTATION DISPATCH")}</h2>{[['Button', button.label], ['Pickup', job.pickup], ['Destination', job.destination], ['Workflow version', `${button.workflow} · 1.0.0`], ['Robot', job.robot]].map(([label, value]) => <Field key={label} label={label} value={value} readOnly />)}{action('Review dispatch inputs', review)}{action('Back to workstation', () => go('ready'))}</>;
-    footer = action('Dispatch Job', () => createJob(true), true);
+    content = <><h2>Điều phối theo cấu hình sẵn</h2>{[['Nút bấm', button.label], ['Pickup', job.pickup], ['Điểm đến', job.destination], ['Phiên bản quy trình', `${button.workflow} · 1.0.0`], ['Robot', job.robot]].map(([label, value]) => <Field key={label} label={label} value={value} readOnly />)}{action('Kiểm tra thông số điều phối', review)}{action('Quay lại Điều phối', () => go('ready'))}</>;
+    footer = action('Điều phối công việc', () => createJob(true), true);
   } else if (view === 'working') {
     const activeStage = simulationStages[simulationStep];
     const percent = Math.round(((simulationStep + 1) / simulationStages.length) * 100);
     const complete = activeJob.status === 'SUCCEEDED';
-    content = <><h2>{vi(complete ? 'SIMULATION COMPLETED' : 'WORKFLOW SIMULATION')}</h2><Tile title={vi(complete ? '✓ Job completed' : `Running · ${percent}%`)}>{vi(complete ? 'The simulated robot has reached its destination.' : activeStage.label)}<br />{vi(activeJob.type === 'escort' ? 'Patient Escort' : 'Medical Delivery')}{vi(" · ")}{vi(activeJob.id)}</Tile><Tile title={vi("Route")}>{vi(activeJob.pickup)}{vi(" → ")}{vi(activeJob.destination)}<br />{vi("MAR-01 · Browser simulation only")}</Tile><div className="ws-simulation-progress" aria-label={vi(`Simulation progress: ${percent}%`)}><i style={{ width: `${percent}%` }} /></div><p>{vi(complete ? 'The result is recorded as succeeded. You can review the job or create another dispatch.' : 'The robot advances automatically through this workflow. No manual control or live robot command is used.')}</p></>;
-    footer = complete ? action('View Job Details', () => go(activeJob.type === 'escort' ? 'escort-running' : 'succeeded'), true) : action('Restart simulation', () => { setActiveJob((job) => ({ ...job, status: 'RUNNING' })); setSimulationStep(0); }, true);
+    content = <><h2>{complete ? 'Mô phỏng hoàn tất' : 'Mô phỏng quy trình'}</h2><Tile title={complete ? '✓ Job completed' : `Đang chạy · ${percent}%`}>{complete ? 'Robot mô phỏng đã đến đích.' : activeStage.label}<br />{activeJob.type === 'escort' ? 'Hướng dẫn bệnh nhân' : 'Giao vật tư y tế'}{' · '}{activeJob.id}</Tile><Tile title={'Tuyến đường'}>{activeJob.pickup}{' → '}{activeJob.destination}<br />MAR-01 · Browser simulation only</Tile><div className="ws-simulation-progress" aria-label={`Tiến độ mô phỏng: ${percent}%`}><i style={{ width: `${percent}%` }} /></div><p>{complete ? 'Đã ghi nhận thành công. Bạn có thể xem công việc hoặc tạo lượt điều phối mới.' : 'Robot tự chạy trong mô phỏng. Không dùng điều khiển thủ công hay gửi lệnh đến robot thật.'}</p></>;
+    footer = complete ? action('Xem chi tiết công việc', () => go(activeJob.type === 'escort' ? 'escort-running' : 'succeeded'), true) : action('Khởi động lại mô phỏng', () => { setActiveJob((job) => ({ ...job, status: 'RUNNING' })); setSimulationStep(0); }, true);
   } else if (view === 'prompt') {
-    content = <><h2>{vi("OPERATOR PROMPT")}</h2><Tile title={vi("Delivery completed")}>{vi(activeJob.destination)}{vi(" · ")}{vi(activeJob.id)}<br />{vi("Would you like to dispatch this workflow again?")}</Tile>{action('Repeat Delivery', () => createJob(true), true)}{action('Finish — Do Not Repeat', () => { const complete = { ...activeJob, status: 'SUCCEEDED' }; setHistory(h => [complete, ...h.filter(j => j.id !== complete.id)]); setActiveJob(complete); go('ready'); })}<small>{vi("Shown when the button repeat rule is Ask user.")}</small></>;
-    footer = action('Close', () => go('ready'));
+    content = <><h2>Lời nhắc người vận hành</h2><Tile title={'Giao hàng hoàn tất'}>{activeJob.destination}{' · '}{activeJob.id}<br />Bạn muốn điều phối lại quy trình này?</Tile>{action('Lặp giao hàng', () => createJob(true), true)}{action('Kết thúc — Không lặp', () => { const complete = { ...activeJob, status: 'SUCCEEDED' }; setHistory(h => [complete, ...h.filter(j => j.id !== complete.id)]); setActiveJob(complete); go('ready'); })}<small>Hiển thị khi quy tắc lặp là Hỏi người dùng.</small></>;
+    footer = action('Đóng', () => go('ready'));
   } else if (view === 'history') {
     const filtered = history.filter(item => `${item.id} ${item.type} ${item.destination} ${item.status}`.toLowerCase().includes(search.toLowerCase()));
-    content = <><h2>{vi("WORK HISTORY")}</h2><Field label="Search" value={search} onChange={setSearch} />{filtered.map(item => <Tile key={item.id} title={vi(`${item.status === 'SUCCEEDED' ? '✓ ' : ''}${item.type === 'escort' ? 'Patient Escort' : 'Medical Delivery'}`)} onClick={() => { setActiveJob({ ...initialJob, ...item }); go(item.status.toLowerCase()); }}>{vi(item.status)}{vi(" · ")}{vi(item.destination)}<br />{vi("MAR-01 · ")}{vi(item.id)}</Tile>)}{!filtered.length && <p>{vi("No jobs found.")}</p>}</>;
-    footer = action('Back to Dispatch', () => go('stations'));
+    content = <><h2>Lịch sử công việc</h2><Field label="Tìm kiếm" value={search} onChange={setSearch} />{filtered.map(item => <Tile key={item.id} title={`${item.status === 'SUCCEEDED' ? '✓ ' : ''}${item.type === 'escort' ? 'Hướng dẫn bệnh nhân' : 'Giao vật tư y tế'}`} onClick={() => { setActiveJob({ ...initialJob, ...item }); go(item.status.toLowerCase()); }}>{item.status}{' · '}{item.destination}<br />{'MAR-01 · '}{item.id}</Tile>)}{!filtered.length && <p>Không tìm thấy công việc.</p>}</>;
+    footer = action('Quay lại Điều phối', () => go('stations'));
   } else if (view === 'missing') {
     const missingFields = job.type === 'escort'
-      ? [['destination', 'dropoff_location_id'], ['session', 'Patient session']]
+      ? [['destination', 'dropoff_location_id'], ['session', 'Phiên bệnh nhân']]
       : [['destination', 'dropoff_location_id'], ['payload', 'payload_id'], ['pickup', 'Pickup']];
     content = <>
-      <h2>{vi('OVERVIEW')}</h2>
-      <Tile title={vi('Job not created')}>{vi('Required inputs must be valid before creating a job.')}</Tile>
+      <h2>Tổng quan</h2>
+      <Tile title={'Chưa tạo công việc'}>Cần nhập đủ thông tin hợp lệ trước khi tạo công việc.</Tile>
       <RecordFields record={job} onChange={setJob} errors={errors} fields={missingFields} />
     </>;
-    footer = action('Complete Required Inputs', review, true);
+    footer = action('Bổ sung thông tin bắt buộc', review, true);
   } else if (view.startsWith('review-')) {
     const escort = view === 'review-escort';
-    const values = escort ? [['Workflow version', 'WF_PATIENT_ESCORT / 1.0.0'], ['Robot', job.robot], ['Session', job.session], ['Destination', job.destination]] : [['Workflow version', 'WF_SECURE_MEDICAL_DELIVERY / 1.0.0'], ['Robot', job.robot], ['Pickup → Drop-off', `${job.pickup} → ${job.destination}`], ['Payload', job.payload], ['Compartment', job.compartment], ['Busy robot', 'QUEUED', 'SINGLE_PER_ROBOT']];
-    content = <><h2>{vi("CONFIGURATION & PARAMETERS")}</h2>{values.map(([label, value, help]) => <Parameter key={label} label={label} value={value} help={help} />)}</>;
-    footer = action(escort ? 'Create Escort Job' : 'Create Delivery Job', () => createJob(), true);
+    const values = escort ? [['Phiên bản quy trình', 'WF_PATIENT_ESCORT / 1.0.0'], ['Robot', job.robot], ['Phiên', job.session], ['Điểm đến', job.destination]] : [['Phiên bản quy trình', 'WF_SECURE_MEDICAL_DELIVERY / 1.0.0'], ['Robot', job.robot], ['Pickup → Drop-off', `${job.pickup} → ${job.destination}`], ['Hàng vận chuyển', job.payload], ['Ngăn hàng', job.compartment], ['Robot đang bận', 'QUEUED', 'SINGLE_PER_ROBOT']];
+    content = <><h2>{'CONFIGURATION & PARAMETERS'}</h2>{values.map(([label, value, help]) => <Parameter key={label} label={label} value={value} help={help} />)}</>;
+    footer = action(escort ? 'Tạo công việc hướng dẫn' : 'Tạo công việc giao hàng', () => createJob(), true);
   } else if (jobView) {
-    const values = view === 'escort-running' ? [['Job', activeJob.type === 'escort' ? activeJob.id : 'JOB-ESC-104'], ['Workflow', 'WF_PATIENT_ESCORT / 1.0.0'], ['Current step', 'ESCORT_070 · MOVE'], ['Session', activeJob.session], ['Target', activeJob.destination]] : [['Job', activeJob.id, 'Example job'], ['Workflow version', activeJob.type === 'escort' ? 'WF_PATIENT_ESCORT / 1.0.0' : 'WF_SECURE_MEDICAL_DELIVERY / 1.0.0', 'Pinned'], ['Robot', activeJob.robot], ['Status', currentStatus, statusHelp[currentStatus]], ['Current step', ['CREATED', 'QUEUED', 'ASSIGNED'].includes(currentStatus) ? 'Not started' : `Move to ${activeJob.destination}`, 'Illustrative runtime state'], ['Safety', 'Complete hardware transition or compensation before interruption']];
-    content = <><h2>{vi("CONFIGURATION & PARAMETERS")}</h2>{values.map(([label, value, help]) => <Parameter key={label} label={label} value={value} help={help} />)}</>;
-    footer = action(view === 'queued' ? 'Preview Start' : 'Back to Dispatch', () => view === 'queued' ? setStatus('ASSIGNED') : go('stations'), true);
+    const values = view === 'escort-running' ? [['Công việc', activeJob.type === 'escort' ? activeJob.id : 'JOB-ESC-104'], ['Quy trình', 'WF_PATIENT_ESCORT / 1.0.0'], ['Bước hiện tại', 'ESCORT_070 · MOVE'], ['Phiên', activeJob.session], ['Mục tiêu', activeJob.destination]] : [['Công việc', activeJob.id, 'Công việc mẫu'], ['Phiên bản quy trình', activeJob.type === 'escort' ? 'WF_PATIENT_ESCORT / 1.0.0' : 'WF_SECURE_MEDICAL_DELIVERY / 1.0.0', 'Đã ghim'], ['Robot', activeJob.robot], ['Trạng thái', currentStatus, statusHelp[currentStatus]], ['Bước hiện tại', ['CREATED', 'QUEUED', 'ASSIGNED'].includes(currentStatus) ? 'Chưa bắt đầu' : `Di chuyển đến ${activeJob.destination}`, 'Trạng thái vận hành minh họa'], ['An toàn', 'Hoàn tất chuyển trạng thái phần cứng hoặc bù trừ trước khi ngắt']];
+    content = <><h2>{'CONFIGURATION & PARAMETERS'}</h2>{values.map(([label, value, help]) => <Parameter key={label} label={label} value={value} help={help} />)}</>;
+    footer = action(view === 'queued' ? 'Bắt đầu nghe thử' : 'Quay lại Điều phối', () => view === 'queued' ? setStatus('ASSIGNED') : go('stations'), true);
   }
 
   const detailsPanel = details && (

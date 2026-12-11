@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react';
-import { vi } from '../../shared/i18n/vi.js';
 import robotImage from '../../shared/assets/mentorpi-m1.png';
 import { LandingAccountActions, LandingFooter, LandingHeader } from './LandingNavigation.jsx';
 import { LandingHero } from './LandingHero.jsx';
@@ -33,9 +32,9 @@ export default function LandingPage({ onLogin, onRegister }) {
       <div className="lp-cta-wrap">
         <section className="lp-cta" data-reveal="">
           <div>
-            <h2>{vi('A better flow starts here.')}</h2>
-            <p>{vi('Give your team a workspace that moves with them.')}</p>
-            <LandingAccountActions idPrefix="cta" loginLabel="Log in" onLogin={onLogin} onRegister={onRegister} />
+            <h2>Vận hành hiệu quả bắt đầu từ đây.</h2>
+            <p>Trao cho đội ngũ không gian làm việc luôn đồng hành.</p>
+            <LandingAccountActions idPrefix="cta" loginLabel="Đăng nhập" onLogin={onLogin} onRegister={onRegister} />
           </div>
           <div className="lp-cta-robot"><img src={robotImage} alt="" loading="lazy" /></div>
         </section>

@@ -1,5 +1,4 @@
-import { operationSummary, selectedStep, statusInfo, stepSummary } from './liveOperations.js';
-import { vi } from '../../shared/i18n/vi.js';
+import { operationSummary, selectedStep, statusInfo, stepSummary, stepTitle } from './liveOperations.js';
 
 export function missionProgress(detail, catalogs = {}) {
   const job = detail?.job;
@@ -15,7 +14,7 @@ export function missionProgress(detail, catalogs = {}) {
   return {
     step, index, terminal,
     title: job.status === 'SUCCEEDED' ? 'Nhiệm vụ đã hoàn thành'
-      : step ? vi(step.stepTypeSnapshot || step.stepCodeSnapshot || 'Bước thực hiện')
+      : step ? stepTitle(step.stepTypeSnapshot) || step.stepCodeSnapshot || 'Bước thực hiện'
       : terminal ? `Nhiệm vụ · ${status.label}` : 'Chờ máy chủ xác nhận bước thực hiện',
     status: operation?.title === 'Chờ xác nhận bước' ? { label: operation.title, tone: 'waiting' }
       : !terminal && step?.stepTypeSnapshot === 'WAIT' && step.status === 'RUNNING' ? { label: 'Đang chờ', tone: 'waiting' } : status,

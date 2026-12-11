@@ -1,10 +1,8 @@
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import AdminScreens from './AdminScreens.jsx';
 import { getSession } from '../../shared/session/session.js';
-import { screenTitles } from '../../shared/i18n/screenTitles.js';
-import { vi } from '../../shared/i18n/vi.js';
 import AdminLayout from '../layouts/AdminLayout.jsx';
-import { isAdminScreen } from './navigation.js';
+import { isAdminScreen, screenTitles } from './navigation.js';
 import { pathForScreen, screenForSlug } from './screenRoutes.js';
 
 export default function AdminRoute() {
@@ -28,7 +26,7 @@ export default function AdminRoute() {
 
   const title = screen === 'Emergency Center' && role === 'ADMIN'
     ? 'Trung tâm khẩn cấp'
-    : screenTitles[screen] || vi(screen);
+    : screenTitles[screen] || screen;
 
   return <AdminLayout screen={screen} title={title}><AdminScreens screen={screen} /></AdminLayout>;
 }

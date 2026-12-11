@@ -1,7 +1,6 @@
 import { confirmAction } from '../../../shared/ui/appDialog.js';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { vi } from '../../../shared/i18n/vi.js';
 import WorkspaceTabs from '../../../shared/ui/WorkspaceTabs.jsx';
 import LiveMapping from '../robotOperations/LiveMapping.jsx';
 import FacilityCatalogEditor from './FacilityCatalogEditor.jsx';
@@ -9,7 +8,7 @@ import SavedMapLibrary from './SavedMapLibrary.jsx';
 import MapPresentationEditor from './MapPresentationEditor.jsx';
 import '../../../features/maps/components/mapWorkspace.css';
 
-export const workflow=[['scan','Scan'],['zone','Zone'],['endpoint','Endpoint'],['presentation','Chỉnh giao diện']];
+export const workflow=[['scan','Quét'],['zone','Vùng'],['endpoint','Điểm đích'],['presentation','Chỉnh giao diện']];
 
 function Button({children,tone='',...props}) {
   return <button type="button" {...props} className={'ls-btn '+tone}>{children}</button>;
@@ -63,8 +62,8 @@ export default function MapStudioPage({initialStage='scan'}) {
     <SavedMapLibrary onOpen={openMap} onDeleted={mapDeleted} initialMapId={mapId}/>
   </section>;
 
-  const stages = <WorkspaceTabs label={vi('Map Studio stages')} active={stage} onSelect={switchStage}
-    items={workflow.map(([id,label],i)=>({id,label:`${i+1}. ${vi(label)}`}))}/>;
+  const stages = <WorkspaceTabs label={'Các bước lập bản đồ'} active={stage} onSelect={switchStage}
+    items={workflow.map(([id,label],i)=>({id,label:`${i+1}. ${label}`}))}/>;
   if (stage === 'presentation') {
     const stageNavigation = <div className="mp-stage-navigation">
       {stages}
@@ -79,7 +78,7 @@ export default function MapStudioPage({initialStage='scan'}) {
   return <section className={'ls-studio' + (stage === 'scan' ? ' ls-scan-studio' : '')}>
     <header className="ls-heading">
       <div>
-        <h2>{stage==='scan'?'Quét bản đồ':vi(workflow[index][1])}</h2>
+        <h2>{stage==='scan'?'Quét bản đồ':workflow[index][1]}</h2>
         <p>{stage==='scan'?'Quét không gian để tạo bản đồ cho robot.':stage==='zone'?'Thiết lập vùng di chuyển trên bản đồ đã chọn.':'Đặt vị trí và hướng đến của robot trên bản đồ.'}</p>
       </div>
       <div className="ls-actions">

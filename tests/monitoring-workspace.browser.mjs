@@ -158,6 +158,7 @@ try {
 
   await page.goto(`${base}/admin/audit-logs`);
   await expect(page.getByRole('table', { name: 'Nhật ký hoạt động hệ thống' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'WORKFLOW_PUBLISHED', exact: true }).first()).toBeVisible();
   await expect(page.getByLabel('Người thực hiện', { exact: true }).getByRole('option', { name: 'other-admin', exact: true })).toHaveCount(1);
   await page.getByLabel('Người thực hiện', { exact: true }).selectOption(id(77));
   await page.getByRole('button', { name: 'Áp dụng bộ lọc', exact: true }).click();

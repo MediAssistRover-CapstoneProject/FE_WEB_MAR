@@ -1,7 +1,6 @@
 import { loadDraft, mapIssues, mapReference, sameMap } from '../maps/local/mapDraft.js';
 import { MAP } from '../maps/local/lidarGeometry.js';
 import { findRoute, travelSpeed } from '../maps/local/dispatchPlan.js';
-import { vi } from '../../shared/i18n/vi.js';
 
 export const PATROL_STORAGE_KEY = 'mediassist.patrol.drafts.v1';
 export const REPEATS = { once: 'Một lần', daily: 'Hằng ngày', weekly: 'Hằng tuần', interval: 'Theo khoảng giờ' };
@@ -63,7 +62,7 @@ export function buildPatrolPlan(map, route) {
   let duration = 0, distance = 0;
   if (!map) return { timeline, legs, resolved, issues: ['Chưa có bản đồ đã lưu.'], duration, distance, valid: false };
   const problems = mapIssues(map);
-  if (problems.length) issues.push('Bản đồ chưa hợp lệ: ' + vi(problems[0]));
+  if (problems.length) issues.push('Bản đồ chưa hợp lệ: ' + problems[0]);
   const endpoint = id => map.endpoints.find(e => e.id === id);
   const available = point => point && point.enabled !== false && point.accessible !== false && point.occupancy !== 'BUSY';
   let current = endpoint(route.startId);

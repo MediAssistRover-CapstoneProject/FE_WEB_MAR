@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { vi } from '../../shared/i18n/vi.js';
-import { navigationGroups } from '../router/navigation.js';
+import { navigationGroups, navigationGroupLabels, screenTitles } from '../router/navigation.js';
 import { getSession } from '../../shared/session/session.js';
-import { screenTitles } from '../../shared/i18n/screenTitles.js';
 import { useAdminNotifications } from '../../features/monitoring/AdminNotifications.jsx';
 import { pathForScreen } from '../router/screenRoutes.js';
 import BrandMark from '../../shared/ui/BrandMark.jsx';
@@ -83,7 +81,7 @@ export default function AdminSidebar({ active }) {
     </button>
     {mobileOpen && <button type="button" className="sidebar-backdrop" aria-label="Đóng menu" onClick={() => setMobileOpen(false)} />}
     <aside id="admin-navigation" className={`sidebar mediassist-sidebar${mobileOpen ? ' is-open' : ''}`}>
-      <div className="brand"><div className="sidebar-brand-mark"><BrandMark /></div><div className="sidebar-brand-copy"><strong>{vi('MediAssistRover')}</strong><span>{vi('ADMIN CONTROL CENTER')}</span></div>
+      <div className="brand"><div className="sidebar-brand-mark"><BrandMark /></div><div className="sidebar-brand-copy"><strong>MediAssistRover</strong><span>Trung tâm quản trị</span></div>
         <button type="button" className="sidebar-mobile-close" aria-label="Đóng menu" onClick={() => setMobileOpen(false)}><SidebarIcon name="close"/></button>
       </div>
       <div className="sidebar-nav-caption">Điều hướng</div>
@@ -97,14 +95,14 @@ export default function AdminSidebar({ active }) {
         return <section key={group} className={current ? 'current-group' : ''}>
           <h3><button type="button" className="sidebar-group-toggle" aria-expanded={open} aria-controls={panelId}
             aria-description={groupDescription || undefined} title={groupDescription || undefined} onClick={() => setExpanded(open ? null : group)}>
-            <SidebarIcon name={group}/><span className="sidebar-group-label">{vi(group)}</span>
+            <SidebarIcon name={group}/><span className="sidebar-group-label">{navigationGroupLabels[group] || group}</span>
             {!open && <NotificationBadge count={groupUnread} />}
             <span className="sidebar-chevron" aria-hidden="true" />
           </button></h3>
           {open && <div id={panelId} className="sidebar-group-items">{items.map(item => {
             const notification = notifications[item];
             const description = unreadDescription(notification);
-            const label = menuLabels[item] || screenTitles[item] || vi(item);
+            const label = menuLabels[item] || screenTitles[item] || item;
             return <button type="button" key={item} className={active === item ? 'nav-item active' : 'nav-item'}
               aria-current={active === item ? 'page' : undefined} aria-description={description} title={description} onClick={() => select(item)}>
               <span>{label}</span><NotificationBadge count={notification?.entries.length} />
@@ -114,7 +112,7 @@ export default function AdminSidebar({ active }) {
       })}</nav>
       <div className="sidebar-footer">
         <button type="button" className={active === 'My Account' ? 'sidebar-account active' : 'sidebar-account'} aria-label="Tài khoản của tôi" aria-current={active === 'My Account' ? 'page' : undefined} onClick={() => select('My Account')}><span className="sidebar-account-icon"><SidebarIcon name="account"/></span><span className="sidebar-account-copy"><strong>Tài khoản của tôi</strong><small>{role === 'ADMIN' ? 'Quản trị viên' : 'Nhân viên'}</small></span><span className="sidebar-account-arrow" aria-hidden="true">›</span></button>
-        <button className="logout-button" type="button" onClick={handleLogout}><SidebarIcon name="logout"/>{vi('Log out')}</button>
+        <button className="logout-button" type="button" onClick={handleLogout}><SidebarIcon name="logout"/>Đăng xuất</button>
       </div>
     </aside>
   </>;

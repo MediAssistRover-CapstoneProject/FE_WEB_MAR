@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { fieldLabel, settingDisplayValue } from '../../../features/admin/workspace/workspaceCatalog.js';
-import { vi } from '../../../shared/i18n/vi.js';
 
 export function displayValue(value) {
   if (value == null || value === '') return '—';
   if (typeof value === 'boolean') return value ? 'Có' : 'Không';
   if (typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value) && Number.isFinite(Date.parse(value))) return new Date(value).toLocaleString('vi-VN');
-  return vi(String(value));
+  return String(value);
 }
 const technicalField = key => /Id$|Hash$/.test(key) || ['id', 'settingKey', 'jobCode', 'requestCode', 'correlationKey', 'operationKey', 'idempotencyKey', 'rowVersion', 'protocolVersion', 'schemaVersion', 'graphVersion', 'ipAddress', 'userAgent'].includes(key);
 const secretField = key => /^(accessToken|refreshToken|deviceSecret|password|temporaryPassword|currentPassword|newPassword|proof)$/i.test(key);

@@ -4,7 +4,6 @@ import { clearSession } from '../../../shared/session/session.js';
 import { callBackend } from '../../../features/facility/operationalCatalog.js';
 import { requestSchema, initialValue, prepareBody, prepareValue } from '../../../shared/api/contract.js';
 import { actionLabel, fieldLabel, recordTitle } from '../../../features/admin/workspace/workspaceCatalog.js';
-import { vi } from '../../../shared/i18n/vi.js';
 import { DEFAULT_ROOM_DEPARTMENT_CODE, roomTypePatch, validateSosRoom } from '../../../features/facility/roomDefaults.js';
 import { useRoomCodeSuggestion } from '../../../features/facility/useRoomCodeSuggestion.js';
 import RoomSosNotice from '../facility/RoomSosNotice.jsx';
@@ -19,7 +18,7 @@ function localChoices(raw) {
   for (const [array, key, fields] of [['tasks', 'taskId', ['taskId']], ['steps', 'stepId', ['stepId', 'fromStepId', 'toStepId', 'startStepId']], ['transitions', 'transitionId', ['transitionId']], ['slots', 'slotId', ['slotId']]]) {
     if (raw?.[array]) for (const field of fields) choices[field] = raw[array].filter(r => r[key]).map(r => ({ value: r[key], label: recordTitle(r) === 'Thông tin chưa có tên' ? `${fieldLabel(field)} ${r.sequenceNo ?? ''}` : recordTitle(r) }));
   }
-  if (raw?.steps) for (const field of ['jobStepId', 'authJobStepId']) choices[field] = raw.steps.filter(s => s.jobStepId && (field !== 'authJobStepId' || s.stepTypeSnapshot === 'AUTHENTICATE')).map(s => ({ value: s.jobStepId, label: `${s.stepCodeSnapshot} · ${vi(s.status)}` }));
+  if (raw?.steps) for (const field of ['jobStepId', 'authJobStepId']) choices[field] = raw.steps.filter(s => s.jobStepId && (field !== 'authJobStepId' || s.stepTypeSnapshot === 'AUTHENTICATE')).map(s => ({ value: s.jobStepId, label: `${s.stepCodeSnapshot} · ${s.status}` }));
   return choices;
 }
 

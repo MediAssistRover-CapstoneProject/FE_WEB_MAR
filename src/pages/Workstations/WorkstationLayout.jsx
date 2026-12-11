@@ -1,6 +1,5 @@
 import AdminNotificationLink from '../../app/layouts/AdminNotificationLink.jsx';
 import WorkspaceTabs from '../../shared/ui/WorkspaceTabs.jsx';
-import { vi } from '../../shared/i18n/vi.js';
 
 const tabs = [
   { id: 'workflow', label: 'Quy trình' },
@@ -14,15 +13,15 @@ export default function WorkstationLayout({ sidebar, screenId, title, onSelectTa
       <main className={studio ? 'workflows-main ws-main ws-main--simulation' : 'workflows-main ws-main'}>
         <header className="workflows-header">
           <div className="ws-header-title">
-            <h1>{vi(title)}</h1>
+            <h1>{title}</h1>
             <AdminNotificationLink />
           </div>
-          {!studio && <p className="robot-location">{vi('MAR-01 · Hospital Floor 1')}</p>}
+          {!studio && <p className="robot-location">MAR-01 · Bệnh viện · tầng 1</p>}
           <WorkspaceTabs label="Không gian quy trình" active="dispatch" onSelect={onSelectTab} items={tabs} />
           <p className="preview-note">
             {studio
               ? 'Chọn robot để quét bản đồ, điều khiển, phát thông báo hoặc dẫn đường tới điểm đã lưu.'
-              : vi('Workflow definitions, facility endpoints and dispatch inputs are loaded from the API.')}
+              : 'Quy trình, điểm đích và thông số điều phối được tải từ API.'}
           </p>
         </header>
         {children}

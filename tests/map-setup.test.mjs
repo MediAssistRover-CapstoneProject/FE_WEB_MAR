@@ -84,5 +84,5 @@ test('legacy groups and exit references are cleaned; deleting last endpoint requ
   assert.equal(removeEndpoint(after, 'missing'), after);
   const empty = removeEndpoint(after, 'pickup');
   assert.deepEqual(empty.endpointGroups[0].members, []);
-  assert.ok(mapIssues(empty).includes('Add at least one endpoint.'));
+  assert.ok(mapIssues(empty).includes('Thêm ít nhất một điểm đích.'));
 });

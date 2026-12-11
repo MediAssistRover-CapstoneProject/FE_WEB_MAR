@@ -1,4 +1,3 @@
-import { vi } from '../../../shared/i18n/vi.js';
 import AuthRobotShowcase from './AuthRobotShowcase.jsx';
 import BrandMark from '../../../shared/ui/BrandMark.jsx';
 import '../auth.css';
@@ -14,33 +13,33 @@ export default function AuthShell({ children }) {
         <span className="auth-logo-mark"><BrandMark /></span>
         <span className="auth-logo-text">
           <span>MediAssist<em>Rover</em></span>
-          <small>{vi('HOSPITAL SERVICE ROBOTICS')}</small>
+          <small>Robot dịch vụ bệnh viện</small>
         </span>
       </strong>
-      <span>{vi('Care operations, made simple')}</span>
+      <span>Vận hành chăm sóc, đơn giản hơn</span>
     </header>
 
     <div className="auth-main">
       <section className="auth-brand">
         <span className="auth-brand-badge"><i>LIVE</i>Robot dịch vụ bệnh viện</span>
-        <h1>{vi('A calmer floor.')}<br /><em>{vi('A happier team.')}</em></h1>
-        <p>{vi('Every delivery, request and handoff stays right where your team needs it.')}</p>
+        <h1>Không gian bình yên hơn.<br /><em>Đội ngũ hạnh phúc hơn.</em></h1>
+        <p>Mọi lượt giao nhận, yêu cầu và bàn giao luôn trong tầm quản lý của đội ngũ.</p>
         <AuthRobotShowcase />
         <div className="auth-brand-note">
           <i>✓</i>
           <span>
-            <strong>{vi('Everything is in motion')}</strong>
-            <small>{vi('Your workspace is ready when you are.')}</small>
+            <strong>Mọi hoạt động đều thông suốt</strong>
+            <small>Không gian làm việc luôn sẵn sàng cùng bạn.</small>
           </span>
         </div>
       </section>
 
-      {vi(children)}
+      {children}
     </div>
 
     <footer>
-      <span>{vi('© 2026 MediAssistRover')}</span>
-      <span>{vi('Private & secure workspace')}</span>
+      <span>© 2026 MediAssistRover</span>
+      <span>{'Không gian làm việc riêng tư & bảo mật'}</span>
     </footer>
   </div>;
 }

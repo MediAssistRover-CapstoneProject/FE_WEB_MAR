@@ -3,7 +3,6 @@ import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
 import { navigationGroups } from '../src/app/router/navigation.js';
 import { pathForScreen, screenForSlug } from '../src/app/router/screenRoutes.js';
-import { vi } from '../src/shared/i18n/vi.js';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -36,15 +35,15 @@ try {
   await page.goto(base+'/admin');
   const sidebar = page.locator('aside.sidebar');
   const menu = sidebar.getByRole('navigation', { name: 'Điều hướng quản trị' });
-  await menu.getByRole('button', { name: vi('Overview') }).waitFor();
-  assert.equal(await menu.getByRole('button', { name: vi('Overview') }).getAttribute('aria-expanded'), 'true');
-  assert.equal(await menu.getByRole('button', { name: vi('Operations') }).getAttribute('aria-expanded'), 'false');
+  await menu.getByRole('button', { name: 'Tổng quan' }).waitFor();
+  assert.equal(await menu.getByRole('button', { name: 'Tổng quan' }).getAttribute('aria-expanded'), 'true');
+  assert.equal(await menu.getByRole('button', { name: 'Vận hành' }).getAttribute('aria-expanded'), 'false');
   assert.equal(await sidebar.getByRole('button', { name: 'Tài khoản của tôi' }).count(), 1);
-  assert.equal(await sidebar.getByRole('button', { name: vi('Log out') }).count(), 1);
+  assert.equal(await sidebar.getByRole('button', { name: 'Đăng xuất' }).count(), 1);
   await mkdir('.workstation-build', { recursive: true });
   await page.screenshot({ path: '.workstation-build/sidebar-desktop.png' });
 
-  const mapGroup = menu.getByRole('button', { name: vi('Map & Navigation'), exact: true });
+  const mapGroup = menu.getByRole('button', { name: 'Bản đồ & điều hướng', exact: true });
   const hospitalItem = menu.getByRole('button', { name: 'Thông tin bệnh viện', exact: true });
   await mapGroup.click();
   await hospitalItem.click();
@@ -52,14 +51,14 @@ try {
   await page.getByRole('heading', { name: 'Thông tin bệnh viện', exact: true, level: 2 }).waitFor();
   assert.equal(await mapGroup.getAttribute('aria-expanded'), 'true');
   assert.equal(await hospitalItem.getAttribute('aria-current'), 'page');
-  assert.equal(await menu.getByRole('button', { name: vi('Overview') }).getAttribute('aria-expanded'), 'false');
+  assert.equal(await menu.getByRole('button', { name: 'Tổng quan' }).getAttribute('aria-expanded'), 'false');
   await page.reload();
   await hospitalItem.waitFor();
   assert.equal(await mapGroup.getAttribute('aria-expanded'), 'true');
   assert.equal(await hospitalItem.getAttribute('aria-current'), 'page');
   await page.screenshot({ path: '.workstation-build/sidebar-facility.png' });
 
-  await menu.getByRole('button', { name: vi('Automation') }).click();
+  await menu.getByRole('button', { name: 'Tự động hóa' }).click();
   await menu.getByRole('button', { name: 'Thiết kế quy trình' }).waitFor();
   assert.equal(await menu.getByRole('button', { name: 'Danh mục quy trình', exact: true }).count(), 0);
   await menu.getByRole('button', { name: 'Thiết kế quy trình' }).click();
@@ -67,10 +66,10 @@ try {
   await page.locator('.wfd-page').waitFor();
   const workflowSidebar = page.locator('aside.mediassist-sidebar');
   await workflowSidebar.waitFor({ state: 'visible' });
-  await workflowSidebar.getByRole('button', { name: vi('Automation') }).waitFor();
+  await workflowSidebar.getByRole('button', { name: 'Tự động hóa' }).waitFor();
   assert.equal(Math.round((await workflowSidebar.boundingBox()).width), 248);
-  assert.equal(await workflowSidebar.getByRole('button', { name: vi('Automation') }).getAttribute('aria-expanded'), 'true');
-  assert.equal(await workflowSidebar.getByRole('button', { name: vi('Automation') }).evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(245, 248, 254)');
+  assert.equal(await workflowSidebar.getByRole('button', { name: 'Tự động hóa' }).getAttribute('aria-expanded'), 'true');
+  assert.equal(await workflowSidebar.getByRole('button', { name: 'Tự động hóa' }).evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(245, 248, 254)');
   await page.screenshot({ path: '.workstation-build/sidebar-workflows.png' });
   for (const oldPath of ['/admin/workflow-catalog', '/admin?screen=Workflow%20Management', '/admin/workflow-catalog?tab=published']) {
     await page.goto(base + oldPath);
@@ -97,7 +96,7 @@ try {
     await page.goto(base + path);
     const logout = page.waitForRequest(request =>
       request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/auth/logout');
-    await sidebar.getByRole('button', { name: vi('Log out') }).click();
+    await sidebar.getByRole('button', { name: 'Đăng xuất' }).click();
     assert.deepEqual((await logout).postDataJSON(), { refreshToken: 'sidebar-refresh' }, path);
     await page.waitForURL(base + '/');
     assert.equal(await page.evaluate(() => localStorage.getItem('mediassist-rover.session')), null, path);
@@ -119,7 +118,7 @@ try {
   await page.evaluate(() => localStorage.setItem('mediassist-rover.session', JSON.stringify({ account: { username: 'staff', role: 'STAFF' }, tokens: { accessToken: 'sidebar-test' } })));
   await page.goto(base+'/admin');
   await page.getByRole('button', { name: 'Mở menu' }).click();
-  assert.equal(await menu.getByRole('button', { name: vi('Administration') }).count(), 0);
+  assert.equal(await menu.getByRole('button', { name: 'Quản trị' }).count(), 0);
   assert.equal(await sidebar.getByRole('button', { name: 'Tài khoản của tôi' }).count(), 1);
   await page.goto(base + '/admin/missions');
   await page.waitForURL('**/admin/live-operations');
@@ -129,7 +128,7 @@ try {
     await page.goto(base + oldPath);
     await page.waitForURL('**/admin/live-operations');
     await page.getByRole('button', { name: 'Mở menu' }).click();
-    await menu.getByRole('button', { name: vi('Automation'), exact: true }).click();
+    await menu.getByRole('button', { name: 'Tự động hóa', exact: true }).click();
     assert.equal(await menu.getByRole('button', { name: 'Thiết kế quy trình', exact: true }).count(), 0);
     assert.equal(await menu.getByRole('button', { name: 'Danh mục quy trình', exact: true }).count(), 0);
   }

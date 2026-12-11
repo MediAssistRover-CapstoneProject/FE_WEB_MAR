@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { getSession } from '../../../shared/session/session.js';
-import { vi } from '../../../shared/i18n/vi.js';
 import { auditActors, dateQuery, isUuid, presetRange } from '../../../features/monitoring/monitoringModel.js';
 import { useMonitoringCatalogs, useMonitoringData } from '../../../features/monitoring/useMonitoringData.js';
 import RecordDetails from '../resources/RecordDetails.jsx';
@@ -72,8 +71,8 @@ export default function AuditPage() {
     apply(next);
   };
   const chips = [
-    appliedFilters.actionCode && ['actionCode', vi(appliedFilters.actionCode)],
-    appliedFilters.entityType && ['entityType', vi(appliedFilters.entityType)],
+    appliedFilters.actionCode && ['actionCode', appliedFilters.actionCode],
+    appliedFilters.entityType && ['entityType', appliedFilters.entityType],
     appliedFilters.accountId && ['accountId', actors.find(actor => actor.accountId === appliedFilters.accountId)?.actorUsername || appliedFilters.accountId],
     (appliedFilters.from || appliedFilters.to) && ['date', `${appliedFilters.from ? timePart(`${appliedFilters.from}T00:00:00+07:00`, true) : 'Từ đầu'} → ${appliedFilters.to ? timePart(`${appliedFilters.to}T00:00:00+07:00`, true) : 'Hiện tại'}`],
   ].filter(Boolean);
@@ -99,8 +98,8 @@ export default function AuditPage() {
         return <button key={days} type="button" aria-pressed={(draft.from || '') === range.from && (draft.to || '') === range.to} onClick={() => setDraft({ ...draft, ...range })}>{label}</button>;
       })}</div></div>
       <div className="au-filter-grid">
-        <SelectField label="Hành động" value={draft.actionCode} onChange={actionCode => setDraft({ ...draft, actionCode })} options={codes.actions.map(value => [value, vi(value)])} empty="Tất cả hành động" />
-        <SelectField label="Đối tượng" value={draft.entityType} onChange={entityType => setDraft({ ...draft, entityType })} options={codes.entities.map(value => [value, vi(value)])} empty="Tất cả đối tượng" />
+        <SelectField label="Hành động" value={draft.actionCode} onChange={actionCode => setDraft({ ...draft, actionCode })} options={codes.actions.map(value => [value, value])} empty="Tất cả hành động" />
+        <SelectField label="Đối tượng" value={draft.entityType} onChange={entityType => setDraft({ ...draft, entityType })} options={codes.entities.map(value => [value, value])} empty="Tất cả đối tượng" />
         <SelectField label="Người thực hiện" value={customActor ? '__custom__' : draft.accountId} onChange={value => { setCustomActor(value === '__custom__'); setDraft({ ...draft, accountId: value === '__custom__' ? '' : value }); }} options={[...actors.map(item => [item.accountId, item.actorUsername]), ['__custom__', 'Nhập mã tài khoản khác…']]} empty="Tất cả tài khoản" />
         <DateFields value={draft} onChange={setDraft} />
         {customActor && <Field className="au-custom-actor" label="Mã tài khoản"><input value={draft.accountId || ''} onChange={event => setDraft({ ...draft, accountId: event.target.value.trim() })} placeholder="UUID tài khoản Admin hoặc Staff" /></Field>}
@@ -118,9 +117,9 @@ export default function AuditPage() {
         <table><caption className="mw-sr-only">Nhật ký hoạt động hệ thống</caption><thead><tr><th scope="col">Thời điểm</th><th scope="col">Người thực hiện</th><th scope="col">Hành động</th><th scope="col">Đối tượng</th><th scope="col"><span className="mw-sr-only">Chi tiết</span></th></tr></thead><tbody>{rows.map(item => <tr key={item.auditLogId} className={selectedId === item.auditLogId ? 'is-selected' : ''}>
           <td><time dateTime={item.occurredAt || undefined} title={stamp(item.occurredAt)}><strong>{timePart(item.occurredAt)}</strong><small>{timePart(item.occurredAt, true)}</small></time></td>
           <td><Actor item={item} /></td>
-          <td><span className={`au-action au-${actionTone(item.actionCode)}`}><i />{vi(item.actionCode || 'Chưa ghi nhận')}</span></td>
-          <td><span className="au-entity">{vi(item.entityType || 'Chưa ghi nhận')}</span></td>
-          <td><button type="button" className="au-open-detail" aria-label={`Xem chi tiết: ${vi(item.actionCode || 'hoạt động')}`} aria-pressed={selectedId === item.auditLogId} aria-controls="mw-audit-detail" onClick={() => { setSelectedId(item.auditLogId); revealDetail('mw-audit-detail'); }}>Chi tiết<Icon name="arrow" /></button></td>
+          <td><span className={`au-action au-${actionTone(item.actionCode)}`}><i />{item.actionCode || 'Chưa ghi nhận'}</span></td>
+          <td><span className="au-entity">{item.entityType || 'Chưa ghi nhận'}</span></td>
+          <td><button type="button" className="au-open-detail" aria-label={`Xem chi tiết: ${item.actionCode || 'hoạt động'}`} aria-pressed={selectedId === item.auditLogId} aria-controls="mw-audit-detail" onClick={() => { setSelectedId(item.auditLogId); revealDetail('mw-audit-detail'); }}>Chi tiết<Icon name="arrow" /></button></td>
         </tr>)}</tbody></table>
         {!rows.length && feed.loading && <div className="au-loading" role="status"><Icon name="refresh" /><span>Đang tải nhật ký hoạt động…</span></div>}
         {!rows.length && !feed.loading && (feed.error ? <Empty title="Chưa tải được nhật ký">Bấm Thử lại để kết nối và tải dữ liệu.</Empty> : <Empty title="Chưa có hoạt động phù hợp">Thử thay đổi hành động, tài khoản hoặc khoảng thời gian tra cứu.</Empty>)}
@@ -132,7 +131,7 @@ export default function AuditPage() {
       <div className="mw-detail-title"><div className="au-detail-heading"><span className="au-detail-icon"><Icon name="list" /></span><div><span className="au-eyebrow">ĐỐI CHIẾU DỮ LIỆU</span><h3>Chi tiết hoạt động</h3></div></div><button type="button" className="mw-button au-close-detail" onClick={() => setSelectedId(null)}><AuditIcon name="close" />Đóng chi tiết</button></div>
       <FeedError feed={detail} />
       {!row ? <p role="status" className="au-detail-loading">{detail.error ? 'Chưa tải được chi tiết. Vui lòng thử lại.' : 'Đang tải chi tiết…'}</p> : <>
-        <div className="au-detail-facts"><div><span>Người thực hiện</span><Actor item={row} /></div><div><span>Hành động</span><strong className={`au-action au-${actionTone(row.actionCode)}`}><i />{vi(row.actionCode || 'Chưa ghi nhận')}</strong></div><div><span>Đối tượng</span><strong>{vi(row.entityType || 'Chưa ghi nhận')}</strong></div><div><span>Thời điểm</span><strong>{stamp(row.occurredAt)}</strong></div></div>
+        <div className="au-detail-facts"><div><span>Người thực hiện</span><Actor item={row} /></div><div><span>Hành động</span><strong className={`au-action au-${actionTone(row.actionCode)}`}><i />{row.actionCode || 'Chưa ghi nhận'}</strong></div><div><span>Đối tượng</span><strong>{row.entityType || 'Chưa ghi nhận'}</strong></div><div><span>Thời điểm</span><strong>{stamp(row.occurredAt)}</strong></div></div>
         <div className="mw-audit-changes au-changes"><article><div className="au-change-heading"><span className="au-change-mark">−</span><h4>Trước thay đổi</h4></div><div className="au-change-body">{row.beforeData ? <RecordDetails value={row.beforeData} /> : <div className="au-no-change"><Icon name="list" /><p>Không có dữ liệu trước thay đổi.</p></div>}</div></article><article><div className="au-change-heading"><span className="au-change-mark">+</span><h4>Sau thay đổi</h4></div><div className="au-change-body">{row.afterData ? <RecordDetails value={row.afterData} /> : <div className="au-no-change"><Icon name="list" /><p>Không có dữ liệu sau thay đổi.</p></div>}</div></article></div>
         <Technical value={{ auditLogId: row.auditLogId, accountId: row.accountId, entityId: row.entityId, correlationId: row.correlationId, ipAddress: row.ipAddress, userAgent: row.userAgent }} />
       </>}

@@ -1,6 +1,5 @@
 import { useId, useState } from 'react';
-import { jobPresentation, jobProblem, statusInfo, durationLabel } from '../../../features/operations/liveOperations.js';
-import { vi } from '../../../shared/i18n/vi.js';
+import { jobPresentation, jobProblem, statusInfo, durationLabel, stepTitle } from '../../../features/operations/liveOperations.js';
 import { toast } from '../../../shared/notifications/toast.js';
 import './jobTechnicalPanel.css';
 
@@ -67,7 +66,7 @@ export default function JobTechnicalPanel({ detail, catalogs }) {
     {hasIssue && <section className="lo-tech-card lo-tech-diagnostics"><header><h4>Chẩn đoán lỗi</h4><p>{problem?.message || 'Thông tin lỗi đã được ghi nhận trong quá trình thực thi.'}</p></header><div className="lo-tech-card-body">
       {job.errorCode && <Fields rows={[["Mã lỗi công việc", job.errorCode], ["Thông báo máy chủ", job.failureReason]]} />}
       {!job.errorCode && job.failureReason && <p className="lo-tech-error-message">{job.failureReason}</p>}
-      {issueSteps.map(step => <div className="lo-tech-step-issue" key={step.jobStepId || step.executionSequenceNo}><header><strong>Bước {steps.indexOf(step) + 1} · {vi(step.stepTypeSnapshot)}</strong><span>{statusInfo(step.status).label}</span></header><Fields rows={[["Mã bước", step.stepCodeSnapshot], ["Mã lỗi", step.errorCode], ["Lần thử", step.attemptNo]]} /><Reference title={`ID bước ${steps.indexOf(step) + 1}`} value={step.jobStepId} />{step.errorDetailsJson && Object.keys(step.errorDetailsJson).length > 0 && <Disclosure title="Chi tiết chẩn đoán bước" caption="Thông tin phản hồi đã ghi nhận"><JsonBlock title="errorDetailsJson" value={step.errorDetailsJson} /></Disclosure>}</div>)}
+      {issueSteps.map(step => <div className="lo-tech-step-issue" key={step.jobStepId || step.executionSequenceNo}><header><strong>Bước {steps.indexOf(step) + 1} · {stepTitle(step.stepTypeSnapshot)}</strong><span>{statusInfo(step.status).label}</span></header><Fields rows={[["Mã bước", step.stepCodeSnapshot], ["Mã lỗi", step.errorCode], ["Lần thử", step.attemptNo]]} /><Reference title={`ID bước ${steps.indexOf(step) + 1}`} value={step.jobStepId} />{step.errorDetailsJson && Object.keys(step.errorDetailsJson).length > 0 && <Disclosure title="Chi tiết chẩn đoán bước" caption="Thông tin phản hồi đã ghi nhận"><JsonBlock title="errorDetailsJson" value={step.errorDetailsJson} /></Disclosure>}</div>)}
     </div></section>}
     <Disclosure title="Thông số thực thi" caption="Ưu tiên, phiên bản và các thông số của lần chạy">
       <Fields rows={[
@@ -81,7 +80,7 @@ export default function JobTechnicalPanel({ detail, catalogs }) {
       <Reference title="Lệnh hủy" value={job.cancelCommandId} />
     </Disclosure>
     <Disclosure title="Dữ liệu đầu vào và kết quả" caption="Chọn công việc hoặc một bước để xem dữ liệu JSON">
-      <div className="lo-tech-scope"><label htmlFor={scopeId}>Phạm vi dữ liệu</label><select id={scopeId} value={selected ? scope : 'job'} onChange={event => setScope(event.target.value)}><option value="job">Toàn công việc</option>{steps.filter(step => step.jobStepId).map(step => <option key={step.jobStepId} value={step.jobStepId}>Bước {steps.indexOf(step) + 1} · {vi(step.stepTypeSnapshot)} · {step.stepCodeSnapshot} · Lần thử {step.attemptNo || 1}</option>)}</select></div>
+      <div className="lo-tech-scope"><label htmlFor={scopeId}>Phạm vi dữ liệu</label><select id={scopeId} value={selected ? scope : 'job'} onChange={event => setScope(event.target.value)}><option value="job">Toàn công việc</option>{steps.filter(step => step.jobStepId).map(step => <option key={step.jobStepId} value={step.jobStepId}>Bước {steps.indexOf(step) + 1} · {stepTitle(step.stepTypeSnapshot)} · {step.stepCodeSnapshot} · Lần thử {step.attemptNo || 1}</option>)}</select></div>
       {selected && <div className="lo-tech-selected-step"><Fields rows={[["Mã bước", selected.stepCodeSnapshot], ["Trạng thái", statusInfo(selected.status).label], ["Lần thử", selected.attemptNo], ["Giới hạn chờ", selected.timeoutSecSnapshot > 0 ? durationLabel(selected.timeoutSecSnapshot) : null], ["Thứ tự thực thi", selected.executionSequenceNo]]} /><Reference title="ID bước" value={selected.jobStepId} /><Reference title="ID bước định nghĩa" value={selected.stepId} /><Reference title="Mã thao tác" value={selected.operationKey} /></div>}
       {!hasData && <p className="lo-tech-empty">Chưa có dữ liệu đầu vào hoặc kết quả được ghi nhận cho mục này.</p>}
       <JsonBlock title={selected ? 'Đầu vào thực tế · resolvedInputsJson' : 'Đầu vào · inputJson'} value={input} />

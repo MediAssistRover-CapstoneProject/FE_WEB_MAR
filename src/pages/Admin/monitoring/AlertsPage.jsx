@@ -4,7 +4,6 @@ import { useMarkAdminNotificationRead } from '../../../features/monitoring/Admin
 import { useEffect, useRef, useState } from 'react';
 import { getSession } from '../../../shared/session/session.js';
 import { callBackend } from '../../../shared/api/contractRequest.js';
-import { vi } from '../../../shared/i18n/vi.js';
 import { toast } from '../../../shared/notifications/toast.js';
 import { alertSignature, alertStates, availableAlertActions, batteryAlertTypes, dateQuery, newerAlert, notificationLabels, restrictedAlertType, severityLabels } from '../../../features/monitoring/monitoringModel.js';
 import { applyAlertAction, readAlertPage } from '../../../features/monitoring/monitoringApi.js';
@@ -14,7 +13,7 @@ import { Badge, DateFields, Empty, Facts, FeedError, FeedStatus, Field, Filters,
 import RestrictedAlertDetails, { restrictedReviewInfo } from './RestrictedAlertDetails.jsx';
 
 const actionLabels = { acknowledge: 'Tiếp nhận', resolve: 'Xử lý xong', 'false-alarm': 'Báo nhầm', close: 'Đóng cảnh báo' };
-const titleFor = alert => notificationLabels[alert?.notificationType] || vi(alert?.notificationType || 'Cảnh báo hệ thống');
+const titleFor = alert => notificationLabels[alert?.notificationType] || alert?.notificationType || 'Cảnh báo hệ thống';
 const typeFilters = { BATTERY: 'Pin robot', ...notificationLabels };
 const batteryRobot = alert => batteryAlertTypes.includes(alert?.notificationType) ? alert.dataJson?.robot_id : null;
 const isBatteryFilter = type => type === 'BATTERY' || batteryAlertTypes.includes(type);
@@ -150,7 +149,7 @@ function AlertsWorkspace({ initial, status, selectedId, selectAlert, update, aut
     </section></div>
     {alert && intent?.alert.alertId === alert.alertId && <AlertAction intent={intent} onRefresh={refresh} onClose={() => setIntent(null)} onFresh={value => detail.accept(value)} onSaved={value => {
       detail.accept(value); setIntent(null);
-      toast.success('Đã cập nhật cảnh báo', `Trạng thái: ${alertStates[value.status] || vi(value.status)}.`);
+      toast.success('Đã cập nhật cảnh báo', `Trạng thái: ${alertStates[value.status] || value.status}.`);
       refresh();
     }} />}
   </Frame>;
@@ -185,7 +184,7 @@ function AlertAction({ intent, onClose, onFresh, onSaved, onRefresh }) {
       if (result?.alertId !== fresh.alertId || !result.status) throw Error('Chưa nhận được trạng thái xác nhận từ máy chủ. Tải lại cảnh báo trước khi thử lại.');
       onSaved(result);
     } catch (cause) {
-      toast.error('Không thể cập nhật cảnh báo', vi(cause.message));
+      toast.error('Không thể cập nhật cảnh báo', cause.message);
       if (submitted) { setChanged(true); onRefresh(); }
     }
     finally { lock.current = false; setBusy(false); }

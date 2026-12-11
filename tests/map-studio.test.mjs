@@ -70,10 +70,10 @@ test('LiDAR beams stop at the nearest wall or obstacle',()=>{
 test('zone polygons reject invalid geometry but may overlay occupied or unknown space (OTTO)',()=>{
   const d=captured();
   assert.equal(zoneError(d,zone(rectangle(330,320,80,55))),'');
-  assert.match(zoneError(d,zone([{x:330,y:320},{x:420,y:390},{x:420,y:320},{x:330,y:390}])),/cross/);
-  assert.match(zoneError(d,zone([{x:330,y:320},{x:330,y:320},{x:410,y:370}])),/distinct/);
+  assert.match(zoneError(d,zone([{x:330,y:320},{x:420,y:390},{x:420,y:320},{x:330,y:390}])),/cắt nhau/);
+  assert.match(zoneError(d,zone([{x:330,y:320},{x:330,y:320},{x:410,y:370}])),/trùng nhau/);
   assert.equal(zoneError(d,zone(rectangle(10,10,30,30))),'');
-  assert.match(zoneError(d,zone(rectangle(330,330,3,3))),/larger/);
+  assert.match(zoneError(d,zone(rectangle(330,330,3,3))),/vùng lớn hơn/);
 });
 test('zone and endpoint guards enforce exclusion rules in both editing directions',()=>{
   const d=captured();const z=zone(rectangle(540,315,80,30),'KEEP_OUT');
@@ -82,8 +82,8 @@ test('zone and endpoint guards enforce exclusion rules in both editing direction
 });
 test('speed parameters and canonical zone values are validated',()=>{
   const d=captured();
-  assert.match(zoneError(d,{...zone(rectangle(330,320,80,55),'SPEED'),speed:0}),/speed/);
-  assert.match(zoneError(d,zone(rectangle(330,320,80,55),'AREA')),/zone type/);
+  assert.match(zoneError(d,{...zone(rectangle(330,320,80,55),'SPEED'),speed:0}),/tốc độ/);
+  assert.match(zoneError(d,zone(rectangle(330,320,80,55),'AREA')),/loại vùng/);
   assert.equal(zoneError(d,zone(rectangle(330,320,80,55),'NO_STOP')),'');
 });
 test('endpoint names and separation are validated without requiring arrival heading',()=>{

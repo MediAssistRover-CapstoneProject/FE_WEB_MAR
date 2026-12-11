@@ -42,7 +42,7 @@ try {
   await mkdir('.workstation-build', { recursive: true });
   await go('Audit Logs');
   await page.locator('.be-records button').nth(19).waitFor({ state: 'attached' });
-  assert.match(await page.locator('.be-records').innerText(), /Đăng nhập thành công/);
+  assert.match(await page.locator('.be-records').innerText(), /LOGIN_SUCCEEDED/);
   assert.ok(!await page.locator('.be-records').innerText().then(text => text.includes('Bản ghi')));
   assert.ok(await page.locator('.be-records').evaluate(el => el.scrollHeight > el.clientHeight && el.clientHeight <= 650));
   await screenshot('audit');

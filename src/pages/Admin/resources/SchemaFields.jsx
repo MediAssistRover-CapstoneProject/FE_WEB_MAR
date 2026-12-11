@@ -4,7 +4,6 @@ import { toast } from '../../../shared/notifications/toast.js';
 import { callBackend } from '../../../shared/api/contractRequest.js';
 import { readCatalog } from '../../../features/facility/operationalCatalog.js';
 import { fieldLabel, references, resources, valueAt, recordTitle } from '../../../features/admin/workspace/workspaceCatalog.js';
-import { vi } from '../../../shared/i18n/vi.js';
 import { DEFAULT_ROOM_DEPARTMENT_CODE, roomTypePatch } from '../../../features/facility/roomDefaults.js';
 import RoomDepartmentSelect from '../facility/RoomDepartmentSelect.jsx';
 import RoomTypeSelect from '../facility/RoomTypeSelect.jsx';
@@ -148,7 +147,7 @@ function Field({ name, definition, label = fieldLabel(name), value, onChange, re
     {isReference ? <ReferenceField name={name} value={value} onChange={onChange} required={required} context={context} inputId={id} disabled={disabled} />
       : name === 'departmentCode' && context.roomDepartment ? <RoomDepartmentSelect id={id} value={value} onChange={onChange} required={required} disabled={disabled} />
       : name === 'roomType' && context.roomDepartment ? <RoomTypeSelect id={id} value={value} onChange={onChange} required={required} disabled={disabled} />
-      : s.enum ? <select id={id} value={value ?? ''} required={required} disabled={disabled} onChange={e => onChange(e.target.value)}><option value="">{context.filter ? 'Tất cả' : `Chọn ${label.toLowerCase()}`}</option>{s.enum.map(v => <option key={v} value={v}>{vi(v)}</option>)}</select>
+      : s.enum ? <select id={id} value={value ?? ''} required={required} disabled={disabled} onChange={e => onChange(e.target.value)}><option value="">{context.filter ? 'Tất cả' : `Chọn ${label.toLowerCase()}`}</option>{s.enum.map(v => <option key={v} value={v}>{v}</option>)}</select>
       : freeJson ? <><textarea id={id} rows={4} required={required} disabled={disabled} value={jsonDraft} placeholder="{}" spellCheck={false} onChange={e => { setJsonDraft(e.target.value); onChange(e.target.value); }} /><small>Cấu hình nâng cao dạng JSON; để trống nếu không sử dụng.</small></>
       : long ? <textarea id={id} rows={3} value={value ?? ''} maxLength={s.maxLength} required={required} disabled={disabled} onChange={e => onChange(e.target.value)} />
       : <input id={id} type={/password/i.test(name) ? 'password' : s.format === 'date-time' ? 'datetime-local' : s.format === 'email' ? 'email' : numeric ? 'number' : 'text'} autoComplete={/password/i.test(name) ? 'new-password' : 'off'} value={localDate ?? ''} required={required} disabled={disabled} min={s.minimum} max={s.maximum} step={s.type === 'integer' ? 1 : numeric ? 'any' : undefined} minLength={s.minLength} maxLength={s.maxLength} onChange={e => onChange(e.target.value)} />}

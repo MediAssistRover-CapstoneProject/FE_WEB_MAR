@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
-import { vi } from '../src/shared/i18n/vi.js';
 import { ENDPOINT_CATEGORIES } from '../src/features/facility/facilityContract.js';
 import { mapImage } from './fixtures/map-image.mjs';
 
@@ -69,7 +68,7 @@ await page.route(url=>url.pathname.startsWith('/api/'),async route=>{
   return reply({content:resource==='maps'?maps:[],last:true,totalPages:1});
 });
 const base=process.env.TEST_URL||'http://127.0.0.1:5175';
-const tab=name=>page.getByRole('navigation',{name:vi('Map Studio stages'),exact:true}).getByRole('button',{name,exact:true});
+const tab=name=>page.getByRole('navigation',{name:'Các bước lập bản đồ',exact:true}).getByRole('button',{name,exact:true});
 const expectMap=async id=>{
   await page.locator(`[data-map-id="${id}"]`).waitFor();
   await page.locator('.fgp-map-content image').waitFor();

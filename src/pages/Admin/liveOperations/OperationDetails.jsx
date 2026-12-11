@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { stepSummary } from '../../../features/operations/liveOperations.js';
-import { vi } from '../../../shared/i18n/vi.js';
+import { stepSummary, stepTitle } from '../../../features/operations/liveOperations.js';
 import RecordDetails from '../resources/RecordDetails.jsx';
 
 const timestamp = value => value && Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(value)) : null;
@@ -39,7 +38,7 @@ export function EventDetails({ event, steps }) {
     <Facts rows={[
       ['Thời điểm', timestamp(event.occurredAt || event.receivedAt)],
       ['Nguồn ghi nhận', producer],
-      ['Bước liên quan', step && `${vi(step.stepTypeSnapshot)} · ${step.stepCodeSnapshot}`],
+      ['Bước liên quan', step && `${stepTitle(step.stepTypeSnapshot)} · ${step.stepCodeSnapshot}`],
     ]} />
     <TechnicalDetails value={event} title="Dữ liệu kỹ thuật của sự kiện" />
   </>;

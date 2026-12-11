@@ -1,15 +1,14 @@
-import { vi } from '../../../shared/i18n/vi.js';
 import { MarButton } from '../WorkstationButton.jsx';
 import routeMap from '../assets/workstation-route.png';
 
 const jobStatuses = [
-  ['Running', 'RUNNING'],
-  ['Waiting for Input', 'WAITING'],
-  ['Paused', 'PAUSED'],
-  ['Failed', 'FAILED'],
-  ['Cancelled', 'CANCELLED'],
-  ['Queue Job', 'QUEUED'],
-  ['Assign Robot', 'ASSIGNED'],
+  ['Đang chạy', 'RUNNING'],
+  ['Đang chờ thông tin', 'WAITING'],
+  ['Tạm dừng', 'PAUSED'],
+  ['Thất bại', 'FAILED'],
+  ['Đã hủy', 'CANCELLED'],
+  ['Đưa vào hàng đợi', 'QUEUED'],
+  ['Phân công robot', 'ASSIGNED'],
 ];
 
 function ActionButton({ children, onClick }) {
@@ -19,27 +18,27 @@ function ActionButton({ children, onClick }) {
 export function JobActions({ jobView, onChangeStatus, onOpenEscort, onNewJob, onMissingInput }) {
   return (
     <aside className="ws-panel ws-details">
-      <h2>{vi('DETAILS & ACTIONS')}</h2>
-      <strong>{vi('MediAssistRover')}</strong>
-      <p>{vi('MAR-01 · Hospital Floor 1')}</p>
+      <h2>{'DETAILS & ACTIONS'}</h2>
+      <strong>MediAssistRover</strong>
+      <p>MAR-01 · Bệnh viện · tầng 1</p>
       {jobView ? (
         <>
           {jobStatuses.map(([label, status]) => (
             <ActionButton key={status} onClick={() => onChangeStatus(status)}>{label}</ActionButton>
           ))}
-          <ActionButton onClick={onOpenEscort}>Patient Escort Running</ActionButton>
-          <p>{vi('Illustrative job states. No live robot commands are sent by this prototype.')}</p>
+          <ActionButton onClick={onOpenEscort}>{'Đang hướng dẫn bệnh nhân'}</ActionButton>
+          <p>Trạng thái công việc minh họa. Bản mẫu không gửi lệnh đến robot thật.</p>
         </>
       ) : (
         <>
-          <ActionButton onClick={() => onNewJob('delivery')}>Medical Delivery</ActionButton>
-          <ActionButton onClick={() => onNewJob('escort')}>Patient Escort</ActionButton>
-          <ActionButton onClick={onMissingInput}>Input Error State</ActionButton>
-          <p>{vi('Choose a workflow definition, provide its required inputs, then review the dispatch request.')}</p>
+          <ActionButton onClick={() => onNewJob('delivery')}>{'Giao vật tư y tế'}</ActionButton>
+          <ActionButton onClick={() => onNewJob('escort')}>{'Hướng dẫn bệnh nhân'}</ActionButton>
+          <ActionButton onClick={onMissingInput}>{'Lỗi thông số đầu vào'}</ActionButton>
+          <p>Chọn quy trình, nhập thông số bắt buộc rồi kiểm tra yêu cầu điều phối.</p>
         </>
       )}
-      <small className="ws-blue">{vi('DISPATCH')}</small>
-      <p>{vi('Configuration follows the backend workflow definition and Facility Catalog.')}</p>
+      <small className="ws-blue">Điều phối</small>
+      <p>Cấu hình theo định nghĩa quy trình và danh mục cơ sở của máy chủ.</p>
     </aside>
   );
 }
@@ -54,18 +53,18 @@ export default function JobWorkspacePanels({ children, footer, detailsPanel, onB
         </section>
         {detailsPanel || (
           <section className="ws-panel ws-map">
-            <h2>{vi('HOSPITAL FLOOR 1 / MAR-01')}</h2>
+            <h2>HOSPITAL FLOOR 1 / MAR-01</h2>
             <div className="ws-map-image">
-              <img src={routeMap} alt={vi('Hospital Floor 1: MAR-01 route from Pharmacy to Room 305')} />
+              <img src={routeMap} alt={'Bệnh viện tầng 1: tuyến MAR-01 từ Khoa Dược đến Phòng 305'} />
             </div>
-            <small>{vi('Route preview · Pharmacy → Room 305')}</small>
+            <small>Xem trước tuyến · Khoa Dược → Phòng 305</small>
           </section>
         )}
       </div>
       {detailsPanel && (
         <footer className="ws-footer">
           {footer}
-          <ActionButton onClick={onBack}>Back to Workflows</ActionButton>
+          <ActionButton onClick={onBack}>{'Quay lại Quy trình'}</ActionButton>
         </footer>
       )}
     </>

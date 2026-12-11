@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import contract from '../src/shared/api/backendContract.json' with { type: 'json' };
-import { vi } from '../src/shared/i18n/vi.js';
 import { fieldLabels, fieldLabel, recordTitle, recordStatus, settingDisplayValue, statusTone, resources } from '../src/features/admin/workspace/workspaceCatalog.js';
 import { buildRequest } from '../src/shared/api/contract.js';
 
@@ -16,22 +15,19 @@ test('retention policies and metadata lists have distinct domain titles and corr
   assert.ok(!resources.some(r => ['crowd', 'heatmaps'].includes(r.id)));
 });
 
-test('all known response fields and enum values have display labels', () => {
-  const fields = new Set(), enums = new Set();
+test('all known response fields have display labels', () => {
+  const fields = new Set();
   function walk(value) {
     if (!value || typeof value !== 'object') return;
     if (value.properties) Object.keys(value.properties).forEach(key => fields.add(key));
-    value.enum?.forEach(key => enums.add(key));
     Object.values(value).forEach(walk);
   }
   walk(contract);
   assert.deepEqual([...fields].filter(key => !fieldLabels[key]), []);
-  assert.deepEqual([...enums].filter(key => vi(key) === key), []);
   assert.equal(fieldLabel('jobsByStatus'), 'Công việc theo trạng thái');
 });
 
 test('friendly labels do not change API enum or setting identifiers', () => {
-  assert.equal(vi('RECOVERY_REQUIRED'), 'Cần phục hồi');
   assert.equal(statusTone('RECOVERY_REQUIRED'), 'danger');
   const request = buildRequest('GET /api/v1/service-requests', { query: { status: 'RECOVERY_REQUIRED' } });
   assert.ok(request.url.includes('status=RECOVERY_REQUIRED'));
@@ -46,8 +42,8 @@ test('settings display typed zero and false with units, without raw keys', () =>
   assert.equal(settingDisplayValue({ settingKey: 'retention.audit_log_days', settingValue: { value: 1095 } }), '1095 ngày');
 });
 
-test('audit and job titles are useful while missing statuses remain empty', () => {
-  assert.equal(recordTitle({ actionCode: 'LOGIN_SUCCEEDED' }), 'Đăng nhập thành công');
+test('audit codes stay verbatim and job titles remain readable', () => {
+  assert.equal(recordTitle({ actionCode: 'LOGIN_SUCCEEDED' }), 'LOGIN_SUCCEEDED');
   assert.equal(recordTitle({ jobCode: 'JOB-123', workflowName: 'Giao thuốc' }), 'Giao thuốc');
   assert.equal(recordTitle({ jobCode: 'JOB-123' }), 'Công việc robot');
   assert.equal(recordStatus({ actionCode: 'LOGIN_SUCCEEDED' }), undefined);

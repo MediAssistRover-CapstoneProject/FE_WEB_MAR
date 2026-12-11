@@ -1,4 +1,14 @@
-import { vi } from '../../shared/i18n/vi.js';
+import { stepCatalog } from '../workflows/designer/stepCatalog.js';
+
+const serviceTypeLabels = {
+  DELIVERY: 'Giao hàng',
+  NAVIGATION: 'Điều hướng',
+  ESCORT: 'Hướng dẫn',
+  PATROL: 'Tuần tra',
+  INFORMATION: 'Cung cấp thông tin',
+  CUSTOM: 'Tùy chọn',
+  EMERGENCY_SOS: 'Hỗ trợ khẩn cấp',
+};
 
 export const ACTIVE_STATUSES = ['QUEUED', 'ACCEPTED', 'RUNNING', 'SUSPENDING', 'SUSPENDED'];
 export const TERMINAL_STATUSES = ['SUCCEEDED', 'FAILED', 'CANCELLED'];
@@ -24,8 +34,10 @@ export const JOB_STATUS = {
   SKIPPED: { label: 'Đã bỏ qua', tone: 'neutral' },
 };
 
+export const stepTitle = code => stepCatalog[code]?.label || code;
+
 export function statusInfo(status) {
-  return JOB_STATUS[status] || { label: vi(status || 'Chưa có trạng thái'), tone: 'neutral' };
+  return JOB_STATUS[status] || { label: status || 'Chưa có trạng thái', tone: 'neutral' };
 }
 
 export function confirmationBlock(job, role, step, now = Date.now()) {
@@ -265,7 +277,7 @@ export function jobPresentation(job, catalogs = {}) {
   const target = catalogs.endpoints?.find(row => row.endpointId === targetId);
   const targetName = readableText(target?.endpointName) || readableText(input.destinationName) || readableText(input.deliveryRoomName) || input.destinationRoomName;
   const type = request?.requestType || workflow?.serviceType || input.requestType;
-  const typeLabel = type && vi(type);
+  const typeLabel = type && (serviceTypeLabels[type] || type);
   return {
     title: readableText(workflow?.workflowName) || readableText(job.workflowName) || (typeLabel && typeLabel !== type ? typeLabel : null) || `Công việc ${job.jobCode?.slice(-6) || job.jobId?.slice(0, 8) || ''}`,
     robot: readableText(robot?.robotName) || readableText(robot?.robotCode) || (job.robotId ? `Robot · ${job.robotId.slice(0, 8)}` : 'Chưa phân robot'),
@@ -291,7 +303,7 @@ export function jobProblem(detail) {
     step: failedStep?.stepCodeSnapshot,
     stepId: failedStep?.jobStepId,
     stepNumber: failedStep ? orderedSteps.indexOf(failedStep) + 1 : null,
-    stepName: failedStep?.stepTypeSnapshot ? vi(failedStep.stepTypeSnapshot) : 'Thực thi',
+    stepName: failedStep?.stepTypeSnapshot ? stepTitle(failedStep.stepTypeSnapshot) : 'Thực thi',
     message: errorExplanations[code] || reason || 'Công việc chưa hoàn thành. Xem bước lỗi và nhật ký để xác định nguyên nhân.',
     recovery: job.status === 'RECOVERY_REQUIRED',
   };

@@ -10,8 +10,7 @@ import { getSession } from '../../../shared/session/session.js';
 import { toast } from '../../../shared/notifications/toast.js';
 import { readOpenJobs } from '../../../features/operations/liveOperationsData.js';
 import { resources } from '../../../features/admin/workspace/workspaceCatalog.js';
-import { vi } from '../../../shared/i18n/vi.js';
-import { ACTIVE_STATUSES, CANCEL_RECOVER, JOB_GROUPS, TERMINAL_STATUSES, allowedJobActions, assertJobAction, cancelRecoveryLabel, confirmationBlock, dataFreshness, filterJobs, groupForJob, jobPresentation, jobProblem, newerJob, operationSummary, requiresCargoCheck, selectedStep, statusInfo } from '../../../features/operations/liveOperations.js';
+import { ACTIVE_STATUSES, CANCEL_RECOVER, JOB_GROUPS, TERMINAL_STATUSES, allowedJobActions, assertJobAction, cancelRecoveryLabel, confirmationBlock, dataFreshness, filterJobs, groupForJob, jobPresentation, jobProblem, newerJob, operationSummary, requiresCargoCheck, selectedStep, statusInfo, stepTitle as stepTypeTitle } from '../../../features/operations/liveOperations.js';
 import { OperationDialog } from '../resources/OperationDialog.jsx';
 import RecordDetails from '../resources/RecordDetails.jsx';
 import { EventDetails, StepDetails } from './OperationDetails.jsx';
@@ -27,9 +26,8 @@ const jobResource = resources.find(resource => resource.id === 'jobs');
 const PAGE_SIZE = 12;
 const emptyCatalogs = { robots: [], workflows: [], requests: [], endpoints: [] };
 const stamp = value => value && Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : 'Chưa ghi nhận';
-const label = value => vi(value || 'Chưa ghi nhận');
-const stepTitle = step => label(step.stepTypeSnapshot || step.stepCodeSnapshot);
-const eventTitles = { JOB_CREATED: 'Công việc được tạo', JOB_QUEUED: 'Đưa vào hàng đợi', JOB_STARTED: 'Bắt đầu công việc', JOB_SUCCEEDED: 'Công việc hoàn tất', JOB_FAILED: 'Công việc thất bại', JOB_CANCELLED: 'Công việc đã hủy', CANCEL_REQUESTED: 'Đã yêu cầu hủy', STEP_STARTED: 'Bắt đầu bước', STEP_SUCCEEDED: 'Bước hoàn tất', STEP_FAILED: 'Bước thất bại', STEP_SELECTED: 'Chọn bước thực thi', JOB_RECONCILED: 'Đã đối soát công việc', RECOVERY_REQUIRED: 'Cần đối soát phục hồi' };
+const label = value => value || 'Chưa ghi nhận';
+const stepTitle = step => stepTypeTitle(step.stepTypeSnapshot) || label(step.stepCodeSnapshot);
 
 function Badge({ status }) {
   const info = statusInfo(status);
@@ -70,7 +68,7 @@ function RobotContact({ robotId, refreshTick }) {
     return () => controller.abort();
   }, [robotId, refreshTick]);
   if (!robotId) return null;
-  return <p className="lo-robot-contact">{failed ? 'Chưa cập nhật được thông tin kết nối robot.' : robot?.status ? `Robot theo máy chủ: ${vi(robot.status)}.` : 'Chưa có trạng thái kết nối robot.'} {robot?.lastHeartbeatAt ? `Heartbeat cuối: ${stamp(robot.lastHeartbeatAt)}.` : 'Chưa có thời điểm heartbeat.'} Mất cập nhật không xác nhận robot đã dừng.</p>;
+  return <p className="lo-robot-contact">{failed ? 'Chưa cập nhật được thông tin kết nối robot.' : robot?.status ? `Robot theo máy chủ: ${robot.status}.` : 'Chưa có trạng thái kết nối robot.'} {robot?.lastHeartbeatAt ? `Heartbeat cuối: ${stamp(robot.lastHeartbeatAt)}.` : 'Chưa có thời điểm heartbeat.'} Mất cập nhật không xác nhận robot đã dừng.</p>;
 }
 
 const emptyFilters = { search: '', robotId: '', workflowId: '', from: '', to: '' };
@@ -545,7 +543,7 @@ function JobEvents({ jobId, revision, steps }) {
   return <section className="lo-events">
     <header><div><h4>Nhật ký thực thi</h4><p>Theo thứ tự xảy ra · thời gian trên thiết bị của bạn</p></div><div><span>{result?.totalElements ?? events.length} sự kiện</span><button className="lo-text-button" onClick={load} disabled={loading}>Cập nhật nhật ký</button></div></header>
     {error && <div className="lo-notice lo-notice-error" role="alert"><div><p>{error}</p>{hasPage && <small>Đang giữ nhật ký đã tải để bạn tiếp tục đọc.</small>}</div><button className="lo-text-button" onClick={load}>Thử lại</button></div>}
-    {!hasPage ? !error && <p role="status">Đang tải nhật ký…</p> : !events.length ? <p className="lo-muted">Chưa có sự kiện được ghi nhận cho công việc này.</p> : <ol className="lo-event-list">{events.map((event, index) => <li key={event.jobEventId || index}><span className="lo-event-dot" /><div><time>{stamp(event.occurredAt || event.receivedAt)}</time><strong>{eventTitles[event.eventType] || (vi(event.eventType) !== event.eventType ? vi(event.eventType) : 'Cập nhật thực thi')}</strong>{(event.previousStatus || event.newStatus) && <p>{label(event.previousStatus || 'Bắt đầu')} → {label(event.newStatus || 'Không đổi trạng thái')}</p>}{(event.eventDataJson?.reason || event.eventDataJson?.message) && <p>{event.eventDataJson.reason || event.eventDataJson.message}</p>}<details><summary>Chi tiết sự kiện</summary><EventDetails event={event} steps={steps} /></details></div></li>)}</ol>}
+    {!hasPage ? !error && <p role="status">Đang tải nhật ký…</p> : !events.length ? <p className="lo-muted">Chưa có sự kiện được ghi nhận cho công việc này.</p> : <ol className="lo-event-list">{events.map((event, index) => <li key={event.jobEventId || index}><span className="lo-event-dot" /><div><time>{stamp(event.occurredAt || event.receivedAt)}</time><strong>{event.eventType || 'Cập nhật thực thi'}</strong>{(event.previousStatus || event.newStatus) && <p>{label(event.previousStatus || 'Bắt đầu')} → {label(event.newStatus || 'Không đổi trạng thái')}</p>}{(event.eventDataJson?.reason || event.eventDataJson?.message) && <p>{event.eventDataJson.reason || event.eventDataJson.message}</p>}<details><summary>Chi tiết sự kiện</summary><EventDetails event={event} steps={steps} /></details></div></li>)}</ol>}
     {(result?.totalPages || 0) > 1 && <footer className="lo-pagination"><button className="lo-button" disabled={!page || loading} onClick={() => setPage(value => value - 1)}>Trước</button><span>Trang {page + 1}/{result.totalPages}</span><button className="lo-button" disabled={loading || page + 1 >= result.totalPages} onClick={() => setPage(value => value + 1)}>Sau</button></footer>}
   </section>;
 }

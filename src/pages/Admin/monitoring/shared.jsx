@@ -1,8 +1,8 @@
+import { JOB_STATUS } from '../../../features/operations/liveOperations.js';
 import { Children, cloneElement, isValidElement, useEffect, useId, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '../liveOperations/OperationsIcon.jsx';
 import RecordDetails, { displayValue } from '../resources/RecordDetails.jsx';
-import { vi } from '../../../shared/i18n/vi.js';
 import { alertStates, severityLabels } from '../../../features/monitoring/monitoringModel.js';
 
 export const stamp = value => value != null && Number.isFinite(new Date(value).getTime()) ? new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : 'Chưa ghi nhận';
@@ -13,7 +13,7 @@ export function revealDetail(id, mobileOnly = false) {
 }
 export function Badge({ value, severity = false }) {
   const tone = ['CRITICAL', 'FAILED', 'RECOVERY_REQUIRED', 'ERROR'].includes(value) ? 'danger' : ['WARNING', 'OPEN', 'HIGH'].includes(value) ? 'warning' : ['SUCCEEDED', 'RESOLVED', 'CLOSED', 'LOW'].includes(value) ? 'success' : 'info';
-  return <span className={`mw-badge mw-${tone}`}>{(severity ? severityLabels[value] : alertStates[value]) || vi(value || 'Chưa ghi nhận')}</span>;
+  return <span className={`mw-badge mw-${tone}`}>{(severity ? severityLabels[value] : alertStates[value] || JOB_STATUS[value]?.label) || value || 'Chưa ghi nhận'}</span>;
 }
 export function Frame({ title, description, icon = 'activity', children, actions }) {
   return <section className="mw-page" aria-label={title}><header className="mw-banner"><div className="mw-heading"><span className="mw-heading-icon"><Icon name={icon} /></span><div><span className="mw-kicker">GIÁM SÁT HỆ THỐNG</span><h2>{title}</h2><p>{description}</p></div></div>{actions && <div className="mw-actions">{actions}</div>}</header>{children}</section>;
@@ -22,7 +22,7 @@ export function RefreshButton({ feed }) { return <button type="button" className
 export function FeedStatus({ feed, auto }) {
   return <div className="mw-feed"><span role="status"><i className={feed.stale ? 'is-stale' : ''} />{feed.loading ? (feed.value ? 'Đang cập nhật, giữ dữ liệu đang xem' : 'Đang tải dữ liệu…') : feed.receivedAt ? `Cập nhật: ${stamp(feed.receivedAt)}` : 'Chưa nhận dữ liệu'}{auto === false && ' · Tự cập nhật đang tắt'}</span>{feed.value && feed.stale && <span>Dữ liệu lần tải thành công trước</span>}</div>;
 }
-export function FeedError({ feed }) { return feed.error ? <div className="mw-notice mw-notice-error" role="alert"><Icon name="alert" /><div><strong>Chưa cập nhật được dữ liệu</strong><p>{vi(feed.error)}{feed.value ? ' Đang giữ lần tải thành công gần nhất.' : ''}</p></div><button className="mw-button" onClick={feed.refresh}>Thử lại</button></div> : null; }
+export function FeedError({ feed }) { return feed.error ? <div className="mw-notice mw-notice-error" role="alert"><Icon name="alert" /><div><strong>Chưa cập nhật được dữ liệu</strong><p>{feed.error}{feed.value ? ' Đang giữ lần tải thành công gần nhất.' : ''}</p></div><button className="mw-button" onClick={feed.refresh}>Thử lại</button></div> : null; }
 export function Notice({ children, danger = false }) { return <div className={`mw-notice${danger ? ' mw-notice-error' : ''}`} role={danger ? 'alert' : 'status'}><Icon name={danger ? 'alert' : 'activity'} /><div>{children}</div></div>; }
 export function Tabs({ items, active, onChange, label }) { return <nav className="mw-tabs" aria-label={label}>{items.map(([key, title]) => <button key={key} type="button" aria-pressed={key === active} onClick={() => onChange(key)}>{title}</button>)}</nav>; }
 export function Field({ label, children, className = '' }) {
