@@ -6,9 +6,9 @@ const tabs = [
   { id: 'dispatch', label: 'Điều phối' },
 ];
 
-export default function WorkstationLayout({ sidebar, screenId, title, onSelectTab, studio = false, children }) {
+export default function WorkstationLayout({ sidebar, title, onSelectTab, studio = false, children }) {
   return (
-    <div className="workflows-screen ws-screen" data-node-id={screenId}>
+    <div className="workflows-screen ws-screen">
       {sidebar}
       <main className={studio ? 'workflows-main ws-main ws-main--simulation' : 'workflows-main ws-main'}>
         <header className="workflows-header">

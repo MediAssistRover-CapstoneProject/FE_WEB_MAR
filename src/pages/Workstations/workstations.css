@@ -283,65 +283,6 @@ button.ws-tile:hover {
   transform: translateX(-50%);
 }
 
-.ws-simulation-progress {
-  height: 8px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: #dbeafe;
-}
-
-.ws-simulation-progress i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: #2f80ff;
-  transition: width 1s ease;
-}
-
-.ws-screen[data-node-id="571:52018"] .ws-map-image::after {
-  content: 'MAR-01';
-  position: absolute;
-  z-index: 2;
-  left: 84%;
-  top: 23%;
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border: 3px solid #fff;
-  border-radius: 50%;
-  background: #2f80ff;
-  box-shadow: 0 0 0 3px #93c5fd, 0 5px 16px #1d4ed866;
-  color: #fff;
-  font-size: 8px;
-  font-weight: 700;
-  transform: translate(-50%, -50%);
-  animation: ws-simulate-route 5.6s ease-in-out forwards;
-}
-
-@keyframes ws-simulate-route {
-  0% {
-    left: 84%;
-    top: 23%;
-  }
-  25% {
-    left: 84%;
-    top: 42%;
-  }
-  55% {
-    left: 60%;
-    top: 64%;
-  }
-  78% {
-    left: 37%;
-    top: 64%;
-  }
-  100% {
-    left: 23%;
-    top: 79%;
-  }
-}
-
 .ws-map > small {
   color: #475569;
 }
