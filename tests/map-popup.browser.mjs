@@ -28,10 +28,13 @@ try {
   await expect(dialog).toContainText('Bản đồ còn chỉnh sửa chưa lưu');
   await dialog.getByRole('button', { name: 'Hủy', exact: true }).click();
   await expect(canvas.locator('polygon')).toHaveCount(1);
-  await page.screenshot({ path: 'map-popup-cancel.png' });
+  assert.deepEqual(native, [], 'In-app navigation must use the app dialog');
+  await page.evaluate(() => { setTimeout(() => location.reload(), 0); });
+  await expect.poll(() => native.slice()).toEqual(['beforeunload']);
+  await expect(canvas.locator('polygon')).toHaveCount(1);
   await page.getByRole('button', { name: '← Thư viện bản đồ', exact: true }).click();
   await dialog.getByRole('button', { name: 'Xác nhận', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Thư viện bản đồ', exact: true })).toBeVisible();
-  assert.deepEqual(native, []); assert.deepEqual(errors, []);
-  console.log('Map popup regression passed: cancel retains unsaved drawing; confirm leaves editor; no native dialogs.');
+  assert.deepEqual(native, ['beforeunload']); assert.deepEqual(errors, []);
+  console.log('Map popup regression passed: cancel retains unsaved drawing; reload alone warns in the browser; confirm leaves editor.');
 } finally { await browser.close(); }
