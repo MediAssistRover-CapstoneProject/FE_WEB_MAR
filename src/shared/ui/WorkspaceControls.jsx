@@ -3,6 +3,14 @@ import './workspaceControls.css';
 
 export function Icon({ name = 'route', className = '' }) {
   const paths = {
+    workflow: <><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="15" y="15" width="6" height="6" rx="1.5"/><path d="M6 9v7a2 2 0 0 0 2 2h7M9 6h7a2 2 0 0 1 2 2v7"/></>,
+    package: <path d="m12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5V13"/>,
+    navigate: <path d="m21 3-7 18-3-8-8-3 18-7Z"/>,
+    battery: <><rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V2h6v3m-1 3-4 5h4l-4 5"/></>,
+    filter: <path d="M3 4h18v2l-7 8v6l-4-2v-4L3 6Z"/>,
+    launch: <path d="M5 19 19 5M6 5h13v13"/>,
+    swap: <path d="M7 20V4m-4 4 4-4 4 4m6-4v16m4-4-4 4-4-4"/>,
+    activity: <path d="M3 12h4l3-7 4 14 3-7h4"/>,
     route: <><circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 5h8a4 4 0 0 1 0 8H9a4 4 0 0 0 0 8h8"/></>,
     plus: <path d="M12 5v14M5 12h14"/>,
     refresh: <><path d="M20 4v6h-6M4 20v-6h6"/><path d="M5.5 8a7 7 0 0 1 12-3L20 8M4 16l2.5 3a7 7 0 0 0 12-3"/></>,

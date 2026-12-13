@@ -9,6 +9,19 @@ page.setDefaultTimeout(10000);
 const mapId = '11111111-1111-4111-8111-111111111111', otherMapId = '33333333-3333-4333-8333-333333333333', endpointId = '22222222-2222-4222-8222-222222222222';
 const workflow = { workflowId: 'wf-delivery', workflowName: 'Giao hàng giữa hai điểm', workflowCode: 'DELIVERY_A_B', versionNo: 3, status: 'PUBLISHED', acceptsNewJobs: true, serviceType: 'DELIVERY', description: 'Nhận hàng tại quầy và giao đến điểm đã chọn.', inputSchemaJson: { type: 'object', properties: { map_id: { type: 'string' }, destination: { type: 'string' }, note: { type: 'string' }, confirmed: { type: 'boolean' } }, required: ['map_id', 'destination', 'confirmed'] }, inputUiJson: { fields: { map_id: { kind: 'map', label: 'Bản đồ' }, destination: { kind: 'endpoint', mapVariable: 'map_id', label: 'Điểm giao hàng' }, note: { label: 'Ghi chú' }, confirmed: { label: 'Cho phép thông báo' } } }, defaultInputsJson: { confirmed: false } };
 const robots = [{ robotId: 'robot-1', robotName: 'MAR-01', status: 'IDLE', currentMapId: mapId }, { robotId: 'robot-2', robotName: 'MAR-02', status: 'BUSY', currentMapId: mapId }];
+const patrol = {
+  workflowId: 'wf-patrol', workflowCode: 'WF_PATROL_TEMPLATE_V5', workflowName: 'Tuần tra linh hoạt',
+  serviceType: 'PATROL', versionNo: 1, status: 'PUBLISHED', acceptsNewJobs: true,
+  inputUiJson: { patrol_template: { version: 5, checkpointCount: 11 } },
+  inputSchemaJson: { required: ['map_id', 'checkpoints'], properties: {
+    map_id: { type: 'string', format: 'uuid' }, patrol_repeat_count: { type: 'integer' },
+    max_speed_mps: { type: 'number' }, checkpoints: { type: 'array', minItems: 3, maxItems: 11 },
+  } },
+};
+const destinations = ['Quầy nhận hàng', 'Phòng siêu âm', 'Nhà thuốc'].map((endpointName, i) => ({
+  endpointId: endpointId.slice(0, -1) + (2 + i), endpointName, mapId, endpointCode: 'EP-0' + (i + 1),
+  active: true, accessible: true, yawRad: 0,
+}));
 const writes = [], pageErrors = [];
 let schedule = null, job = null, loseCreateResponse = false, failJobs = false, failCatalog = false, blockedActivation = false, activationRelease;
 const paged = content => ({ content, last: true, totalPages: 1 });
@@ -21,12 +34,13 @@ await page.route('**/*', async route => {
   if (!path.startsWith('/api/v1/')) return url.origin === base ? route.continue() : route.abort();
   const respond = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   if (method !== 'GET') writes.push({ path, method, body: req.postDataJSON() });
-  if (path === '/api/v1/workflows/published') return respond(failCatalog ? { message: 'Catalog unavailable' } : paged([workflow]), failCatalog ? 503 : 200);
+  if (path === '/api/v1/workflows/published') return respond(failCatalog ? { message: 'Catalog unavailable' } : paged([workflow, patrol]), failCatalog ? 503 : 200);
+  if (path === '/api/v1/workflows/published/wf-patrol') return respond({ workflow: patrol, steps: [], tasks: [], transitions: [] });
   if (path === '/api/v1/workflows/published/wf-delivery') return respond({ workflow, steps: [], tasks: [], transitions: [] });
   if (path === '/api/v1/robots') return respond(paged(robots));
   if (path === '/api/v1/robots/robot-1') return respond(robots[0]);
   if (path === '/api/v1/maps') return respond(paged([{ mapId, mapName: 'Tầng 1', status: 'ACTIVE' }, { mapId: otherMapId, mapName: 'Tầng 2', status: 'ACTIVE' }]));
-  if (path === '/api/v1/endpoints') return respond(paged([{ endpointId, mapId, endpointName: 'Quầy nhận hàng', endpointCode: 'EP-01', active: true, accessible: true }]));
+  if (path === '/api/v1/endpoints') return respond(paged(destinations));
   if (path === '/api/v1/rooms') return respond(paged([]));
   if (path === '/api/v1/jobs') return respond(failJobs ? { message: 'Jobs unavailable' } : paged(job ? [job] : []), failJobs ? 503 : 200);
   if (path === '/api/v1/jobs/job-1') return respond({ job, tasks: [], steps: [{ jobStepId: 'step-1', stepCodeSnapshot: 'MOVE_TO_DESTINATION', status: 'RUNNING' }] });
@@ -50,7 +64,32 @@ try {
   await mkdir('.workstation-build/workflow-dispatch', { recursive: true });
   await page.goto(base + '/admin/workflow-dispatch');
   await expect(page.getByRole('button', { name: 'Điều phối quy trình', exact: true })).toHaveAttribute('aria-current', 'page');
+  await page.getByLabel('Tìm quy trình').fill('tuan tra');
+  await expect(page.getByRole('button', { name: /Giao hàng giữa hai điểm/ })).toHaveCount(0);
+  await page.getByRole('button', { name: /Tuần tra linh hoạt/ }).click();
+  await page.getByLabel('Bản đồ', { exact: true }).selectOption(mapId);
+  for (const [index, destination] of destinations.entries()) {
+    await page.getByLabel('Điểm tuần tra ' + (index + 1)).selectOption(destination.endpointId);
+  }
+  await page.getByRole('button', { name: 'Sắp xếp điểm 1' }).press('ArrowDown');
+  await expect(page.getByLabel('Điểm tuần tra 1')).toHaveValue(destinations[1].endpointId);
+  await page.getByRole('button', { name: /Xem lại/ }).click();
+  await expect(page.getByText('Hãy chọn robot thực hiện tuần tra.')).toBeVisible();
+  await page.getByLabel('Robot tuần tra', { exact: true }).selectOption('robot-1');
+  await page.getByRole('button', { name: /Xem lại/ }).click();
+  await expect(page.getByRole('dialog')).toContainText(/Điểm 1\s*Phòng siêu âm/);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 930, height: 890 });
+  const change = page.getByRole('button', { name: 'Đổi quy trình' });
+  await change.click();
+  await page.keyboard.press('Escape');
+  await expect(change).toBeFocused();
+  await expect(page.getByLabel('Điểm tuần tra 1')).toHaveValue(destinations[1].endpointId);
+  await change.click();
+  await page.getByLabel('Tìm quy trình').fill('');
+  await page.getByLabel('Loại quy trình').selectOption('DELIVERY');
   await page.getByRole('button', { name: /Giao hàng giữa hai điểm/ }).click();
+  await page.setViewportSize({ width: 1440, height: 1100 });
   await expect(page.getByLabel('Điểm giao hàng *')).toBeDisabled();
   assert.equal(writes.length, 0);
   await page.getByRole('button', { name: 'Xem lại & điều phối →' }).click();

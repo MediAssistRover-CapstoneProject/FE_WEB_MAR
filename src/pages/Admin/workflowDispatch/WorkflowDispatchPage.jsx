@@ -5,45 +5,36 @@ import { API_BASE_URL } from '../../../shared/api/client.js';
 import { toast } from '../../../shared/notifications/toast.js';
 import { allFacilityPages, facilityApi } from '../../../features/facility/facilityApi.js';
 import { operationsApi } from '../../../features/operations/operationsApi.js';
-import { newerJob, statusInfo } from '../../../features/operations/liveOperations.js';
+import { newerJob } from '../../../features/operations/liveOperations.js';
 import { workflowApi } from '../../../features/workflows/workflowApi.js';
 import { dispatchApi } from '../../../features/workflows/dispatchApi.js';
 import { deliveryTimeoutKind, loadDeliveryTimeoutWorkflows } from '../../../features/workflows/deliveryTimeouts.js';
-import { dispatchInputErrors, dispatchVariables, newDispatch, resumeDispatch, serviceLabels, updateDispatchValue } from '../../../features/workflows/dispatchModel.js';
+import { dispatchInputErrors, dispatchVariables, newDispatch, resumeDispatch, updateDispatchValue } from '../../../features/workflows/dispatchModel.js';
+import { isManagedPatrol } from '../../../features/patrol/patrolModel.js';
+import { fixedPatrolInfo, isPatrolDispatch, preparePatrolInputs, patrolInputErrors, patrolSummary } from '../../../features/workflows/patrolDispatchInputs.js';
+import { Icon } from '../../../shared/ui/WorkspaceControls.jsx';
+import BrandMark from '../../../shared/ui/BrandMark.jsx';
+import { Badge, DispatchHeading, RecentJobs, ServiceIcon, WorkflowPicker } from './DispatchPanels.jsx';
+import PatrolDispatchInputs from './PatrolDispatchInputs.jsx';
 import DispatchInputs from './DispatchInputs.jsx';
 import { JobDetail } from '../liveOperations/LiveOperationsPage.jsx';
 import './workflowDispatch.css';
 
 const emptyCatalog = {
-  workflows: [], robots: [], maps: [], endpoints: [], rooms: [],
+  workflows: [], robots: [], maps: [], endpoints: [], rooms: [], groups: [], members: [],
   deliveryTimeouts: { active: {}, kindById: new Map() },
 };
+const priorityLevels = [
+  { label: 'Thấp', value: 25, patrol: 0 },
+  { label: 'Bình thường', value: 50, patrol: 5 },
+  { label: 'Cao', value: 75, patrol: 10 },
+];
 const robotLabel = robot => robot?.robotName || robot?.robotCode || 'Chưa phân robot';
 const robotStatus = { IDLE: 'Sẵn sàng', BUSY: 'Đang bận', OFFLINE: 'Mất kết nối', ERROR: 'Có lỗi', CHARGING: 'Đang sạc', MAINTENANCE: 'Bảo trì' };
-function DispatchIcon({ name = 'workflow', className = '' }) {
-  const paths = {
-    workflow: <><rect x="3" y="3" width="6" height="6" rx="1.5" /><rect x="15" y="15" width="6" height="6" rx="1.5" /><path d="M6 9v7a2 2 0 0 0 2 2h7M9 6h7a2 2 0 0 1 2 2v7" /></>,
-    robot: <><rect x="4" y="7" width="16" height="13" rx="4" /><path d="M12 3v4M8 12v2m8-2v2m-7 3h6M1 11v5m22-5v5" /></>,
-    arrow: <path d="M4 12h15m-6-6 6 6-6 6" />,
-    launch: <><path d="M14 4h6v6M20 4l-9 9M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" /></>,
-    refresh: <><path d="M20 7v5h-5M4 17v-5h5" /><path d="M6 8a7 7 0 0 1 12-2l2 3M4 15l2 3a7 7 0 0 0 12-2" /></>,
-    search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></>,
-    check: <path d="m5 12 4 4L19 6" />,
-    info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-9v1" /></>,
-    history: <><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7M12 7v5l3 2" /></>,
-    activity: <path d="M3 12h4l3-7 4 14 3-7h4" />,
-  };
-  return <svg className={'wd-icon ' + className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name] || paths.workflow}</svg>;
-}
 function restore(key) {
   try { const value = JSON.parse(sessionStorage.getItem(key)); return value?.code && value?.body?.workflowId && value?.body?.scheduleCode === value.code ? value : null; }
   catch { return null; }
 }
-function Badge({ status }) {
-  const info = statusInfo(status);
-  return <span className={'wd-badge wd-' + info.tone}>{info.label}</span>;
-}
-
 export default function WorkflowDispatchPage() {
   const session = getSession();
   if (session?.account?.role !== 'ADMIN') return <section className="wd-page"><h2>Điều phối quy trình</h2><p>Trang này dành cho quản trị viên.</p><Link to="/admin/live-operations">Mở vận hành trực tiếp</Link></section>;
@@ -54,17 +45,29 @@ function DispatchWorkspace({ session }) {
   const [params, setParams] = useSearchParams();
   const storageKey = `mediassist.workflow-dispatch.v1:${API_BASE_URL}:${session.account.accountId}`;
   const [attempt, setAttempt] = useState(() => restore(storageKey));
-  const [workflowId, setWorkflowId] = useState(() => params.get('workflowId') || restore(storageKey)?.body.workflowId || '');
+  const [workflowId, setWorkflowId] = useState(() => attempt?.body.workflowId || params.get('workflowId') || '');
   const [catalog, setCatalog] = useState(emptyCatalog), [loading, setLoading] = useState(true), [catalogError, setCatalogError] = useState(''), [revision, setRevision] = useState(0);
   const [detail, setDetail] = useState(null), [detailLoading, setDetailLoading] = useState(false), [detailError, setDetailError] = useState('');
   const [inputs, setInputs] = useState({}), [rooms, setRooms] = useState({}), [jsonErrors, setJsonErrors] = useState({}), [errors, setErrors] = useState({});
-  const [robotId, setRobotId] = useState(() => attempt?.body.robotId || ''), [priority, setPriority] = useState(() => attempt?.body.priority ?? 50), [search, setSearch] = useState(''), [service, setService] = useState('');
+  const [robotId, setRobotId] = useState(() => attempt?.body.robotId || '');
+  const [priority, setPriority] = useState(() => {
+    const saved = attempt?.body.priority;
+    return priorityLevels.find(level => level.value === saved || level.patrol === saved) || priorityLevels[1];
+  });
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [review, setReview] = useState(false), [busy, setBusy] = useState(false);
   const [jobs, setJobs] = useState([]), [jobsError, setJobsError] = useState(''), [tracked, setTracked] = useState(null), [monitored, setMonitored] = useState(null), [receivedAt, setReceivedAt] = useState(null);
   const lock = useRef(false), currentAttempt = useRef(attempt), mounted = useRef(true), inputWorkflowId = useRef('');
   const canDispatch = session.mode !== 'demo';
   const workflow = detail?.workflow;
   const variables = dispatchVariables(workflow);
+  const patrol = isPatrolDispatch(workflow);
+  const fixed = fixedPatrolInfo(workflow, catalog);
+  const needsRobot = isManagedPatrol(workflow);
+  const ready = catalog.robots.filter(item => item.status === 'IDLE').length;
+  const maps = fixed ? [fixed.mapId] : patrol ? [inputs.map_id].filter(Boolean) :
+    variables.filter(field => field.kind === 'map').map(field => inputs[field.key]).filter(Boolean);
+  const matchesMap = item => maps.every(id => id === item.currentMapId);
   const robot = catalog.robots.find(item => item.robotId === robotId);
   const integrate = useCallback(snapshot => {
     setMonitored(previous => previous?.jobId === snapshot.job.jobId ? newerJob(previous, snapshot.job) : previous);
@@ -96,8 +99,16 @@ function DispatchWorkspace({ session }) {
     setLoading(true); setCatalogError('');
     Promise.all([allFacilityPages(workflowApi.listPublished), allFacilityPages(workflowApi.listRobots), allFacilityPages(facilityApi.listMaps), allFacilityPages(facilityApi.listEndpoints), allFacilityPages(facilityApi.listRooms)])
       .then(async ([workflows, robots, maps, endpoints, rooms]) => {
-        const deliveryTimeouts = await loadDeliveryTimeoutWorkflows(workflowApi, { summaries: workflows });
-        if (active) setCatalog({ workflows, robots, maps, endpoints, rooms, deliveryTimeouts });
+        // Optional group data must not block dispatch to individual endpoints.
+        const [deliveryTimeouts, groupCatalog] = await Promise.all([
+          loadDeliveryTimeoutWorkflows(workflowApi, { summaries: workflows }),
+          workflows.some(isManagedPatrol)
+            ? Promise.all([allFacilityPages(facilityApi.listEndpointGroups), allFacilityPages(facilityApi.listEndpointGroupMembers)])
+                .then(([groups, members]) => ({ groups, members }))
+                .catch(() => ({ groups: [], members: [], groupsUnavailable: true }))
+            : {},
+        ]);
+        if (active) setCatalog({ workflows, robots, maps, endpoints, rooms, deliveryTimeouts, ...groupCatalog });
       })
       .catch(error => { if (active) setCatalogError(error.message); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -119,7 +130,9 @@ function DispatchWorkspace({ session }) {
       setDetail(value);
       if (inputWorkflowId.current !== workflowId) {
         const pending = currentAttempt.current;
-        setInputs(structuredClone(pending?.body.workflowId === workflowId ? pending.body.inputTemplateJson : value.workflow.defaultInputsJson ?? {}));
+        const restored = pending?.body.workflowId === workflowId;
+        const initial = structuredClone(restored ? pending.body.inputTemplateJson : value.workflow.defaultInputsJson ?? {});
+        setInputs(isPatrolDispatch(value.workflow) ? preparePatrolInputs(value.workflow, initial) : initial);
         inputWorkflowId.current = workflowId;
       }
     }).catch(error => { if (active) setDetailError(error.message); }).finally(() => { if (active) setDetailLoading(false); });
@@ -174,17 +187,26 @@ function DispatchWorkspace({ session }) {
 
   function selectWorkflow(id) {
     if (lock.current || attempt) return;
+    setPickerOpen(false);
+    if (workflowId === id) return;
     setWorkflowId(id); setRobotId('');
     const next = new URLSearchParams(params); next.set('workflowId', id); setParams(next, { replace: true });
   }
   function validate() {
-    const next = { ...dispatchInputErrors(workflow, inputs, catalog) };
+    const next = fixed ? {} : dispatchInputErrors(workflow, inputs, catalog);
+    if (fixed && !fixed.active) next.map_id = 'Bản đồ của tuyến này không còn hoạt động.';
     Object.keys(jsonErrors).forEach(key => { if (jsonErrors[key] !== undefined) next[key] = 'JSON chưa hợp lệ.'; });
-    if (robotId && (!robot || robot.status !== 'IDLE')) next.robot = 'Chọn robot đang sẵn sàng hoặc để máy chủ tự phân.';
-    const maps = variables.filter(field => field.kind === 'map').map(field => inputs[field.key]).filter(Boolean);
-    if (robotId && maps.length && maps.some(id => id !== robot.currentMapId)) next.robot = 'Robot ưu tiên cần ở cùng bản đồ với nhiệm vụ.';
+    if (patrol) Object.assign(next, patrolInputErrors(workflow, inputs, catalog));
+    if (needsRobot && !robotId) next.robot = 'Hãy chọn robot thực hiện tuần tra.';
+    if (robotId && robot?.status !== 'IDLE') next.robot = 'Robot đã chọn chưa sẵn sàng.';
+    else if (robot && !matchesMap(robot)) next.robot = 'Robot cần ở cùng bản đồ với nhiệm vụ.';
     setErrors(next);
-    return !Object.keys(next).length;
+    if (!Object.keys(next).length) return true;
+    requestAnimationFrame(() => {
+      const firstError = document.querySelector('.wd-config [aria-invalid=true], .wd-config .wd-field-error');
+      firstError?.scrollIntoView({ block: 'nearest' });
+    });
+    return false;
   }
   const update = (variable, value, raw) => {
     setInputs(previous => updateDispatchValue(workflow, previous, variable, value));
@@ -218,7 +240,7 @@ function DispatchWorkspace({ session }) {
               : 'Chưa có phiên bản giao hàng có nhánh SOS đang nhận nhiệm vụ.');
           }
         }
-        value = newDispatch(workflow, robotId, inputs, priority, crypto.randomUUID());
+        value = newDispatch(workflow, robotId, fixed ? {} : inputs, needsRobot ? priority.patrol : priority.value, crypto.randomUUID());
         persist(value); // Persist identity before any write, including before an uncertain response.
       }
       const saved = await resumeDispatch(value, dispatchApi, persist);
@@ -246,38 +268,153 @@ function DispatchWorkspace({ session }) {
     try { persist(null); setTracked(null); setMonitored(null); setReview(false); setRevision(value => value + 1); }
     catch (error) { toast.error('Không thể mở lượt điều phối mới', error.message); }
   }
-  const visible = catalog.workflows.filter(item => {
-    const kind = catalog.deliveryTimeouts.kindById.get(item.workflowId);
-    const currentId = catalog.deliveryTimeouts.active[kind]?.workflow.workflowId;
-    return (!currentId || item.workflowId === currentId) && (!service || item.serviceType === service) &&
-      `${item.workflowName} ${item.workflowCode}`.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi'));
-  });
   const submitted = attempt && ['ACTIVE', 'RETIRED'].includes(attempt.status);
   const disabled = busy || !!attempt;
+  const formLocked = disabled || loading || !!catalogError;
   const jobLink = job => '/admin/live-operations?jobId=' + encodeURIComponent(job.jobId);
-  const renderValue = (variable, value) => variable.kind === 'map' ? catalog.maps.find(item => item.mapId === value)?.mapName || value : variable.kind === 'endpoint' ? catalog.endpoints.find(item => item.endpointId === value)?.endpointName || value : typeof value === 'boolean' ? value ? 'Có' : 'Không' : typeof value === 'object' ? JSON.stringify(value) : String(value ?? 'Chưa nhập');
+  const renderValue = (variable, value) => {
+    if (variable.kind === 'map') return catalog.maps.find(item => item.mapId === value)?.mapName || value;
+    if (variable.kind === 'endpoint') return catalog.endpoints.find(item => item.endpointId === value)?.endpointName || value;
+    if (typeof value === 'boolean') return value ? 'Có' : 'Không';
+    return typeof value === 'object' ? JSON.stringify(value) : String(value ?? 'Chưa nhập');
+  };
+  const summary = review && workflow ? (fixed ? fixed.summary : patrol ? patrolSummary(workflow, inputs, catalog) :
+    variables.filter(field => inputs[field.key] !== undefined).map(field => [field.label, renderValue(field, inputs[field.key])])) : [];
+  const robotUnavailable = !ready || (needsRobot && !catalog.robots.some(item => item.status === 'IDLE' && matchesMap(item)));
+  const changeButton = <button className="wd-button wd-change" disabled={formLocked} aria-haspopup="dialog"
+    onClick={() => setPickerOpen(true)}><Icon name="swap" />Đổi quy trình</button>;
+
+  function monitor(job) {
+    setMonitored(job);
+    requestAnimationFrame(() => document.getElementById('wd-monitor')?.scrollIntoView({
+      block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    }));
+  }
 
   return <section className="wd-page">
-    <header className="wd-heading"><div className="wd-heading-copy"><span className="wd-eyebrow"><DispatchIcon />TRUNG TÂM ĐIỀU PHỐI</span><h2>Gọi quy trình.<br /><span>Giao việc cho robot.</span></h2><p>Chọn quy trình đã phát hành, điền thông tin và theo dõi từng lượt thực hiện.</p></div><div className="wd-actions"><Link className="wd-button" to="/admin/live-operations"><DispatchIcon name="activity" />Vận hành trực tiếp ↗</Link><button className="wd-button" disabled={busy || !!attempt && !submitted} onClick={() => setRevision(value => value + 1)}><DispatchIcon name="refresh" />Làm mới</button></div></header>
-    <div className="wd-stats"><div className="wd-stat-card"><span className="wd-stat-icon"><DispatchIcon /></span><div><span>Quy trình có thể gọi</span><strong>{catalog.workflows.length}</strong></div><small className="wd-stat-caption">Đã phát hành</small></div><div className="wd-stat-card"><span className="wd-stat-icon wd-stat-icon-green"><DispatchIcon name="robot" /></span><div><span>Robot sẵn sàng</span><strong>{catalog.robots.filter(item => item.status === 'IDLE').length}<small> / {catalog.robots.length}</small></strong></div><small className="wd-stat-caption"><i />Có thể nhận việc</small></div><div className="wd-process"><span>BA BƯỚC ĐỂ BẮT ĐẦU</span><div><span><b>1</b>Chọn</span><DispatchIcon name="arrow" /><span><b>2</b>Cấu hình</span><DispatchIcon name="arrow" /><span><b>3</b>Chạy</span></div></div></div>
-    {catalogError && <div className="wd-error" role="alert">Không tải được danh mục: {catalogError} <button className="wd-button" onClick={() => setRevision(value => value + 1)}>Thử lại</button></div>}
+    <DispatchHeading ready={ready} total={catalog.robots.length} loading={loading} failed={!!catalogError}
+      onRefresh={() => setRevision(value => value + 1)} locked={busy || !!attempt && !submitted} />
+    {catalogError && <div className="wd-error" role="alert">
+      Không tải được danh mục: {catalogError}
+      <button className="wd-button" onClick={() => setRevision(value => value + 1)}>Thử lại</button>
+    </div>}
     {!canDispatch && <p className="wd-error" role="alert">Đăng nhập tài khoản quản trị viên để điều phối robot.</p>}
-    {attempt && <section className="wd-pending" aria-label="Lượt điều phối hiện tại"><div><span className="wd-eyebrow">{tracked ? 'NHIỆM VỤ ĐÃ TẠO' : submitted ? 'ĐÃ GỬI ĐIỀU PHỐI' : 'YÊU CẦU CHƯA HOÀN TẤT'}</span><h3>{attempt.workflowName}</h3><p>{tracked ? `${tracked.jobCode} · ${robotLabel(catalog.robots.find(item => item.robotId === tracked.robotId))}` : submitted ? 'Máy chủ đã nhận lượt chạy. Đang chờ nhiệm vụ xuất hiện trong hàng đợi.' : 'Yêu cầu được giữ lại để kiểm tra và tiếp tục cùng một lượt chạy.'}</p>{tracked && <Badge status={tracked.status} />}</div><div className="wd-actions">{tracked && <Link className="wd-button primary" to={jobLink(tracked)}>Theo dõi & điều khiển ↗</Link>}{submitted || tracked ? <button className="wd-button" disabled={busy} onClick={nextDispatch}>Tạo lượt điều phối mới</button> : <><button className="wd-button primary" disabled={busy || !canDispatch} onClick={submit}>{busy ? 'Đang kiểm tra…' : 'Tiếp tục yêu cầu này'}</button><button className="wd-button" disabled={busy || !canDispatch} onClick={abandon}>Hủy lượt chưa chạy</button></>}</div></section>}
-    {monitored && <section id="wd-monitor" className="lo-page wd-inline-monitor" aria-label="Điều khiển nhiệm vụ tại đây"><div className="wd-monitor-title"><h3><DispatchIcon name="activity" />Theo dõi & điều khiển nhiệm vụ</h3><Link to={jobLink(monitored)}>Mở vận hành đầy đủ ↗</Link></div><JobDetail key={monitored.jobId} job={monitored} catalogs={{ ...catalog, requests: [] }} role="ADMIN" auto manualRevision={revision} integrate={integrate} onSaved={operationSaved} /></section>}
-    <div className="wd-layout">
-      <aside className="wd-panel wd-library" aria-label="Chọn quy trình"><div className="wd-panel-title"><span className="wd-step">01</span><div><h3>Chọn quy trình</h3><p>Thư viện sẵn sàng thực hiện</p></div><span className="wd-count">{visible.length}</span></div><div className="wd-search-wrap"><DispatchIcon name="search" /><input className="wd-search" aria-label="Tìm quy trình" placeholder="Tìm quy trình…" value={search} onChange={event => setSearch(event.target.value)} /></div><select className="wd-search" aria-label="Loại quy trình" value={service} onChange={event => setService(event.target.value)}><option value="">Tất cả loại quy trình</option>{[...new Set(catalog.workflows.map(item => item.serviceType))].map(type => <option value={type} key={type}>{serviceLabels[type] || type}</option>)}</select>
-        {loading && <p role="status">Đang tải quy trình…</p>}{!loading && !catalogError && !visible.length && <div className="wd-empty"><strong>{search || service ? 'Không tìm thấy quy trình' : 'Chưa có quy trình đã phát hành'}</strong><p>Phát hành quy trình trong trang thiết kế để gọi tại đây.</p><Link to="/workflow">Mở thiết kế quy trình ↗</Link></div>}
-        <div className="wd-workflow-list">{visible.map(item => <button className={'wd-workflow-card' + (item.workflowId === workflowId ? ' selected' : '')} key={item.workflowId} aria-pressed={item.workflowId === workflowId} disabled={disabled || loading || !!catalogError} onClick={() => selectWorkflow(item.workflowId)}><span className="wd-card-top"><span className="wd-card-symbol"><DispatchIcon name={item.serviceType === 'ROBOT_TEST' ? 'robot' : 'workflow'} /></span><span className="wd-card-type">{serviceLabels[item.serviceType] || item.serviceType}</span><span className="wd-card-version">v{item.versionNo}</span><span className="wd-card-check">{item.workflowId === workflowId && <DispatchIcon name="check" />}</span></span><strong>{item.workflowName}</strong><p>{item.description || 'Chọn để cấu hình lượt chạy.'}</p><span className="wd-card-footer"><small>{item.workflowCode}</small><span><i />Đã phát hành</span></span></button>)}</div>
-      </aside>
-      <section className="wd-panel wd-config" aria-label="Cấu hình nhiệm vụ"><div className="wd-panel-title"><span className="wd-step">02</span><div><h3>Cấu hình nhiệm vụ</h3><p>Chuẩn bị thông tin cho lượt chạy mới</p></div><span className="wd-panel-symbol"><DispatchIcon name="robot" /></span></div>{detailLoading ? <p role="status">Đang tải đầu vào quy trình…</p> : detailError ? <div className="wd-error" role="alert">{detailError}<button className="wd-button" onClick={() => setRevision(value => value + 1)}>Thử lại</button></div> : workflow ? <>
-        <div className="wd-selected-title"><span className="wd-selected-icon"><DispatchIcon /></span><div><span className="wd-selected-meta">{serviceLabels[workflow.serviceType] || workflow.serviceType} <i /> Phiên bản {workflow.versionNo}</span><h3>{workflow.workflowName}</h3><p>{workflow.description}</p></div></div>
-        <div className="wd-assignment"><label>Robot ưu tiên<select aria-label="Robot ưu tiên" value={robotId} disabled={disabled || loading || !!catalogError} onChange={event => { setRobotId(event.target.value); setErrors({}); }}><option value="">Tự động phân robot</option>{catalog.robots.map(item => <option value={item.robotId} key={item.robotId} disabled={item.status !== 'IDLE'}>{robotLabel(item)} · {robotStatus[item.status] || item.status}</option>)}</select></label><label>Mức ưu tiên<select aria-label="Mức ưu tiên" value={priority} disabled={disabled} onChange={event => setPriority(Number(event.target.value))}><option value={25}>Thấp</option><option value={50}>Bình thường</option><option value={75}>Cao</option></select></label></div>
-        <p className="wd-assignment-note"><DispatchIcon name="info" /><span>Máy chủ kiểm tra khả dụng và phân robot khi chạy. Robot ưu tiên có thể được thay bằng robot khác nếu không đáp ứng điều kiện.</span></p>{errors.robot && <p role="alert" className="wd-field-error">{errors.robot}</p>}
-        <div className="wd-fields-heading"><h4>Thông tin cho lượt chạy</h4><span>* Trường bắt buộc</span></div><DispatchInputs workflow={workflow} values={inputs} rooms={rooms} setRooms={setRooms} catalog={catalog} errors={errors} jsonErrors={jsonErrors} onChange={update} disabled={disabled || loading || !!catalogError} />
-        <footer className="wd-form-footer"><p><DispatchIcon name="info" />Mỗi lần xác nhận tạo một lượt chạy quy trình.</p><button className="wd-button primary" disabled={disabled || loading || !!catalogError || !canDispatch} onClick={() => { if (validate()) setReview(true); }}>Xem lại & điều phối →</button></footer>
-      </> : <div className="wd-empty wd-start"><span className="wd-empty-symbol"><DispatchIcon /></span><span className="wd-empty-caption">SẴN SÀNG KHI BẠN CẦN</span><h3>Bắt đầu từ một quy trình</h3><p>Chọn giao hàng, di chuyển hoặc bất kỳ quy trình đã phát hành ở danh sách bên trái.</p><span className="wd-empty-direction"><DispatchIcon name="arrow" />Chọn một quy trình để tiếp tục</span></div>}</section>
+    {attempt && <section className="wd-pending" aria-label="Lượt điều phối hiện tại">
+      <div>
+        <span>{tracked ? 'Nhiệm vụ đã tạo' : submitted ? 'Đã gửi điều phối' : 'Yêu cầu chưa hoàn tất'}</span>
+        <h2>{attempt.workflowName}</h2>
+        <p>{tracked ? `${tracked.jobCode} · ${robotLabel(catalog.robots.find(item => item.robotId === tracked.robotId))}` :
+          submitted ? 'Đang chờ máy chủ tạo nhiệm vụ.' : 'Yêu cầu đã lưu. Bạn có thể tiếp tục lượt này mà không cần tạo lại.'}</p>
+        {tracked && <Badge status={tracked.status} />}
+      </div>
+      <div className="wd-actions">
+        {tracked && <Link className="wd-button primary" to={jobLink(tracked)}>Theo dõi & điều khiển ↗</Link>}
+        {submitted || tracked ? <button className="wd-button" disabled={busy} onClick={nextDispatch}>Tạo lượt điều phối mới</button> : <>
+          <button className="wd-button primary" disabled={busy || !canDispatch} onClick={submit}>
+            {busy ? 'Đang kiểm tra…' : 'Tiếp tục yêu cầu này'}
+          </button>
+          <button className="wd-button" disabled={busy || !canDispatch} onClick={abandon}>Hủy lượt chưa chạy</button>
+        </>}
+      </div>
+    </section>}
+    {monitored && <section id="wd-monitor" className="lo-page wd-inline-monitor" aria-label="Điều khiển nhiệm vụ tại đây">
+      <div className="wd-monitor-title">
+        <h3><Icon name="activity" />Theo dõi & điều khiển nhiệm vụ</h3>
+        <Link to={jobLink(monitored)}>Mở vận hành đầy đủ ↗</Link>
+        <button className="wd-button" aria-label="Đóng theo dõi" onClick={() => setMonitored(null)}><Icon name="close" /></button>
+      </div>
+      <JobDetail key={monitored.jobId} job={monitored} catalogs={{ ...catalog, requests: [] }} role="ADMIN" auto
+        manualRevision={revision} integrate={integrate} onSaved={operationSaved} />
+    </section>}
+    <div className={'wd-layout' + (workflowId ? ' wd-has-selection' : '')}>
+      <WorkflowPicker catalog={catalog} workflowId={workflowId} loading={loading} failed={!!catalogError}
+        disabled={disabled} onSelect={selectWorkflow} open={pickerOpen} onClose={() => setPickerOpen(false)} />
+      <section className="wd-panel wd-config" aria-label="Cấu hình nhiệm vụ">
+        {detailLoading ? <p className="wd-empty" role="status">Đang tải thông tin quy trình…</p> :
+          detailError ? <div className="wd-empty"><div className="wd-error" role="alert">{detailError}</div>{changeButton}</div> :
+          workflow ? <>
+            <header className="wd-selected-title">
+              <ServiceIcon type={workflow.serviceType} />
+              <div>
+                <h2>{workflow.workflowName} <small className="wd-version" title={workflow.workflowCode}>v{workflow.versionNo}</small></h2>
+                {workflow.description && <p>{patrol && workflow.description === 'Patrol with 3..11 destinations and continuous fall monitoring'
+                  ? 'Tuần tra từ 3 đến 11 điểm và theo dõi té ngã.' : workflow.description}</p>}
+              </div>
+              {changeButton}
+            </header>
+            <div className="wd-assignment">
+              <label>{needsRobot ? 'Robot tuần tra' : 'Robot ưu tiên'}
+                <span className="wd-control">
+                  <Icon name="robot" />
+                  <select aria-label={needsRobot ? 'Robot tuần tra' : 'Robot ưu tiên'} value={robotId} disabled={formLocked}
+                    aria-invalid={!!errors.robot} onChange={event => { setRobotId(event.target.value); setErrors({}); }}>
+                    <option value="">{needsRobot ? 'Chọn robot tuần tra' : 'Tự động phân robot'}</option>
+                    {catalog.robots.map(item => <option key={item.robotId} value={item.robotId}
+                      disabled={item.status !== 'IDLE' || !matchesMap(item)}>
+                      {robotLabel(item)} · {item.status === 'IDLE' && !matchesMap(item) ? 'Khác bản đồ' : robotStatus[item.status] || item.status}
+                    </option>)}
+                  </select>
+                </span>
+              </label>
+              <label>Mức ưu tiên
+                <select aria-label="Mức ưu tiên" value={priority.value} disabled={disabled}
+                  onChange={event => setPriority(priorityLevels.find(level => level.value === Number(event.target.value)))}>
+                  {priorityLevels.map(level => <option key={level.value} value={level.value}>{level.label}</option>)}
+                </select>
+              </label>
+            </div>
+            {errors.robot && <small className="wd-field-error" role="alert">{errors.robot}</small>}
+            {!formLocked && robotUnavailable && <p className="wd-notice" role="status"><Icon name="info" />
+              {!needsRobot ? 'Chưa có robot sẵn sàng. Hệ thống sẽ kiểm tra lại khi phân công.' :
+                ready ? 'Chưa có robot sẵn sàng trên bản đồ này.' : 'Chưa có robot sẵn sàng. Hãy làm mới để chọn robot tuần tra.'}
+            </p>}
+            {patrol && catalog.groupsUnavailable && <p className="wd-notice"><Icon name="info" />Chưa tải được nhóm điểm. Bạn vẫn có thể chọn từng điểm.</p>}
+            {fixed ? <>
+              <h3>Tuyến tuần tra cố định</h3>
+              <div className="wd-assignment">
+                {fixed.summary.map(([label, value]) => <label key={label}>{label}<input readOnly value={value} /></label>)}
+              </div>
+              {errors.map_id && <small role="alert" className="wd-field-error">{errors.map_id}</small>}
+            </> : patrol ? <PatrolDispatchInputs key={workflow.workflowId} workflow={workflow} values={inputs} catalog={catalog}
+              errors={errors} disabled={formLocked} onUpdate={next => { setInputs(next); setErrors({}); }} /> : <>
+              {variables.length > 0 && <div className="wd-fields-heading">
+                <h3>Thông tin nhiệm vụ</h3>
+                {variables.some(field => field.required) && <span>* Trường bắt buộc</span>}
+              </div>}
+              <DispatchInputs workflow={workflow} values={inputs} rooms={rooms} setRooms={setRooms} catalog={catalog}
+                errors={errors} jsonErrors={jsonErrors} onChange={update} disabled={formLocked} />
+            </>}
+            <footer className="wd-form-footer">
+              <p><Icon name="info" />Kiểm tra trước khi gửi.</p>
+              <button className="wd-button primary" disabled={formLocked || !canDispatch}
+                onClick={() => { if (validate()) setReview(true); }}>Xem lại & điều phối <span>→</span></button>
+            </footer>
+          </> : <div className="wd-empty wd-start">
+            <div className="wd-rover"><BrandMark /></div>
+            <h2>Chọn quy trình để bắt đầu</h2>
+            <p>Chọn một quy trình bên trái để thiết lập robot, mức ưu tiên và thông tin nhiệm vụ.</p>
+          </div>}
+      </section>
     </div>
-    <section className="wd-panel wd-recent" aria-label="Nhiệm vụ gần đây"><div className="wd-panel-title"><div><h3>Nhiệm vụ gần đây</h3><p>{receivedAt ? 'Cập nhật lúc ' + receivedAt.toLocaleTimeString('vi-VN') + ' · Tự làm mới mỗi 5 giây' : 'Đang tải nhiệm vụ…'}</p></div><Link to="/admin/live-operations">Xem tất cả ↗</Link></div>{jobsError && <p role="alert" className="wd-error">Chưa cập nhật được nhiệm vụ: {jobsError}</p>}<div className="wd-job-list">{jobs.map(job => <button className="wd-job" key={job.jobId} onClick={() => { setMonitored(job); document.getElementById('wd-monitor')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}><div><strong>{catalog.workflows.find(item => item.workflowId === job.workflowId)?.workflowName || job.jobCode}</strong><small>{job.jobCode} · {robotLabel(catalog.robots.find(item => item.robotId === job.robotId))}</small></div><Badge status={job.status} /><span aria-hidden="true">↑</span></button>)}</div>{receivedAt && !jobs.length && <p className="wd-muted">Chưa có nhiệm vụ. Lượt điều phối mới sẽ xuất hiện tại đây khi máy chủ tạo nhiệm vụ.</p>}</section>
-    {review && workflow && <div className="wd-modal-backdrop"><section className="wd-modal" id="wd-review" role="dialog" aria-modal="true" aria-labelledby="wd-review-title"><span className="wd-eyebrow">03 / XÁC NHẬN ĐIỀU PHỐI</span><h2 id="wd-review-title">{workflow.workflowName}</h2><p>Kiểm tra thông tin trước khi giao nhiệm vụ cho robot.</p><dl><dt>Robot ưu tiên</dt><dd>{robot ? robotLabel(robot) : 'Máy chủ tự phân'}</dd><dt>Ưu tiên</dt><dd>{priority === 75 ? 'Cao' : priority === 25 ? 'Thấp' : 'Bình thường'}</dd>{variables.filter(variable => inputs[variable.key] !== undefined).map(variable => <div className="wd-review-row" key={variable.key}><dt>{variable.label}</dt><dd>{renderValue(variable, inputs[variable.key])}</dd></div>)}</dl><p className="wd-muted">Sau khi gửi, mở nhiệm vụ để theo dõi, xác nhận bước hoặc yêu cầu hủy.</p><footer><button className="wd-button" disabled={busy || !!attempt} onClick={() => setReview(false)}>Quay lại</button><button className="wd-button primary" disabled={busy || !canDispatch || !!attempt} onClick={submit}>{busy ? 'Đang gửi…' : 'Xác nhận điều phối'}</button>{attempt && !busy && <button className="wd-button" onClick={() => setReview(false)}>Xem trạng thái yêu cầu</button>}</footer></section></div>}
+    <RecentJobs jobs={jobs} catalog={catalog} receivedAt={receivedAt} error={jobsError} onMonitor={monitor} activeId={monitored?.jobId} />
+    {review && workflow && <div className="wd-modal-backdrop">
+      <section className="wd-modal" id="wd-review" role="dialog" aria-modal="true" aria-labelledby="wd-review-title">
+        <h2 id="wd-review-title">Xác nhận điều phối</h2>
+        <div className="wd-review-name"><ServiceIcon type={workflow.serviceType} />{workflow.workflowName}</div>
+        <dl>
+          <div><dt>{needsRobot ? 'Robot tuần tra' : 'Robot ưu tiên'}</dt><dd>{robot ? robotLabel(robot) : 'Tự động phân robot'}</dd></div>
+          <div><dt>Mức ưu tiên</dt><dd>{priority.label}</dd></div>
+          {summary.map(([label, value], index) => <div key={index}><dt>{label}</dt><dd>{value}</dd></div>)}
+        </dl>
+        <p>Mỗi lần xác nhận tạo một lượt chạy.{!needsRobot && robot && ' Hệ thống có thể phân robot khác nếu robot ưu tiên không còn phù hợp.'}</p>
+        <footer>
+          <button className="wd-button" disabled={busy || !!attempt} onClick={() => setReview(false)}>Quay lại</button>
+          <button className="wd-button primary" disabled={busy || !canDispatch || !!attempt} onClick={submit}>
+            {busy ? 'Đang gửi…' : 'Xác nhận điều phối'}
+          </button>
+          {attempt && !busy && <button className="wd-button" onClick={() => setReview(false)}>Xem trạng thái yêu cầu</button>}
+        </footer>
+      </section>
+    </div>}
   </section>;
 }
