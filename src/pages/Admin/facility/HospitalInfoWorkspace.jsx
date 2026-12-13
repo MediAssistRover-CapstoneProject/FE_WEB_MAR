@@ -1,3 +1,4 @@
+import { DoorOpen, Hospital, Layers } from 'lucide-react';
 import { toast } from '../../../shared/notifications/toast.js';
 import { confirmAction } from '../../../shared/ui/appDialog.js';
 import { useEffect, useState } from 'react';
@@ -32,7 +33,7 @@ const DEFAULT_HOSPITALS = [
 export default function HospitalInfoWorkspace() {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryTab = searchParams.get('tab');
-  const [tab, setTab] = useState(['floors', 'rooms'].includes(queryTab) ? queryTab : 'hospital');
+  const tab = ['floors', 'rooms'].includes(queryTab) ? queryTab : 'hospital';
 
   const [hospitals, setHospitals] = useState(DEFAULT_HOSPITALS);
   const [selectedHospital, setSelectedHospital] = useState(DEFAULT_HOSPITALS[0]);
@@ -52,7 +53,6 @@ export default function HospitalInfoWorkspace() {
 
   useEffect(() => {
     const nextTab = ['hospital', 'floors', 'rooms'].includes(queryTab) ? queryTab : 'hospital';
-    setTab(nextTab);
     if (queryTab && queryTab !== nextTab) {
       setSearchParams(prev => {
         const params = new URLSearchParams(prev);
@@ -65,7 +65,6 @@ export default function HospitalInfoWorkspace() {
   const selectTab = async next => {
     if (next === tab || roomBusy) return;
     if (roomDirty && !await confirmAction('Bạn có thay đổi phòng hoặc điểm chưa lưu. Bỏ thay đổi và chuyển tab?')) return;
-    setTab(next);
     setSearch('');
     setSearchParams(prev => {
       const p = new URLSearchParams(prev);
@@ -151,11 +150,33 @@ export default function HospitalInfoWorkspace() {
     toast.info(`Tầng ${selectedFloor.floorCode}: ${nextStatus ? 'Hoạt động' : 'Tạm dừng'}`, 'Trạng thái hiển thị trong phiên này.');
   }
 
+  const tabs = (
+    <nav className={tab === 'rooms' ? 'rw-tabs' : 'lo-groups'} aria-label="Nhóm dữ liệu">
+      {[
+        ['hospital', 'Hồ sơ bệnh viện', hospitals.length, Hospital],
+        ['floors', 'Danh sách tầng', floors.length, Layers],
+        ['rooms', 'Danh sách phòng', roomCount, DoorOpen],
+      ].map(([id, label, count, Icon]) => (
+        <button key={id} type="button" disabled={roomBusy} aria-pressed={tab === id}
+          className={tab === id ? 'is-active' : ''}
+          title={id === 'rooms' ? roomSummaryError || (!roomSummary ? 'Đang tải số lượng phòng…' : 'Số phòng trên bản đồ đang hoạt động') : undefined}
+          onClick={() => selectTab(id)}>
+          {tab === 'rooms' && <Icon aria-hidden="true" />}{label}<span>{count}</span>
+        </button>
+      ))}
+    </nav>
+  );
+
+  if (tab === 'rooms') {
+    return <RoomsWorkspace tabs={tabs} onCountChange={setRoomSummary} onDirtyChange={setRoomDirty}
+      onBusyChange={setRoomBusy} refreshKey={roomsRefresh} onReload={() => setRoomsRefresh(value => value + 1)} />;
+  }
+
   const metrics = [
     { label: 'Cơ sở bệnh viện', count: hospitals.length, tone: 'blue', icon: 'building' },
     { label: 'Số tầng hoạt động', count: floorsLoading ? '…' : floorsError ? '—' : floors.filter(f => f.active).length, tone: 'amber', icon: 'layers' },
     { label: 'Phòng đang hoạt động', count: roomCount, tone: 'green', icon: 'room' },
-    { label: tab === 'rooms' ? 'Phòng hoạt động' : 'Trạng thái phát hành', count: tab === 'rooms' ? roomSummary?.active ?? pendingCount : 'Công khai', tone: 'green', icon: 'check' },
+    { label: 'Trạng thái phát hành', count: 'Công khai', tone: 'green', icon: 'check' },
   ];
 
   return (
@@ -170,13 +191,7 @@ export default function HospitalInfoWorkspace() {
           </div>
         </div>
         <div className="lo-header-actions">
-          <button className="lo-button" disabled={roomBusy} onClick={async () => {
-            if (tab === 'rooms') {
-              if (!roomDirty || await confirmAction('Bỏ thay đổi chưa lưu và tải lại danh mục phòng?')) setRoomsRefresh(value => value + 1);
-              return;
-            }
-            setRoomsRefresh(value => value + 1);
-          }}>
+          <button className="lo-button" disabled={roomBusy} onClick={() => setRoomsRefresh(value => value + 1)}>
             <FacilityIcon name="refresh" />Làm mới
           </button>
         </div>
@@ -185,7 +200,7 @@ export default function HospitalInfoWorkspace() {
       {/* Sync Status */}
       <div className="lo-sync" role="status">
         <span className="lo-connection" />
-        {tab === 'rooms' ? 'Danh sách phòng theo bản đồ đang hoạt động' : 'Thông tin cơ sở y tế'}
+        Thông tin cơ sở y tế
       </div>
 
       {/* Metrics Bar */}
@@ -206,41 +221,9 @@ export default function HospitalInfoWorkspace() {
         <div className="lo-board-controls">
           {/* Tabs Toolbar */}
           <div className="lo-board-toolbar">
-            <nav className="lo-groups" aria-label="Nhóm dữ liệu">
-              <button
-                type="button"
-                disabled={roomBusy}
-                aria-pressed={tab === 'hospital'}
-                className={tab === 'hospital' ? 'is-active' : ''}
-                onClick={() => selectTab('hospital')}
-              >
-                Hồ sơ bệnh viện
-                <span>{hospitals.length}</span>
-              </button>
-              <button
-                type="button"
-                disabled={roomBusy}
-                aria-pressed={tab === 'floors'}
-                className={tab === 'floors' ? 'is-active' : ''}
-                onClick={() => selectTab('floors')}
-              >
-                Danh sách tầng
-                <span>{floors.length}</span>
-              </button>
-              <button
-                type="button"
-                disabled={roomBusy}
-                aria-pressed={tab === 'rooms'}
-                title={roomSummaryError || (!roomSummary ? 'Đang tải số lượng phòng…' : 'Số phòng trên bản đồ đang hoạt động')}
-                className={tab === 'rooms' ? 'is-active' : ''}
-                onClick={() => selectTab('rooms')}
-              >
-                Danh sách phòng
-                <span>{roomCount}</span>
-              </button>
-            </nav>
+            {tabs}
             <span className="lo-total">
-              {tab === 'hospital' ? `${hospitals.length} cơ sở` : tab === 'floors' ? `${floors.length} tầng` : `${roomCount} phòng đang hoạt động`}
+              {tab === 'hospital' ? `${hospitals.length} cơ sở` : `${floors.length} tầng`}
             </span>
           </div>
 
@@ -290,7 +273,6 @@ export default function HospitalInfoWorkspace() {
           />
         )}
 
-        {tab === 'rooms' && <RoomsWorkspace onCountChange={setRoomSummary} onDirtyChange={setRoomDirty} onBusyChange={setRoomBusy} refreshKey={roomsRefresh} />}
       </div>
     </section>
   );

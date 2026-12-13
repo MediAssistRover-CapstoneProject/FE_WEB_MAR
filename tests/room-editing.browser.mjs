@@ -62,7 +62,8 @@ try {
   let releaseRooms;
   roomReadGate = new Promise(resolve => { releaseRooms = resolve; });
   await page.goto((process.env.TEST_URL || 'http://localhost:5173') + '/admin/facility');
-  const roomBadge = page.getByRole('button', { name: /Danh sách phòng/ }).locator('span');
+  const roomTab = page.getByRole('navigation', { name: 'Nhóm dữ liệu' }).getByRole('button', { name: /Danh sách phòng/ });
+  const roomBadge = roomTab.locator('span');
   await expect(roomBadge).toHaveText('…');
   assert.ok(!reads.some(path => path.startsWith('/api/v1/endpoints')), 'Summary loads without opening the endpoint editor');
   releaseRooms(); roomReadGate = null;
@@ -70,7 +71,7 @@ try {
   await page.getByRole('button', { name: /Danh sách tầng/ }).click();
   await expect(roomBadge).toHaveText('1');
   roomReadGate = new Promise(resolve => { releaseRooms = resolve; });
-  await page.getByRole('button', { name: /Danh sách phòng/ }).click();
+  await roomTab.click();
   await page.getByRole('status').filter({ hasText: 'Đang tải phòng và điểm đến' }).waitFor();
   await expect(roomBadge).toHaveText('1');
   releaseRooms(); roomReadGate = null;
@@ -80,11 +81,12 @@ try {
   assert.ok(reads.some(path => path.includes('endpoints?') && path.includes('page=1')));
   assert.ok(reads.some(path => path.includes('rooms?') && path.includes('includeDeleted=true')));
   await page.getByLabel('Lọc trạng thái phòng').selectOption('');
+  await roomList.getByRole('button', { name: 'Bộ lọc phòng' }).click();
   await page.getByLabel('Lọc tầng', { exact: true }).selectOption('f1');
-  assert.equal(await roomList.locator('.lo-job-item').count(), 2);
+  await expect(roomList.locator('.rw-room')).toHaveCount(2);
   await roomList.getByRole('button', { name: /Kho dược nội bộ/ }).waitFor();
   await page.getByLabel('Lọc trạng thái phòng').selectOption('unlinked');
-  assert.equal(await roomList.locator('.lo-job-item').count(), 1);
+  await expect(roomList.locator('.rw-room')).toHaveCount(1);
   await page.getByLabel('Lọc trạng thái phòng').selectOption('');
 
   // The real room and Map routes expose the same endpoint field definitions.
@@ -114,7 +116,7 @@ try {
   await form.getByLabel('Mô tả phòng').fill('Nhận hàng tại cửa chính.');
   await form.getByLabel('Công khai cho người dùng tra cứu').uncheck();
   const confirmation1 = page.getByRole('dialog', { name: 'Xác nhận thao tác' }).waitFor().then(async () => {  await page.getByRole('dialog', { name: 'Xác nhận thao tác' }).getByRole('button', { name: 'Hủy', exact: true }).click(); });
-  await roomList.getByRole('button', { name: /Kho dược nội bộ/ }).click();
+  await form.getByRole('button', { name: 'Danh sách phòng', exact: true }).click();
   await confirmation1;
   assert.equal(await form.getByLabel('Tên phòng', { exact: true }).inputValue(), 'Phòng Nội tổng hợp');
   const confirmation2 = page.getByRole('dialog', { name: 'Xác nhận thao tác' }).waitFor().then(async () => {  await page.getByRole('dialog', { name: 'Xác nhận thao tác' }).getByRole('button', { name: 'Hủy', exact: true }).click(); });
@@ -161,11 +163,14 @@ try {
   assert.equal(await pointForm.getByLabel('Tên điểm', { exact: true }).inputValue(), 'Cửa chính phòng Nội');
   rejectPoint = false;
   await pointForm.getByRole('button', { name: 'Lưu thay đổi', exact: true }).click();
-  await detail.locator('.rw-point-card strong').filter({ hasText: 'Cửa chính phòng Nội' }).waitFor();
+  const selectedPoint = detail.locator('.rw-point-card[aria-pressed="true"] strong');
+  await expect(selectedPoint).toHaveText('Cửa chính phòng Nội');
   const savedPoint = state.endpoints.find(point => point.endpointId === 'p1');
   assert.equal(savedPoint.xM, 2); assert.equal(savedPoint.yM, 3); assert.equal(savedPoint.yawRad, .25); assert.equal(savedPoint.roomId, 'r1');
   assert.equal(savedPoint.zoneId, 'z1'); assert.equal(savedPoint.description, 'Nhận hàng ở cửa chính.');
 
+  const more = detail.getByRole('button', { name: 'Chi tiết và liên kết phòng' });
+  await more.click();
   await detail.getByRole('button', { name: 'Đổi sang điểm khác' }).click();
   const linkForm = detail.getByRole('form', { name: 'Chọn điểm cho phòng' });
   const select = linkForm.getByLabel('Chọn endpoint mới');
@@ -174,11 +179,12 @@ try {
   assert.equal(await select.locator('option[value^="foreign"]').count(), 0);
   await select.selectOption('p2');
   await linkForm.getByRole('button', { name: 'Lưu liên kết điểm' }).click();
-  await detail.locator('.rw-point-card strong').filter({ hasText: 'Điểm p2' }).waitFor();
+  await expect(selectedPoint).toHaveText('Điểm p2');
   assert.equal(state.endpoints.find(point => point.endpointId === 'p1').roomId, null);
   assert.equal(state.endpoints.find(point => point.endpointId === 'p2').roomId, 'r1');
 
   // Partial replacement keeps the successful attach visible and reports the failed detach.
+  await more.click();
   await detail.getByRole('button', { name: 'Đổi sang điểm khác' }).click();
   await select.selectOption('p4'); rejectDetach = true;
   await linkForm.getByRole('button', { name: 'Lưu liên kết điểm' }).click();
@@ -186,7 +192,8 @@ try {
   assert.equal(state.endpoints.find(point => point.endpointId === 'p4').roomId, 'r1');
   assert.equal(state.endpoints.find(point => point.endpointId === 'p2').roomId, 'r1');
   rejectDetach = false;
-  await detail.getByRole('button', { name: 'Bỏ liên kết', exact: true }).waitFor();
+  await expect(selectedPoint).toHaveText('Điểm p4');
+  await more.click();
   const confirmation3 = page.getByRole('dialog', { name: 'Xác nhận thao tác' }).waitFor().then(async () => {  await page.getByRole('dialog', { name: 'Xác nhận thao tác' }).getByRole('button', { name: 'Xác nhận', exact: true }).click(); });
   await detail.getByRole('button', { name: 'Bỏ liên kết', exact: true }).click();
   await confirmation3;
@@ -203,7 +210,7 @@ try {
   await detail.getByRole('button', { name: '+ Gắn thêm điểm', exact: true }).click();
   await select.selectOption('p1');
   await linkForm.getByRole('button', { name: 'Lưu liên kết điểm' }).click();
-  await detail.locator('.rw-point-card strong').filter({ hasText: 'Cửa chính phòng Nội' }).waitFor();
+  await expect(selectedPoint).toHaveText('Cửa chính phòng Nội');
   assert.equal(state.endpoints.find(point => point.endpointId === 'p1').roomId, 'r2');
   // Coordinates and heading edits use the existing free-cell validation.
   await detail.getByRole('button', { name: 'Chỉnh sửa điểm', exact: true }).click();

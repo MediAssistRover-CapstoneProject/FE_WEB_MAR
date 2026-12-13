@@ -92,10 +92,18 @@ await context.route(url => url.pathname.startsWith('/api/'), async route => {
 });
 
 const detail = page.getByRole('article', { name: 'Chi tiết phòng', exact: true });
+const list = detail.getByRole('complementary', { name: 'Danh sách phòng quản trị' });
+const summary = detail.locator('.rw-summary');
+const expectRoomError = async hasText => {
+  const alert = page.getByRole('alert').filter({ hasText });
+  await expect(alert).toBeVisible();
+  await page.locator('.mar-toast').filter({ has: alert }).getByRole('button', { name: 'Đóng thông báo' }).click();
+};
 const edit = async name => {
-  await page.getByLabel('Lọc trạng thái phòng').selectOption('');
-  await page.getByRole('complementary', { name: 'Danh sách phòng quản trị' }).getByRole('button', { name: new RegExp(name) }).click();
-  await detail.getByRole('button', { name: 'Chỉnh sửa phòng', exact: true }).click();
+  await list.getByLabel('Lọc trạng thái phòng').selectOption('');
+  await list.getByRole('button', { name: new RegExp(name) }).click();
+  await expect(summary.getByRole('heading', { name, exact: true })).toBeVisible();
+  await summary.getByRole('button', { name: 'Chỉnh sửa phòng', exact: true }).click();
   return detail.getByRole('form', { name: 'Chỉnh sửa thông tin phòng', exact: true });
 };
 const saveEdit = async form => {
@@ -113,19 +121,19 @@ try {
   await form.getByLabel('Tên phòng', { exact: true }).fill('Trực mới');
   await form.getByLabel('Mã phòng', { exact: true }).fill('room_02');
   await form.getByRole('button', { name: 'Lưu phòng mới' }).click();
-  await expect(page.getByRole('alert')).toContainText('Mã phòng đã được sử dụng');
+  await expectRoomError('Mã phòng đã được sử dụng');
   assert.equal(writes.length, 0);
   await form.getByLabel('Mã phòng', { exact: true }).fill('ROOM_04');
   await form.getByLabel('Loại phòng', { exact: true }).selectOption('SOS');
   await expect(form.getByLabel('Mã phòng', { exact: true })).toHaveValue('SOS_02');
   await form.getByLabel('Phòng hoạt động', { exact: true }).uncheck();
   await form.getByRole('button', { name: 'Lưu phòng mới' }).click();
-  await expect(page.getByRole('alert')).toContainText('Bật Phòng hoạt động');
+  await expectRoomError('Bật Phòng hoạt động');
   assert.equal(writes.length, 0);
   await form.getByLabel('Phòng hoạt động', { exact: true }).check();
   rejectWrite = true;
   await form.getByRole('button', { name: 'Lưu phòng mới' }).click();
-  await expect(page.getByRole('alert')).toContainText('HTTP 409');
+  await expectRoomError('HTTP 409');
   await expect(form.getByLabel('Tên phòng', { exact: true })).toHaveValue('Trực mới');
   rejectWrite = false;
   await page.setViewportSize({ width: 390, height: 844 });
@@ -141,7 +149,7 @@ try {
   assert.equal(configured, rooms.find(room => room.roomName === 'Trực mới').roomId);
   assert.equal(rooms.find(room => room.roomId === 'r2').roomType, 'WARD');
   assert.equal(endpoints.find(endpoint => endpoint.endpointId === 'old-point').endpointName, 'Điểm ban đầu');
-  await expect(page.getByRole('complementary', { name: 'Danh sách phòng quản trị' })).toContainText('Phòng bệnh');
+  await expect(list.getByRole('button', { name: /Phòng bệnh/ })).toBeVisible();
 
   form = await edit('Phòng khám');
   await form.getByLabel('Loại phòng', { exact: true }).selectOption('SOS');
@@ -149,7 +157,7 @@ try {
   await expect(form.getByLabel('Mã phòng', { exact: true })).toHaveValue('SOS_03');
   rejectWrite = true;
   await form.getByRole('button', { name: 'Lưu thông tin phòng', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('HTTP 409');
+  await expectRoomError('HTTP 409');
   await expect(form.getByLabel('Loại phòng', { exact: true })).toHaveValue('SOS');
   rejectWrite = false; await saveEdit(form);
   assert.equal(configured, 'r1');
@@ -162,7 +170,7 @@ try {
   await saveEdit(form);
   assert.equal(configured, '');
   assert.equal(rooms.find(room => room.roomId === 'r1').roomType, 'GENERAL');
-  await expect(detail).toContainText('Phòng chung');
+  await expect(summary).toContainText('Phòng chung');
   form = await edit('Phòng khám');
   await form.getByLabel('Loại phòng', { exact: true }).selectOption('SOS'); await saveEdit(form);
   form = await edit('Phòng khám');
@@ -175,7 +183,7 @@ try {
   await form.getByLabel('Loại phòng', { exact: true }).selectOption('SOS');
   failReadAfterWrite = true;
   await form.getByRole('button', { name: 'Lưu phòng mới' }).click();
-  await expect(page.getByRole('alert')).toContainText('Đã lưu, chưa tải lại được dữ liệu');
+  await expectRoomError('Đã lưu, chưa tải lại được dữ liệu');
   await expect(form).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Thêm phòng', exact: true })).toBeDisabled();
   const writesAfterFailure = writes.length;
@@ -217,7 +225,7 @@ try {
   await selectMapObject(page, page.locator('.mp-layers button').filter({ hasText: 'Phòng trên map' }));
   await page.getByRole('combobox', { name: /^Loại phòng/ }).selectOption('SOS');
   await expect(page.getByRole('combobox', { name: /^Loại phòng/ })).toHaveValue('GENERAL');
-  await expect(page.getByRole('status').filter({ hasText: 'một phòng SOS' })).toBeVisible();
+  await expectRoomError('Bản vẽ đã có phòng SOS');
   await selectMapObject(page, page.locator('.mp-layers button').filter({ hasText: 'Phòng khám' }));
   await page.getByRole('button', { name: '⧉ Nhân bản', exact: true }).click();
   await expect(page.getByRole('combobox', { name: /^Loại phòng/ })).toHaveValue('GENERAL');

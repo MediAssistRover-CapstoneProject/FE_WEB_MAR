@@ -128,10 +128,13 @@ try {
   assert.equal(rooms[0].active, false); assert.equal(points[0].active, false); assert.equal(configured, '');
   await page.goto(base + '/admin/facility?tab=rooms');
   const list = page.getByRole('complementary', { name: 'Danh sách phòng quản trị' });
-  await page.getByLabel('Lọc trạng thái phòng').selectOption('active');
-  await expect(list.getByRole('button', { name: /Phòng 05/ })).toHaveCount(0);
-  await page.getByLabel('Lọc trạng thái phòng').selectOption('inactive');
-  await expect(list.getByRole('button', { name: /Phòng 05/ })).toContainText('Không hoạt động');
+  const retiredRoom = list.getByRole('button', { name: /Phòng 05/ });
+  await list.getByLabel('Lọc trạng thái phòng').selectOption('active');
+  await expect(retiredRoom).toHaveCount(0);
+  await list.getByLabel('Lọc trạng thái phòng').selectOption('inactive');
+  await expect(retiredRoom).toContainText('Không hoạt động');
+  await retiredRoom.click();
+  await expect(page.locator('.rw-summary .rw-state')).toHaveText('Không hoạt động');
   await page.screenshot({ path: '.workstation-build/map-room-removal/catalog.png', fullPage: true });
   await page.goto(base + '/admin/map?mapId=m1&stage=presentation');
   await selectMapObject(page, layers.filter({ hasText: 'Phòng dùng chung' }));

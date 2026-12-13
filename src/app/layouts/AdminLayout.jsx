@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { AdminNotificationsProvider } from '../../features/monitoring/AdminNotifications.jsx';
 import AdminSidebar from './AdminSidebar.jsx';
 import AdminTopbar from './AdminTopbar.jsx';
@@ -5,7 +6,9 @@ import { monitoringScreens } from '../router/navigation.js';
 import './workspaceFrame.css';
 
 export default function AdminLayout({ screen, title, children }) {
-  const ownHeader = monitoringScreens.includes(screen) || screen === 'Workflow Dispatch' || screen === 'Delivery Timeouts';
+  const [params] = useSearchParams();
+  const rooms = screen === 'Facility Management' && params.get('tab') === 'rooms';
+  const ownHeader = rooms || monitoringScreens.includes(screen) || screen === 'Workflow Dispatch' || screen === 'Delivery Timeouts';
   return <AdminNotificationsProvider><div className={ownHeader ? 'app workspace-frame' : 'app'}>
     <AdminSidebar active={screen} />
     <main className="workspace">
