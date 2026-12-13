@@ -1,0 +1,149 @@
+.mw-page.mw-reports {
+  --report-blue: #3782f2;
+  --report-coral: #f37860;
+}
+.mw-reports .mw-duration-unit { font-size: max(.5em,13px); font-weight: 550; letter-spacing: normal; }
+.mw-reports .mw-range-bar, .mw-reports .mw-chart-title {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+}
+.mw-reports .mw-range-bar { padding: 12px var(--mw-pad); }
+.mw-reports .mw-range-bar .mw-actions { max-width: 100%; }
+.mw-reports .mw-range-bar button { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.mw-reports .mw-range-bar button svg { flex-shrink: 0; }
+.mw-reports .mw-chart-grid, .mw-reports .mw-chart-stack {
+  display: grid; gap: var(--mw-gap); min-width: 0;
+}
+.mw-reports .mw-chart-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.mw-reports .mw-chart-grid > * { min-width: 0; }
+.mw-reports .mw-chart-stack { grid-template-columns: minmax(0,1fr); }
+.mw-reports .mw-chart { padding: var(--mw-pad); }
+.mw-reports .mw-chart-title { margin-bottom: 15px; }
+.mw-reports .mw-chart-title h2 { font-size: 16px; }
+.mw-reports .mw-chart .mw-technical + .mw-technical, .mw-reports .mw-chart p.mw-muted { margin-top: 14px; }
+.mw-reports .mw-chart .mw-technical[open] > summary { margin-bottom: 14px; }
+.mw-reports .mw-chart-grid h3 { margin: 0 0 10px; }
+.mw-reports .mw-chart .mw-table-scroll { max-height: 360px; overflow: auto; }
+.mw-reports .mw-chart :is(td,th) { padding: 10px; }
+.mw-reports .mw-chart th { position: sticky; top: 0; background: var(--mw-soft); }
+.mw-reports .mw-chart :is(td,th):not(:first-child) { text-align: right; }
+.mw-reports .mw-key, .mw-reports .mw-breakdown { margin: 0; padding: 0; list-style: none; }
+.mw-reports .mw-key, .mw-reports .mw-key li, .mw-reports .mw-all-data {
+  display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--mw-muted);
+}
+.mw-reports .mw-key { flex-wrap: wrap; gap: 12px; }
+.mw-reports .mw-key i { display: block; flex: none; width: 9px; height: 9px; border-radius: 3px; background: var(--report-blue); }
+.mw-reports .mw-all-data { border-radius: 18px; padding: 4px 9px; color: var(--mw-blue); background: #edf5ff; }
+.mw-reports .mw-all-data svg, .mw-reports .mw-link svg { width: 15px; height: 15px; flex: none; }
+.mw-reports .mw-state-chart { display: flex; flex-direction: column; }
+.mw-reports .mw-distribution {
+  display: flex; flex-wrap: wrap; justify-content: space-evenly; align-items: center; gap: 22px;
+  flex: 1; padding-block: 16px;
+}
+.mw-reports .mw-distribution .mw-key { display: grid; min-width: min(132px,100%); }
+.mw-reports .mw-distribution .mw-key strong { margin-left: auto; color: var(--mw-ink); }
+.mw-reports .mw-ring {
+  display: grid; place-items: center; width: min(164px,100%); aspect-ratio: 1;
+  border-radius: 50%; padding: 16px;
+}
+.mw-reports .mw-ring > div {
+  display: grid; align-content: center; text-align: center; width: 100%; height: 100%;
+  color: var(--mw-muted); background: #fff; border-radius: 50%; font-size: 13px;
+}
+.mw-reports .mw-ring strong { color: var(--mw-ink); font-size: 25px; letter-spacing: -.65px; }
+
+/* Keep the scale visible when long hourly series need horizontal scrolling. */
+.mw-reports .mw-chart-title:has(+ .mw-plot) { margin-bottom: 3px; }
+.mw-reports .mw-plot {
+  display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 9px; margin-bottom: 6px;
+  --plot-height: 155px; --plot-top: 21px; font-size: 12px; color: var(--mw-muted);
+}
+.mw-reports .mw-axis {
+  display: flex; flex-direction: column; justify-content: space-between; text-align: right;
+  height: var(--plot-height); margin-top: var(--plot-top);
+}
+.mw-reports .mw-axis span { line-height: 0; }
+.mw-reports .mw-plot-scroll { overflow-x: auto; padding-block: var(--plot-top) 29px; }
+.mw-reports .is-hourly .mw-plot-scroll { padding-bottom: 45px; }
+.mw-reports .mw-buckets {
+  display: flex; width: max-content; min-width: 100%; height: var(--plot-height);
+  background-image: linear-gradient(to bottom, var(--mw-line) 1px, transparent 1px);
+  background-size: 100% 20%; box-shadow: 0 1px var(--mw-line);
+}
+.mw-reports .mw-bucket {
+  flex: 1 0 auto; width: 58px; position: relative;
+  display: flex; align-items: flex-end; justify-content: center; gap: 3px;
+}
+.mw-reports .mw-bucket:hover { background: #3782f20b; }
+.mw-reports .mw-bucket i {
+  position: relative; width: min(36%,30px); border-radius: 5px 5px 0 0;
+  background: var(--report-blue); font-style: normal;
+}
+.mw-reports .mw-bucket i span {
+  position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%);
+  color: var(--mw-ink); font-weight: 550; font-size: 12px; white-space: nowrap;
+}
+.mw-reports .mw-bucket small {
+  position: absolute; top: calc(100% + 9px); font-size: 12px; text-align: center;
+  white-space: nowrap; color: var(--mw-muted);
+}
+.mw-reports .mw-bucket small span { display: block; font-size: 11px; }
+.mw-reports .mw-buckets.is-dense .mw-bucket { width: 23px; gap: 1px; }
+.mw-reports .mw-buckets.is-dense .mw-bucket:first-child small { left: 0; }
+.mw-reports .mw-buckets.is-dense .mw-bucket:last-child small { right: 0; }
+.mw-reports .mw-key i.mw-failed, .mw-reports .mw-bucket i.mw-failed { background: var(--report-coral); }
+
+.mw-reports .mw-breakdown { display: grid; gap: 15px; }
+.mw-reports .mw-breakdown li > div:first-child { display: flex; align-items: center; gap: 10px; margin-bottom: 7px; font-size: 13px; }
+.mw-reports .mw-breakdown strong { margin-left: auto; font-weight: 600; }
+.mw-reports .mw-breakdown small { width: 58px; flex: none; text-align: right; font-size: 12px; color: var(--mw-muted); }
+.mw-reports .mw-breakdown .mw-link, .mw-reports .mw-jobs-table .mw-link {
+  display: inline-flex; align-items: center; text-align: left; gap: 6px;
+  min-width: 0; overflow-wrap: anywhere;
+}
+.mw-reports .mw-rank-bar { height: 7px; border-radius: 7px; background: var(--mw-soft); }
+.mw-reports .mw-rank-bar i { display: block; height: 100%; border-radius: inherit; }
+.mw-reports .mw-jobs-table table { table-layout: fixed; width: 100%; }
+.mw-reports .mw-jobs-table :is(th,td) { overflow-wrap: anywhere; }
+.mw-reports .mw-jobs-table th:nth-child(2) { width: 23%; }
+.mw-reports .mw-jobs-table th:nth-child(3) { width: 12%; }
+.mw-reports .mw-jobs-table th:nth-child(5) { width: 18%; }
+
+@container monitoring (max-width: 900px) {
+  .mw-reports .mw-jobs-table :is(th,td) { padding-inline: 9px; }
+  .mw-reports .mw-jobs-table th:nth-child(2) { width: 20%; }
+  .mw-reports .mw-jobs-table th:nth-child(4) { width: 20%; }
+}
+@container monitoring (max-width: 720px) {
+  .mw-reports .mw-chart-grid { grid-template-columns: minmax(0,1fr); }
+  .mw-reports .mw-jobs-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .mw-reports .mw-jobs-table :is(table,tbody) { display: block; min-width: 0; }
+  .mw-reports .mw-jobs-table tr {
+    display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px;
+    border-bottom: 1px solid var(--mw-line); padding: 13px var(--mw-pad);
+  }
+  .mw-reports .mw-jobs-table td { display: block; border: 0; padding: 0; }
+  .mw-reports .mw-jobs-table td::before {
+    content: attr(data-label); display: block; font-size: 12px; color: var(--mw-muted); margin-bottom: 4px;
+  }
+}
+@container monitoring (max-width: 540px) {
+  .mw-reports .mw-report-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; }
+  .mw-reports .mw-report-controls :is(.mw-toolbar,.mw-range-bar) { display: contents; }
+  .mw-reports .mw-report-controls .mw-tabs {
+    flex: 1 0 100%; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px;
+    margin: 0; border-bottom: 1px solid var(--mw-line);
+  }
+  .mw-reports .mw-tabs button { text-align: center; text-wrap: balance; }
+  .mw-reports .mw-report-controls .mw-filters { width: 100%; }
+  .mw-reports .mw-report-controls .mw-toolbar > .mw-muted { display: none; }
+  .mw-reports .mw-plot { --plot-height: 130px; }
+  .mw-reports .mw-bucket { width: 33px; }
+  .mw-reports .mw-bucket i span, .mw-reports .mw-bucket small { font-size: 10.5px; }
+  .mw-reports .mw-buckets.is-large .mw-bucket i span { display: none; }
+}
+@container monitoring (max-width: 335px) {
+  .mw-reports .mw-report-controls .mw-presets button { padding-inline: 5px; }
+  .mw-reports .mw-report-controls .mw-toolbar .mw-button { padding-inline: 7px; }
+  .mw-reports .mw-range-bar .mw-actions { flex: 1 0 100%; }
+  .mw-reports .mw-range-bar .mw-actions .mw-button { flex-grow: 1; }
+}

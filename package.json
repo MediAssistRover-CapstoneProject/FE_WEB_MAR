@@ -12,6 +12,7 @@
     "@vitejs/plugin-react": "latest",
     "@xyflow/react": "^12.12.1",
     "livekit-client": "^2.23.0",
+    "lucide-react": "^1.33.0",
     "react": "latest",
     "react-dom": "latest",
     "react-router-dom": "^7.18.4",

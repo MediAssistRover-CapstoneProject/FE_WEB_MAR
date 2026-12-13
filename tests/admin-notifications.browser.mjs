@@ -70,7 +70,7 @@ try {
   const monitoring = menu(page, 'Giám sát');
   const emergency = menu(page, 'Trung tâm khẩn cấp');
   const notices = menu(page, 'Cảnh báo');
-  const bell = notificationLink(page.locator('.topbar'));
+  const bell = notificationLink(page.locator('.topbar, .mw-banner'));
   await expect(operations).toBeVisible();
   await expect(bell).toBeVisible();
   await expect(notificationLink(page.locator('.mediassist-sidebar'))).toHaveCount(0);
@@ -148,6 +148,7 @@ try {
   await notices.click();
   await expect(page).toHaveURL(`${base}/admin/alerts?alertId=${alert.alertId}`);
   await expect(page.getByRole('region', { name: 'Chi tiết cảnh báo' })).toContainText(alert.message);
+  await expect(bell).toBeVisible();
   await expect(badge(bell)).toHaveCount(0);
   await page.reload();
   await expect(mobileMenu).toBeVisible();

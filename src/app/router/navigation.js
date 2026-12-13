@@ -1,9 +1,11 @@
+export const monitoringScreens = ['Alerts', 'History & Replay', 'Analytics', 'Audit Logs'];
+
 export const navigationGroups = [
   ['Overview', ['Dashboard']],
   ['Operations', ['Live Operations', 'Emergency Center', 'Patrol', 'Staff Shifts']],
   ['Map & Navigation', ['Map Studio', 'Facility Management']],
   ['Robot', ['Robot Status', 'Robot Setup']],
-  ['Monitoring', ['Alerts', 'History & Replay', 'Analytics', 'Audit Logs']],
+  ['Monitoring', monitoringScreens],
   ['Automation', ['Workflows', 'Workflow Dispatch', 'Delivery Timeouts', 'Voice & Scripts']],
   ['Administration', ['Users & Roles', 'System Settings', 'My Account']],
 ];

@@ -1,3 +1,4 @@
+import { Bot, ClipboardCheck, Clock3, MapPin, UserRound } from 'lucide-react';
 import { Facts, stamp } from './shared.jsx';
 
 const routingLabels = {
@@ -27,7 +28,8 @@ export default function RestrictedAlertDetails({ alert, account }) {
   const { zone, robot, detectedAt, assigned } = restrictedReviewInfo(alert, account);
   const data = alert.dataJson || {};
   return <Facts items={[
-    ['Vùng', zone], ['Robot', robot], ['Phát hiện lúc', stamp(detectedAt)], ['Phụ trách', assigned],
+    ['Robot', robot, Bot], ['Vùng', zone, MapPin], ['Phát hiện lúc', stamp(detectedAt || alert.createdAt), Clock3], ['Phụ trách', assigned, UserRound],
+    ['Yêu cầu xác nhận', alert.requireAck ? 'Có' : 'Không', ClipboardCheck],
     ...(data.review_outcome === 'FALSE_ALARM' ? [
       ['Kết quả rà soát', 'Báo nhầm'], ['Lý do báo nhầm', data.review_reason || 'Chưa có thông tin'],
     ] : []),

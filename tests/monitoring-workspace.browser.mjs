@@ -90,6 +90,7 @@ try {
   assert.equal(new URL(page.url()).searchParams.get('robotId'), null);
   alerts.splice(0, otherRobotAlerts.length);
   await page.goto(`${base}/admin/alerts?type=BATTERY&status=OPEN`);
+  await page.getByRole('button', { name: /^Bộ lọc/ }).click();
   await expect(page.getByLabel('Loại thông báo', { exact: true })).toHaveValue('BATTERY');
   await expect(page.locator('.mw-alert-row')).toHaveCount(3);
   await expect(page.getByRole('region', { name: 'Danh sách cảnh báo' }).getByRole('link', { name: 'Xem robot MAR-01', exact: true })).toHaveAttribute('href', `/admin/robots?tab=battery&robotId=${robotId}`);
@@ -99,6 +100,10 @@ try {
   await page.getByRole('button', { name: /Pin robot thấp/ }).click();
   const detail = page.getByRole('region', { name: 'Chi tiết cảnh báo', exact: true });
   await expect(detail.getByRole('link', { name: /Xem robot/ })).toHaveAttribute('href', `/admin/robots?tab=battery&robotId=${robotId}`);
+  await detail.getByRole('button', { name: 'Đóng chi tiết' }).click();
+  await expect(detail.getByRole('heading', { name: 'Chọn một cảnh báo' })).toBeVisible();
+  assert.equal(new URL(page.url()).searchParams.get('alertId'), null);
+  await expect(page.getByRole('button', { name: /Pin robot thấp/ })).toBeFocused();
   await page.getByRole('button', { name: 'Đặt lại', exact: true }).click();
   await expect(page.getByRole('button', { name: /Robot đã đến điểm giao/ })).toBeVisible();
   await page.getByRole('button', { name: /Pin robot thấp/ }).click();
@@ -145,6 +150,7 @@ try {
   await screenshot('analytics');
   await page.locator('.mw-breakdown').getByRole('button', { name: 'Giao thuốc →', exact: true }).click();
   await expect(page.getByRole('link', { name: job.jobCode })).toBeVisible();
+  await page.getByRole('button', { name: /^Bộ lọc/ }).click();
   await page.getByLabel('Trạng thái công việc', { exact: true }).selectOption('FAILED');
   await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Xuất CSV', exact: true }).click()]);
   let csv = reads.filter(row => row.path.endsWith('/jobs/export.csv')).at(-1).query;
@@ -158,7 +164,10 @@ try {
 
   await page.goto(`${base}/admin/audit-logs`);
   await expect(page.getByRole('table', { name: 'Nhật ký hoạt động hệ thống' })).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'WORKFLOW_PUBLISHED', exact: true }).first()).toBeVisible();
+  const publishAction = page.getByRole('cell', { name: /WORKFLOW_PUBLISHED/ }).first();
+  await expect(publishAction).toBeVisible();
+  await expect(publishAction).toContainText('Phát hành quy trình');
+  await page.getByRole('button', { name: /^Bộ lọc/ }).click();
   await expect(page.getByLabel('Người thực hiện', { exact: true }).getByRole('option', { name: 'other-admin', exact: true })).toHaveCount(1);
   await page.getByLabel('Người thực hiện', { exact: true }).selectOption(id(77));
   await page.getByRole('button', { name: 'Áp dụng bộ lọc', exact: true }).click();
@@ -178,6 +187,23 @@ try {
   await expect(page.getByText('Vị trí đối tượng (m)', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: /Mở nguồn bằng chứng/ })).toHaveCount(0);
   await screenshot('history');
+  const eventDetail = page.getByRole('region', { name: 'Chi tiết sự kiện', exact: true });
+  await eventDetail.getByRole('button', { name: 'Đóng chi tiết' }).click();
+  await expect(eventDetail.getByRole('heading', { name: 'Chọn một ghi nhận' })).toBeVisible();
+  detection.evidenceRef = `${base}/fixture-evidence.png`;
+  let imageRequests = 0;
+  await page.route(detection.evidenceRef, route => {
+    imageRequests++;
+    return route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64') });
+  });
+  await page.getByRole('button', { name: /Nghi ngờ té ngã/ }).click();
+  await expect(eventDetail.getByRole('link', { name: /Mở nguồn bằng chứng/ })).toHaveAttribute('href', detection.evidenceRef);
+  assert.equal(imageRequests, 0, 'opening an event never loads its image automatically');
+  await eventDetail.getByRole('button', { name: 'Xem ảnh' }).click();
+  await expect(eventDetail.getByRole('img')).toHaveJSProperty('naturalWidth', 1);
+  await eventDetail.getByRole('button', { name: 'Ẩn ảnh' }).click();
+  await expect(eventDetail.getByRole('img')).toHaveCount(0);
+  assert.equal(imageRequests, 1);
   for (const [route, name] of [['alerts', 'Cảnh báo'], ['analytics?tab=analytics', 'Phân tích vận hành'], ['audit-logs', 'Nhật ký kiểm toán'], ['history-replay', 'Lịch sử giám sát']]) {
     await page.goto(`${base}/admin/${route}`);
     await expect(page.locator('.mw-page').getByRole('heading', { name, exact: true })).toBeVisible();
@@ -197,6 +223,7 @@ try {
   const staffReadStart = reads.length;
   await page.goto(`${base}/admin/alerts`);
   await expect(page.locator('.mw-page').getByRole('heading', { name: 'Cảnh báo', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Các trang giám sát' })).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: 'Điều hướng quản trị' }).getByRole('button', { name: 'Nhật ký kiểm toán', exact: true })).toHaveCount(0);
   assert.ok(reads.slice(staffReadStart).filter(row => row.path === '/api/v1/alerts').every(row => row.query.size !== '1'), 'staff views do not read extra alerts only to build counters');
   assert.ok(reads.every(row => !/\/monitoring\/(crowd-density|heatmaps)(?:\/|$)/.test(row.path)), 'removed density views never request their APIs, including old tab URLs');
