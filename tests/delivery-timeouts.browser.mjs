@@ -133,12 +133,24 @@ try {
   await expect(receiver).toHaveValue('120');
   await expect(sos).toHaveValue('300');
 
+  await editor.getByRole('button', { name: 'Giảm 1 giây chờ người nhận' }).click();
+  await expect(receiver).toHaveValue('119');
+  await expect(editor.locator('.dt-preview')).toContainText('1 phút 59 giây');
+  await editor.getByRole('button', { name: 'Tăng 1 giây chờ người nhận' }).click();
+  await expect(receiver).toHaveValue('120');
+  await expect(review).toBeDisabled();
+
   await receiver.fill('0');
   await expect(review).toBeDisabled();
   await receiver.fill('90');
   await editor.getByRole('button', { name: 'Giao hàng quan trọng' }).click();
   await expect(receiver).toHaveValue('120');
   await expect(editor.getByText('Mỗi phiên quét khuôn mặt tối đa 120 giây.')).toBeVisible();
+  await receiver.fill('110');
+  await editor.getByRole('button', { name: 'Đặt lại', exact: true }).click();
+  await expect(receiver).toHaveValue('120');
+  await expect(review).toBeDisabled();
+  assert.equal(writes.length, 0);
   await editor.getByRole('button', { name: 'Giao hàng thường' }).click();
   await expect(receiver).toHaveValue('90');
   await sos.fill('240');
@@ -151,6 +163,7 @@ try {
   failValidate = true;
   await dialog.getByRole('button', { name: 'Áp dụng cho nhiệm vụ mới' }).click();
   await expect(page.locator('.mar-toast').filter({ hasText: 'Tạm thời chưa kiểm tra được bản nháp' })).toBeVisible();
+  await expect(dialog.locator('.dt-modal-note.dt-error')).toHaveText('Tạm thời chưa kiểm tra được bản nháp');
   assert.deepEqual(writes.map(write => write.path), [
     '/api/v1/admin/workflows/' + standardId + '/clone',
     '/api/v1/admin/workflows/draft-1/steps/draft-1-AUTH_RECEIVER',

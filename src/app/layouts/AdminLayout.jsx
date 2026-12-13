@@ -1,13 +1,14 @@
 import { AdminNotificationsProvider } from '../../features/monitoring/AdminNotifications.jsx';
 import AdminSidebar from './AdminSidebar.jsx';
 import AdminTopbar from './AdminTopbar.jsx';
+import './automationLayout.css';
 
 export default function AdminLayout({ screen, title, children }) {
-  const dispatch = screen === 'Workflow Dispatch';
-  return <AdminNotificationsProvider><div className={dispatch ? 'app wd-shell' : 'app'}>
+  const automation = screen === 'Workflow Dispatch' || screen === 'Delivery Timeouts';
+  return <AdminNotificationsProvider><div className={automation ? 'app automation-shell' : 'app'}>
     <AdminSidebar active={screen} />
     <main className="workspace">
-      {!dispatch && <AdminTopbar title={title} overview={screen === 'Dashboard'} />}
+      {!automation && <AdminTopbar title={title} overview={screen === 'Dashboard'} />}
       <div className="content">{children}</div>
     </main>
   </div></AdminNotificationsProvider>;
