@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import AdminNotificationLink from '../../app/layouts/AdminNotificationLink.jsx';
+import { Icon } from '../../shared/ui/WorkspaceControls.jsx';
 import { workflowApi } from '../../features/workflows/workflowApi.js';
 import { facilityApi, allFacilityPages } from '../../features/facility/facilityApi.js';
 import { API_BASE_URL } from '../../shared/api/client.js';
@@ -22,8 +23,9 @@ import DeleteStepDialog from './designer/DeleteStepDialog.jsx';
 import DeleteWorkflowDialog from './designer/DeleteWorkflowDialog.jsx';
 import ApplyQrDeliveryDialog from './designer/ApplyQrDeliveryDialog.jsx';
 import './designer/workflowDesigner.css';
+import './designer/workflowLibrary.css';
 
-const statuses = { DRAFT: 'Bản nháp', VALIDATED: 'Đã kiểm tra', PUBLISHED: 'Đã publish', ARCHIVED: 'Đã ngừng' };
+const statuses = { PUBLISHED: 'Đã xuất bản', DRAFT: 'Bản nháp', VALIDATED: 'Đã kiểm tra', ARCHIVED: 'Đã ngừng' };
 const actionFailureTitles = {
   'Lưu lên máy chủ': 'Không thể lưu quy trình',
   'Kiểm tra': 'Không thể kiểm tra quy trình',
@@ -39,6 +41,7 @@ export default function WorkflowDesignerPage({ sidebar }) {
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(''), busyRef = useRef(false);
   const [error, setError] = useState(''), [storageError, setStorageError] = useState('');
   const [search, setSearch] = useState(''), [statusFilter, setStatusFilter] = useState('');
+  const [libraryView, setLibraryView] = useState('list');
   const [selectedNode, setSelectedNode] = useState(null), [selectedEdge, setSelectedEdge] = useState(null);
   const [errors, setErrors] = useState([]), [preview, setPreview] = useState(false), [savedAt, setSavedAt] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -234,10 +237,10 @@ export default function WorkflowDesignerPage({ sidebar }) {
   function backToLibrary() { if (entry && !immutable && !persist(current.current)) return; ++openToken.current; assign(null); resetHistory(); setParams({}); reload(); }
   function convert() { const next = convertLocal(current.current.document); assign({ document: next, syncFingerprint: null }); resetHistory(); if (persist(current.current)) toast.success('Đã tạo bản sao dùng biến điểm đến'); }
   const library = [
-    ...drafts.map(d => ({ ...d.document.workflow, workflowId: d.document.workflow.workflowId ?? d.document.localId, localEntry: d, source: d.document.workflow.workflowId ? 'Máy chủ · có bản trên thiết bị' : 'Thiết bị', savedAt: d.savedAt })),
+    ...drafts.map(d => ({ ...d.document.workflow, workflowId: d.document.workflow.workflowId ?? d.document.localId, localEntry: d, source: d.document.workflow.workflowId ? 'Máy chủ' : 'Thiết bị', savedAt: d.savedAt })),
     ...remote.filter(w => !drafts.some(d => d.document.workflow.workflowId === w.workflowId)).map(w => ({ ...w, source: 'Máy chủ' })),
     ...legacy.map(d => ({ ...d.workflow, source: 'Tuần tra cục bộ' })),
-  ].filter(w => (!statusFilter || (w.status ?? 'DRAFT') === statusFilter) && `${w.workflowName} ${w.workflowCode}`.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi')));
+  ];
   function openLibraryWorkflow(workflow) {
     if (workflow.localEntry && !workflow.localEntry.document.workflow.workflowId) {
       assign(copy(workflow.localEntry));
@@ -252,14 +255,14 @@ export default function WorkflowDesignerPage({ sidebar }) {
   return (
     <div className="wfd-page">
       {sidebar}
-      <main className="wfd-main">
+      <main className={document ? 'wfd-main' : 'wfd-main wfd-library-page'}>
         <header className="wfd-page-header">
           <div>
-            <small>AUTOMATION STUDIO</small>
+            {document ? <small>AUTOMATION STUDIO</small> : (
+              <div className="wfl-path">Tự động hóa <Icon name="chevron" /> Thư viện</div>
+            )}
             <h1>{document ? document.workflow.workflowName : 'Thiết kế quy trình'}</h1>
-            <p>{document
-              ? `${document.workflow.workflowCode} · Phiên bản ${document.workflow.versionNo}`
-              : 'Ghép các hành động thành quy trình có thể sử dụng lại.'}</p>
+            {document && <p>{document.workflow.workflowCode} · Phiên bản {document.workflow.versionNo}</p>}
           </div>
           <div className="wfd-header-actions">
             {document ? (
@@ -273,8 +276,13 @@ export default function WorkflowDesignerPage({ sidebar }) {
               </>
             ) : (
               <>
-                <button disabled={loading || !!busy} onClick={() => { setError(''); reload(); }}>Tải lại</button>
-                <button className="primary" disabled={!!busy} onClick={createNew}>＋ Tạo quy trình</button>
+                <button type="button" className="wfl-refresh" aria-label="Tải lại" title="Tải lại" disabled={loading || !!busy}
+                  onClick={() => { setError(''); reload(); }}>
+                  <Icon name="refresh" /><span>Tải lại</span>
+                </button>
+                <button type="button" className="primary" aria-label="＋ Tạo quy trình" disabled={!!busy} onClick={createNew}>
+                  <Icon name="plus" /> Tạo quy trình
+                </button>
               </>
             )}
             <AdminNotificationLink />
@@ -355,6 +363,8 @@ export default function WorkflowDesignerPage({ sidebar }) {
         ) : (
           <WorkflowLibrary
             workflows={library}
+            view={libraryView}
+            onView={setLibraryView}
             statusLabels={statuses}
             search={search}
             statusFilter={statusFilter}

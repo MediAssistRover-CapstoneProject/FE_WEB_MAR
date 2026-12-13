@@ -41,6 +41,11 @@ await page.route('**/*', async route => {
   return json({ message: 'Unexpected write' }, 500);
 });
 const card = name => page.locator('.wfd-library-card').filter({ has: page.getByRole('heading', { name, exact: true }) });
+const more = row => row.getByRole('button', { name: /^Thao tác khác/ });
+async function requestServerDelete(row) {
+  await more(row).click();
+  await row.getByRole('button', { name: 'Xóa quy trình', exact: true }).click();
+}
 const dialog = page.getByRole('dialog');
 const draftValues = () => page.evaluate(() => {
   const key = Object.keys(localStorage).find(k => k.startsWith('mediassist.workflow-designer.v1:'));
@@ -58,14 +63,22 @@ try {
   });
   await page.reload();
   await expect(card('Local only')).toBeVisible();
+  // Device-only entries must never offer a server delete.
+  const localRow = card('Local only');
+  await more(localRow).click();
+  await expect(localRow.getByRole('button', { name: 'Xóa bản thiết bị' })).toBeVisible();
+  await expect(localRow.getByRole('button', { name: 'Xóa quy trình' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(more(localRow)).toHaveAttribute('aria-expanded', 'false');
   // Cancellation and Escape never send a request.
-  await card('Workflow VALIDATED').getByRole('button', { name: 'Xóa quy trình', exact: true }).click();
+  await requestServerDelete(card('Workflow VALIDATED'));
   await expect(dialog).toContainText('lịch sử nhiệm vụ');
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
+  await expect(more(card('Workflow VALIDATED'))).toBeFocused();
   assert.equal(writes.length, 0);
   // A server denial keeps both the remote definition and every device draft.
-  await card('Workflow PUBLISHED').first().getByRole('button', { name: 'Xóa quy trình', exact: true }).click();
+  await requestServerDelete(card('Workflow PUBLISHED').first());
   const before = await draftValues();
   for (const status of [409, 403, 500]) {
     failure = { status, message: status === 409 ? 'Workflow has active Jobs (QUEUED, ACCEPTED or RUNNING)' : `Delete failed ${status}` };
@@ -88,7 +101,7 @@ try {
   assert.equal((await draftValues()).filter(d => d.document.workflow.workflowId === 'PUBLISHED').length, 0);
   // All remote states expose permanent deletion, including drafts with a device copy.
   for (const status of ['DRAFT', 'VALIDATED', 'ARCHIVED']) {
-    await card(`Workflow ${status}`).getByRole('button', { name: 'Xóa quy trình', exact: true }).click();
+    await requestServerDelete(card(`Workflow ${status}`));
     await dialog.getByRole('button', { name: 'Xóa vĩnh viễn', exact: true }).click();
     await expect(card(`Workflow ${status}`)).toHaveCount(0);
   }

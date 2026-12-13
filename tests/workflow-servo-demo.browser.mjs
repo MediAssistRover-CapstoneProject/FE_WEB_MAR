@@ -23,6 +23,15 @@ try {
   await page.goto(base + '/workflow');
   const card = page.locator('.wfd-library-card').filter({ has: page.getByRole('heading', { name: SERVO_DEMO_NAME, exact: true }) });
   await expect(card).toHaveCount(1);
+  const search = page.getByLabel('Tìm workflow', { exact: true });
+  await search.fill('den a');
+  await expect(card).toBeVisible();
+  await page.getByRole('button', { name: /^Đã xuất bản/ }).click();
+  await expect(card).toHaveCount(0);
+  await page.getByRole('button', { name: 'Xóa bộ lọc' }).click();
+  await expect(search).toHaveValue('');
+  await page.getByRole('button', { name: 'Dạng lưới' }).click();
+  await expect(page.getByRole('button', { name: 'Dạng lưới' })).toHaveAttribute('aria-pressed', 'true');
   await card.getByRole('button', { name: 'Mở quy trình', exact: true }).click();
   await expect(page.locator('.wfd-node-top small', { hasText: /^(MOVE|WAIT|CONTROL_HARDWARE)$/ })).toHaveCount(5);
   await expect(page.locator('.wfd-node-top small', { hasText: /^(AUTHENTICATE|CHECK_CONDITION|INTERACT)$/ })).toHaveCount(0);
