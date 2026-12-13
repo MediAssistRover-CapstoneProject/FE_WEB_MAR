@@ -327,7 +327,7 @@ async function verifyNamedPresets(library) {
   const detailBounds = await detailPanel.boundingBox();
   const libraryBounds = await library.boundingBox();
   const canvas = detailPanel.locator('.pt-map-canvas');
-  assert.ok(detailBounds.x + detailBounds.width <= libraryBounds.x, 'The selected route leads the desktop workspace');
+  assert.ok(libraryBounds.x + libraryBounds.width <= detailBounds.x, 'The route picker is left of the map on desktop');
   assert.ok((await simulate.boundingBox()).y < (await canvas.boundingBox()).y, 'Playback controls are above the map');
   await expect(playback.getByRole('button', { name: 'Về đầu' })).toHaveCount(0);
   await expect(detailPanel.locator('.pt-map-help')).toBeHidden();
@@ -953,7 +953,13 @@ try {
 
   metadataUnavailable = true; omitTemplateSummaries = true;
   await page.goto(`${base}/admin/patrol?workflowId=${workflowId}`);
-  await expect(page.getByLabel('Lọc tuyến theo bản đồ')).toBeDisabled();
+  const activeMap = page.getByRole('combobox', { name: 'Bản đồ tuần tra', exact: true });
+  await expect(activeMap).toHaveValue(mapId);
+  // When the metadata service fails, published workflows with unknown maps
+  // must remain discoverable even after selecting a different active map.
+  await activeMap.selectOption(id(81));
+  await expect(page.locator('.pt-route-list')).toContainText(workflow.workflowName);
+  await activeMap.selectOption(mapId);
   await expect(page.locator('.pt-route-detail')).toContainText(workflow.workflowName);
   await expect(page.getByRole('button', { name: 'Lập lịch tuyến' })).toBeEnabled();
   await expect(page.locator('.pt-route-list').getByRole('button', { name: /Tuần tra 3 điểm/ })).toHaveCount(1);
@@ -1014,7 +1020,7 @@ try {
   await expect(page).toHaveURL(new RegExp(`workflowId=${savedRoutes[0].workflow.workflowId}`));
   assert.deepEqual(writes.slice(writesBeforeEmpty).map(write => write.path), ['/api/v1/admin/patrol-workflows']);
 
-  await library.getByLabel('Lọc tuyến theo bản đồ').selectOption(id(81));
+  await activeMap.selectOption(id(81));
   await expect(library).toContainText('Không có tuyến phù hợp');
   await expect(page.locator('.pt-route-detail, .pt-dispatch')).toHaveCount(0);
   await library.getByRole('button', { name: 'Xóa bộ lọc' }).click();

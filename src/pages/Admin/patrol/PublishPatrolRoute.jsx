@@ -1,13 +1,14 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { patrolApi } from '../../../features/patrol/patrolApi.js';
+import { fillPatrolDraftMap, preferredPatrolMap } from '../../../features/patrol/patrolMapSelection.js';
 import { endpointAvailable, patrolDraftErrors, patrolTemplateErrors, patrolTemplateInputs, SENSING_OPTIONS } from '../../../features/patrol/patrolModel.js';
 import { Button, Icon, Modal } from '../../../shared/ui/WorkspaceControls.jsx';
 import { toast } from '../../../shared/notifications/toast.js';
 import { API_BASE_URL } from '../../../shared/api/client.js';
 import { getSession } from '../../../shared/session/session.js';
 import NamedPatrolFields from './NamedPatrolFields.jsx';
-import { newPatrolPoint, resizePatrolPoints } from './PatrolItineraryFields.jsx';
+import { newPatrolPoint, PatrolMapField, resizePatrolPoints } from './PatrolItineraryFields.jsx';
 import './patrolComposer.css';
 import PatrolMapPreview from './PatrolMapPreview.jsx';
 
@@ -21,32 +22,39 @@ export function readPendingPatrolRoute(key) {
   } catch { return null; }
 }
 
-export default function PublishPatrolRoute({ catalog, onClose, onCreated,
+export default function PublishPatrolRoute({ catalog, preferredMapId, onClose, onCreated,
   publishStorageKey = `mediassist.patrol.route-save.v1:${API_BASE_URL}:${getSession()?.account?.accountId}`,
 }) {
   const [type, setType] = useState('named');
   const [attempt, setAttempt] = useState(() => readPendingPatrolRoute(publishStorageKey));
-  const maps = catalog.maps.filter(map => map.status === 'ACTIVE');
+  const defaultMapId = preferredPatrolMap(catalog.maps, { selectedId: preferredMapId })?.mapId || '';
   const [named, setNamed] = useState(() => {
     const inputs = attempt?.body.inputs;
     return {
-      name: attempt?.body.name || '', mapId: inputs?.map_id || maps[0]?.mapId || '',
+      name: attempt?.body.name || '', mapId: inputs?.map_id || defaultMapId,
       checkpointCount: inputs?.checkpoints.length ?? 3,
       checkpoints: inputs?.checkpoints.map(newPatrolPoint) ?? resizePatrolPoints([], 3),
       repeatCount: inputs?.patrol_repeat_count ?? 1, maxSpeedMps: inputs?.max_speed_mps ?? .25,
     };
   });
   const [draft, setDraft] = useState(() => ({
-    name: '', mapId: maps[0]?.mapId || '',
+    name: '', mapId: defaultMapId,
     checkpoints: [newPoint()], repeatCount: 3, maxSpeedMps: .25, moveTimeoutSec: 60, sensingWindowSec: 12,
   }));
   const [errors, setErrors] = useState([]), [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false);
   const lock = useRef(false);
   const frozen = busy || uncertain || !!attempt;
+  useEffect(() => {
+    if (!defaultMapId || frozen) return;
+    setNamed(previous => fillPatrolDraftMap(previous, catalog.maps, defaultMapId));
+    setDraft(previous => fillPatrolDraftMap(previous, catalog.maps, defaultMapId));
+  }, [catalog.maps, defaultMapId, frozen]);
   const endpoints = catalog.endpoints.filter(point => endpointAvailable(point, draft.mapId));
   const zones = catalog.zones.filter(zone => zone.mapId === draft.mapId && zone.active);
   const map = catalog.maps.find(item => item.mapId === draft.mapId);
-  const points = draft.checkpoints.map(point => endpoints.find(item => item.endpointId === point.endpointId)).filter(Boolean);
+  const points = draft.checkpoints.map(point => endpoints.find(item => item.endpointId === point.endpointId));
+  const canPick = !frozen && map?.status === 'ACTIVE' && (draft.checkpoints.length < 5 || draft.checkpoints.some(point => !point.endpointId));
+  const namedActive = catalog.maps.some(item => item.mapId === named.mapId && item.status === 'ACTIVE');
   const minWindow = draft.checkpoints.some(point => point.sensingType === 'PATROL_FALL') ? 3 : 1;
 
   function change(patch) {
@@ -62,7 +70,7 @@ export default function PublishPatrolRoute({ catalog, onClose, onCreated,
     change({ checkpoints });
   }
   function chooseEndpoint(endpoint) {
-    if (frozen) return;
+    if (!canPick) return;
     const empty = draft.checkpoints.find(point => !point.endpointId);
     if (empty) changePoint(empty.key, { endpointId: endpoint.endpointId });
     else if (draft.checkpoints.length < 5) change({ checkpoints: [...draft.checkpoints, { ...newPoint(), endpointId: endpoint.endpointId }] });
@@ -137,21 +145,17 @@ export default function PublishPatrolRoute({ catalog, onClose, onCreated,
           <label><input type="radio" name="route-kind" checked={type === 'named'} onChange={() => { setType('named'); setErrors([]); }}/> Tuyến theo mẫu</label>
           <label><input type="radio" name="route-kind" checked={type === 'fixed'} onChange={() => { setType('fixed'); setErrors([]); }}/> Quan sát nâng cao</label>
         </fieldset>
-        {type === 'named' ? <NamedPatrolFields catalog={catalog} draft={named} onChange={changeNamed} disabled={frozen}/> : !maps.length ? <p className="pt-notice">Cần một bản đồ đang hoạt động để tạo tuyến cố định. <Link to="/admin/map">Mở trang Bản đồ</Link></p> : <>
-          <div className="pt-form-grid">
-            <label className="pt-field">Tên tuyến
-              <input autoFocus required maxLength={160} value={draft.name} onChange={event => change({ name: event.target.value })} disabled={frozen}/>
-            </label>
-            <label className="pt-field">Bản đồ
-              <select required value={draft.mapId} disabled={frozen} onChange={event => change({ mapId: event.target.value, checkpoints: [newPoint()] })}>
-                <option value="">Chọn bản đồ đang hoạt động</option>
-                {maps.map(item => <option key={item.mapId} value={item.mapId}>{item.mapName}</option>)}
-              </select>
-            </label>
-          </div>
+        {type === 'named' ? <NamedPatrolFields catalog={catalog} draft={named} onChange={changeNamed} disabled={frozen}/> : <>
+          <PatrolMapField catalog={catalog} value={draft.mapId} checkpoints={draft.checkpoints} disabled={frozen}
+            onChange={mapId => change({ mapId, checkpoints: draft.checkpoints.map(point => ({ ...point, endpointId: '', zoneId: '' })) })}/>
+          <label className="pt-field">Tên tuyến
+            <input autoFocus required maxLength={160} value={draft.name} onChange={event => change({ name: event.target.value })} disabled={frozen}/>
+          </label>
+          {map?.status === 'ACTIVE' && <>
           <div className="pt-create-map">
-            <PatrolMapPreview map={map} points={points} zones={zones} availableEndpoints={endpoints} onEndpoint={frozen ? undefined : chooseEndpoint}/>
-            <p className="pt-muted">Chọn điểm trên bản đồ hoặc trong danh sách bên dưới.</p>
+            <PatrolMapPreview map={map} points={points} zones={zones} availableEndpoints={endpoints} onEndpoint={canPick ? chooseEndpoint : undefined}
+              simulationId={points.length > 1 && points.every(Boolean) ? map.mapId : undefined}/>
+            {canPick && <p className="pt-muted">Chọn điểm trực tiếp trên bản đồ hoặc trong danh sách bên dưới.</p>}
           </div>
           <div className="pt-section-label"><h4>Thứ tự các điểm</h4><span>{draft.checkpoints.length}/5 điểm</span></div>
           <ol className="pt-draft-points">{draft.checkpoints.map((point, index) => <li key={point.key}>
@@ -186,7 +190,7 @@ export default function PublishPatrolRoute({ catalog, onClose, onCreated,
           </li>)}</ol>
           <Button icon="plus" disabled={frozen || draft.checkpoints.length >= 5 || !endpoints.length}
             onClick={() => change({ checkpoints: [...draft.checkpoints, newPoint()] })}>Thêm điểm đến</Button>
-          {!endpoints.length && <p className="pt-notice">Bản đồ này chưa có điểm đến khả dụng. <Link to="/admin/map">Mở trang Bản đồ để thêm điểm.</Link></p>}
+          {!catalog.endpointsFailed && !endpoints.length && <p className="pt-notice">Bản đồ này chưa có điểm đến khả dụng. <Link to="/admin/map">Mở trang Bản đồ để thêm điểm.</Link></p>}
           <div className="pt-form-grid pt-form-grid-three">
             <label className="pt-field">Chế độ lặp
               <select value={draft.repeatCount === 0 ? 'continuous' : 'finite'} disabled={frozen} onChange={event => change({ repeatCount: event.target.value === 'continuous' ? 0 : 3 })}>
@@ -203,6 +207,7 @@ export default function PublishPatrolRoute({ catalog, onClose, onCreated,
               <input type="number" min={minWindow} max="30" required disabled={frozen} value={draft.sensingWindowSec} onChange={event => change({ sensingWindowSec: numberValue(event.target.value) })}/>
             </label>
           </div>
+          </>}
         </>}
         {attempt && <p className="pt-notice" role="status">Lượt lưu đang chờ xác nhận. Kiểm tra lại để nhận kết quả cho cùng tuyến.</p>}
         {uncertain && <p className="pt-notice" role="status">Kiểm tra danh sách tuyến đã phát hành trước khi gửi lại.</p>}
@@ -210,7 +215,7 @@ export default function PublishPatrolRoute({ catalog, onClose, onCreated,
       </div>
       <footer className="pt-dialog-footer">
         <Button disabled={busy} onClick={onClose}>{uncertain ? 'Đóng và tải lại danh sách' : 'Để sau'}</Button>
-        <Button type="submit" tone="primary" disabled={busy || uncertain || (type === 'fixed' ? !endpoints.length : !attempt && !maps.length)}>{busy ? 'Đang lưu…' : publishLabel}</Button>
+        <Button type="submit" tone="primary" disabled={busy || uncertain || (type === 'fixed' ? map?.status !== 'ACTIVE' || !endpoints.length : !attempt && !namedActive)}>{busy ? 'Đang lưu…' : publishLabel}</Button>
       </footer>
     </form>
   </Modal>;

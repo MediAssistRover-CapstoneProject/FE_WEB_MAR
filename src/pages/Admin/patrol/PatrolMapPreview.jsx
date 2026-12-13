@@ -70,7 +70,7 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
     };
     load(); window.addEventListener('focus', load); document.addEventListener('visibilitychange', load);
     return () => { controller.abort(); clearTimeout(timer); window.removeEventListener('focus', load); document.removeEventListener('visibilitychange', load); };
-  }, [mapId, revision]);
+  }, [mapId, map?.assetHash, map?.versionNo, revision]);
 
   const current = asset?.mapId === mapId ? asset : null;
   const published = matchingPresentation(presentation, current?.metadata);
@@ -78,7 +78,7 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
   const activeZones = zones.filter(zone => zone.mapId === mapId && zone.active === true)
     .map(zone => ({ zone, polygon: polygonPoints(zone.polygonJson) }))
     .filter(({ polygon }) => polygon.length >= 3);
-  const pathInput = points.length > 1 ? JSON.stringify({
+  const pathInput = points.some((point, index) => index > 0 && visible(point) && visible(points[index - 1])) ? JSON.stringify({
     stops: points.map(point => visible(point) ? [point.xM, point.yM] : null),
     keepOut: activeZones.filter(({ zone }) => zone.zoneType === 'KEEP_OUT').map(({ polygon }) => polygon),
   }) : null;
@@ -157,7 +157,8 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
   };
   const route = points.map((point, index) => ({ ...point, routeNumber: index + 1 }));
   const missingCount = points.filter(point => point && !visible(point)).length;
-  const unreachable = paths.flatMap((path, index) => path ? [] : [`${index + 1} → ${index + 2}`]);
+  const unreachable = paths.flatMap((path, index) => !path && visible(points[index]) && visible(points[index + 1])
+    ? [`${index + 1} → ${index + 2}`] : []);
   const routeIds = new Set(route.map(point => point.endpointId));
   const otherEndpoints = availableEndpoints.filter(point => point.active === true && visible(point) && !routeIds.has(point.endpointId));
   const select = (event, point) => {
@@ -184,10 +185,10 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
                 strokeLinecap="round" strokeLinejoin="round" />}
             </g>;
           })}
-          {otherEndpoints.map(point => <g key={point.endpointId} transform={`translate(${point.xM} ${-point.yM})`} role={onEndpoint ? 'button' : undefined} tabIndex={onEndpoint ? 0 : undefined} aria-label={`Thêm ${label(point)} vào tuyến`} onClick={event => select(event, point)} onKeyDown={event => select(event, point)} className={onEndpoint ? 'pt-map-point-button' : undefined}>
-            <circle r={Math.max(pointRadius, unit * 8)} fill="transparent" />
-            <circle className="pt-map-point-disc" r={pointRadius} fill="#fff" stroke="#8297b6" strokeWidth={1.8} vectorEffect="non-scaling-stroke" />
-            <circle r={pointRadius * .3} fill="#8297b6" /><title>{label(point)}</title>
+          {otherEndpoints.map(point => <g key={point.endpointId} transform={`translate(${point.xM} ${-point.yM})`} role={onEndpoint ? 'button' : 'img'} tabIndex={onEndpoint ? 0 : undefined} aria-label={onEndpoint ? `Thêm ${label(point)} vào tuyến` : label(point)} onClick={event => select(event, point)} onKeyDown={event => select(event, point)} className={onEndpoint ? 'pt-map-point-button' : undefined}>
+            <circle className="pt-map-point-disc" r={Math.max(pointRadius, unit * 10)} fill="transparent" vectorEffect="non-scaling-stroke" />
+            {!published && <circle r={pointRadius} fill="#2563eb" stroke="#fff" strokeWidth={1.8} vectorEffect="non-scaling-stroke" />}
+            <title>{label(point)}</title>
           </g>)}
   </> : null;
   const routeMarkers = current?.loaded ? <>
@@ -232,6 +233,7 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
     </div>
     <div className="pt-map-canvas" data-map-view={published ? 'published' : 'original'}>
       {geometry && published && <MapPresentationCanvas source={published.source} document={published.document} preview labelsAboveOverlays
+        endpoints={current.loaded ? otherEndpoints : []}
         afterLabels={<g transform={presentationTransform}>{routeMarkers}</g>}
         imageUrl={current.url} svgRef={svgRef}
         className={`pt-map-svg ${zoom > 1 ? 'pt-map-can-pan' : ''}`} role="group" tabIndex={0}
@@ -253,7 +255,7 @@ export default function PatrolMapPreview({ map, points = [], zones = [], onEndpo
     </div>
     <div className="pt-map-footer">
       <div className="pt-map-legends">
-        <span className="pt-map-legend">{paths.some(Boolean) ? <><i />{simulationId ? 'Tuyến dự kiến' : 'Lộ trình mô phỏng'}</> : 'Điểm tuần tra'}</span>
+        <span className="pt-map-legend">{paths.some(Boolean) ? <><i />{simulationId ? 'Tuyến dự kiến' : 'Lộ trình mô phỏng'}</> : !points.length && !onEndpoint ? 'Điểm đến khả dụng' : 'Điểm tuần tra'}</span>
         {simulationFrame && <span className="pt-map-legend pt-map-legend-travelled"><i />Đoạn đã đi</span>}
       </div>
       {!simulationId && imageUrl && pathInput && !currentPath && <span role="status">Đang tính lộ trình…</span>}

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPatrolJob, patrolApi, patrolDispatchApi } from '../../../features/patrol/patrolApi.js';
+import { fillPatrolDraftMap, preferredPatrolMap } from '../../../features/patrol/patrolMapSelection.js';
 import { toast } from '../../../shared/notifications/toast.js';
 import { isPatrolPriority, patrolTemplateReadiness, patrolTemplateErrors, patrolTemplateInputs } from '../../../features/patrol/patrolModel.js';
 import { resumeDispatch } from '../../../features/workflows/dispatchModel.js';
 import { Button, Modal } from '../../../shared/ui/WorkspaceControls.jsx';
 import PatrolCheckpointEditor from './PatrolCheckpointEditor.jsx';
-import { newPatrolPoint, PatrolMapField, PatrolMotionFields, resizePatrolPoints } from './PatrolItineraryFields.jsx';
+import { confirmPatrolMapChange, newPatrolPoint, PatrolMapField, PatrolMotionFields, resizePatrolPoints } from './PatrolItineraryFields.jsx';
 import PatrolRunFields from './PatrolRunFields.jsx';
 import './patrolComposer.css';
 
@@ -19,7 +20,7 @@ export function readPatrolRun(key) {
 }
 
 export default function CreatePatrolRoute({
-  catalog, fixedRoute, savedRoute, templateId, initialCount, initialTiming = 'NOW', initialRobotId = '',
+  catalog, preferredMapId, mapChosen, fixedRoute, savedRoute, templateId, initialCount, initialTiming = 'NOW', initialRobotId = '',
   onClose, onCreated, storageKey = 'mediassist.patrol.template-run.v1',
 }) {
   const [attempt, setAttempt] = useState(() => readPatrolRun(storageKey));
@@ -35,10 +36,11 @@ export default function CreatePatrolRoute({
     const count = inputs?.checkpoints?.length ?? initialCount ?? templates.find(item => templateId && item.workflowId === templateId)?.checkpointCount
       ?? templates.find(item => item.available && item.workflowId)?.checkpointCount ?? templates[0]?.checkpointCount ?? 0;
     const previous = attempt?.draft;
-    const defaultRobot = catalog.robots.find(robot => robot.robotCode?.trim().toLowerCase() === 'mar-v1');
+    const defaultRobot = catalog.robots.find(robot => initialRobotId ? robot.robotId === initialRobotId : robot.robotCode?.trim().toLowerCase() === 'mar-v1');
+    const preferred = preferredPatrolMap(catalog.maps, { selectedId: preferredMapId, robotMapId: defaultRobot?.currentMapId });
     const startsAt = vietnamClock(attempt?.body?.startsAt ? Date.parse(attempt.body.startsAt) : Date.now() + 3600000);
     return {
-      mapId: inputs?.map_id || fixedRoute?.mapId || catalog.maps.find(map => map.status === 'ACTIVE')?.mapId || '',
+      mapId: inputs?.map_id || fixedRoute?.mapId || preferred?.mapId || '',
       checkpointCount: count, checkpoints: inputs?.checkpoints?.map(newPatrolPoint) ?? resizePatrolPoints([], count),
       repeatCount: inputs?.patrol_repeat_count ?? 1, maxSpeedMps: inputs?.max_speed_mps ?? .25, timing: fixedRoute ? 'ONCE' : initialTiming,
       intervalSec: 3600, cronExpression: '0 0 8 * * *',
@@ -56,6 +58,7 @@ export default function CreatePatrolRoute({
   const [snapshot, setSnapshot] = useState(null), [snapshotError, setSnapshotError] = useState(''), [now, setNow] = useState(Date.now);
   const [preparationUncertain, setPreparationUncertain] = useState(false);
   const lock = useRef(false), pending = useRef(attempt);
+  const manualMap = useRef(!!mapChosen);
   const save = value => {
     if (value) sessionStorage.setItem(storageKey, JSON.stringify(value));
     else sessionStorage.removeItem(storageKey);
@@ -72,9 +75,12 @@ export default function CreatePatrolRoute({
   const workflowId = attempt?.workflowId || sourceRoute?.workflowId || fixedRoute?.workflow.workflowId || selectedId;
   const workflowName = sourceRoute?.name || fixedRoute?.workflow.workflowName || `Tuần tra ${draft.checkpointCount} điểm`;
   const map = catalog.maps.find(item => item.mapId === draft.mapId);
+  const activeMap = map?.status === 'ACTIVE';
   const robot = catalog.robots.find(item => item.robotId === draft.robotId);
   const defaultScheduleName = [workflowName, map?.mapName].filter(Boolean).join(' · ').slice(0, 160);
-  const configurationErrors = fixedRoute ? fixedRoute.issues : patrolTemplateErrors(draft, catalog);
+  const configurationErrors = fixedRoute
+    ? [...fixedRoute.issues, ...(!activeMap ? ['Bản đồ của tuyến không còn hoạt động.'] : [])]
+    : patrolTemplateErrors(draft, catalog);
   const immediate = draft.timing === 'NOW';
   const startsAtMs = vietnamInstant(draft.startsAt);
   const endsAtMs = vietnamInstant(draft.endsAt);
@@ -87,6 +93,26 @@ export default function CreatePatrolRoute({
   const currentSnapshot = draft.robotId && snapshot?.robot?.robotId === draft.robotId ? snapshot : null;
   const readiness = patrolTemplateReadiness(robot, currentSnapshot, draft.mapId, now);
   const reasons = [...new Set([...readiness.reasons, ...(snapshotError ? [snapshotError] : [])])];
+
+  useEffect(() => {
+    if (sourceRoute || fixedRoute || frozen) return;
+    setDraft(previous => fillPatrolDraftMap(previous, catalog.maps, preferredMapId));
+  }, [sourceRoute, fixedRoute, frozen, catalog.maps, preferredMapId]);
+
+  // Only a user action may clear checkpoints. Background robot updates must
+  // never move an itinerary to another map while the operator is editing it.
+  async function changeRun(patch) {
+    if (patch.robotId && !sourceRoute && !fixedRoute && !manualMap.current) {
+      const nextRobot = catalog.robots.find(item => item.robotId === patch.robotId);
+      const next = preferredPatrolMap(catalog.maps, { robotMapId: nextRobot?.currentMapId });
+      if (next && next.mapId === nextRobot?.currentMapId && next.mapId !== draft.mapId) {
+        if (!await confirmPatrolMapChange(draft.checkpoints, next.mapName || next.mapCode)) return;
+        change({ ...patch, mapId: next.mapId, checkpoints: resizePatrolPoints([], draft.checkpointCount) });
+        return;
+      }
+    }
+    change(patch);
+  }
 
   function changeStart(startsAt) {
     const nextStart = vietnamInstant(startsAt);
@@ -231,7 +257,12 @@ export default function CreatePatrolRoute({
         {!fixedRoute && <section className="pt-composer-section">
           <h4>{sourceRoute ? 'Tuyến đã lưu' : 'Mẫu và bản đồ'}</h4>
           <div className="pt-form-grid">
-            {sourceRoute ? <label className="pt-field">Số điểm mỗi vòng<input readOnly value={draft.checkpointCount}/></label> : <label className="pt-field">Mẫu tuần tra
+            <PatrolMapField catalog={catalog} value={draft.mapId} checkpoints={draft.checkpoints} disabled={frozen || !!sourceRoute || !canConfigure}
+              onChange={mapId => {
+                manualMap.current = true;
+                change({ mapId, checkpoints: resizePatrolPoints([], draft.checkpointCount) });
+              }}/>
+            {sourceRoute ? <label className="pt-field pt-field-full">Số điểm mỗi vòng<input readOnly value={draft.checkpointCount}/></label> : <label className="pt-field pt-field-full">Mẫu tuần tra
               <select required value={draft.checkpointCount || ''} disabled={frozen || !templates.length || preparationUncertain}
                 onChange={event => selectTemplate(Number(event.target.value))}>
                 {!slot && <option value={draft.checkpointCount || ''}>{draft.checkpointCount ? `Mẫu ${draft.checkpointCount} điểm` : 'Chưa có mẫu tuần tra'}</option>}
@@ -240,8 +271,6 @@ export default function CreatePatrolRoute({
                 </option>)}
               </select>
             </label>}
-            <PatrolMapField maps={catalog.maps} value={draft.mapId} disabled={frozen || !!sourceRoute || !canConfigure}
-              onChange={mapId => change({ mapId, checkpoints: resizePatrolPoints([], draft.checkpointCount) })}/>
           </div>
           {!sourceRoute && !slot && !workflowId && <p className="pt-notice">{catalog.templateError || 'Máy chủ chưa cung cấp mẫu tuần tra.'}</p>}
           {!sourceRoute && slot && !workflowId && <div className="pt-composer-prepare">
@@ -252,12 +281,12 @@ export default function CreatePatrolRoute({
           </div>}
         </section>}
         {!fixedRoute && canConfigure && <>
-          <PatrolCheckpointEditor catalog={catalog} map={map} checkpoints={draft.checkpoints} disabled={frozen || !!sourceRoute}
+          <PatrolCheckpointEditor catalog={catalog} map={map} checkpoints={draft.checkpoints} disabled={frozen || !!sourceRoute || !activeMap}
             onChange={checkpoints => change({ checkpoints })} snapshot={immediate ? currentSnapshot : null} robotName={robot?.robotName || robot?.robotCode}/>
           <PatrolMotionFields draft={draft} onChange={change} disabled={frozen || !!sourceRoute}/>
         </>}
-        {fixedRoute && <dl className="pt-review-list"><div><dt>Bản đồ</dt><dd>{map?.mapName || draft.mapId}</dd></div></dl>}
-        {canConfigure && <PatrolRunFields draft={draft} onChange={change} robots={catalog.robots} disabled={frozen} fixedRoute={fixedRoute}
+        {fixedRoute && <PatrolMapField catalog={catalog} value={draft.mapId} disabled/>}
+        {canConfigure && <PatrolRunFields draft={draft} onChange={changeRun} robots={catalog.robots} disabled={frozen} fixedRoute={fixedRoute}
           pending={attempt} snapshot={currentSnapshot} reasons={reasons} defaultName={defaultScheduleName} timezone={attempt?.body?.timezone || patrolTimeZone}
           earliestStart={earliestStart} startTimeError={startTimeError} onStartChange={changeStart}
           earliestEnd={earliestEnd} endTimeError={endTimeError}/>}
@@ -267,7 +296,7 @@ export default function CreatePatrolRoute({
       <footer className="pt-dialog-footer">
         <Button disabled={busy} onClick={onClose}>Đóng</Button>
         <Button type="submit" tone="primary" icon={immediate ? 'play' : 'clock'}
-          disabled={busy || !workflowId || (!attempt && (immediate ? reasons.length > 0 : !!(startTimeError || endTimeError)))}>
+          disabled={busy || !workflowId || (!attempt && (!activeMap || (immediate ? reasons.length > 0 : !!(startTimeError || endTimeError))))}>
           {busy ? 'Đang xử lý…' : attempt ? 'Kiểm tra lượt gửi' : immediate ? 'Tạo nhiệm vụ tuần tra' : draft.activateAfterSave ? 'Tạo & kích hoạt lịch' : 'Lưu lịch tạm dừng'}
         </Button>
       </footer>

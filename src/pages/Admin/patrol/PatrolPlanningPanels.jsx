@@ -21,15 +21,15 @@ function templateSizes(workflow, count) {
 
 const inactiveStatuses = { DRAFT: 'Bản nháp', VALIDATED: 'Đã kiểm tra', PUBLISHED: 'Ngừng nhận việc' };
 
-export function RouteLibrary({ catalog, loading, error, entries, selected, selectRoute, mapFilter, changeMap, search, setSearch, clearFilters, writable, preparing, onRefresh, onCreate }) {
+export function RouteLibrary({ catalog, loading, error, entries, selected, selectRoute, hasOtherMaps, showingAll, toggleMaps, search, setSearch, clearFilters, writable, preparing, onRefresh, onCreate }) {
   const readyCount = catalog.published.length + catalog.savedRoutes.length;
   const publishedIds = new Set(catalog.published.map(item => item.workflowId));
   const inactive = catalog.workflows.filter(item => !publishedIds.has(item.workflowId) && !item.archivedAt && inactiveStatuses[item.status]);
-  const create = writable && <Button icon="plus" tone="primary" aria-label="Tạo tuyến tuần tra" title="Tạo tuyến tuần tra" disabled={preparing} onClick={onCreate}>Tạo tuyến tuần tra</Button>;
+  const create = writable && <Button icon="plus" tone="primary" aria-label="Tạo tuyến tuần tra" title="Tạo tuyến tuần tra" disabled={preparing} onClick={onCreate}>{readyCount ? 'Tạo tuyến' : 'Tạo tuyến tuần tra'}</Button>;
   const loadingFirst = loading && !readyCount && !inactive.length;
   return <section className="pt-card pt-library pt-route-library" aria-labelledby="pt-library-title" aria-busy={loading}>
     <div className="pt-index-heading">
-      <div><h3 id="pt-library-title">Thư viện tuyến tuần tra</h3>{readyCount > 0 && <span className="pt-index-count" aria-label={`${readyCount} tuyến`}>{readyCount}</span>}</div>
+      <div><h3 id="pt-library-title" aria-label="Thư viện tuyến tuần tra">Thư viện tuyến</h3>{readyCount > 0 && <span className="pt-index-count" aria-label={`${entries.length} tuyến`}>{entries.length}</span>}</div>
       {(readyCount > 0 || !!error) && create}
     </div>
     {error && <div className="pt-library-message" role="alert"><span>{error}</span> <Button icon="refresh" onClick={onRefresh}>Thử lại</Button></div>}
@@ -38,9 +38,9 @@ export function RouteLibrary({ catalog, loading, error, entries, selected, selec
         {readyCount > 0 ? <>
           <div className="pt-index-filters">
             <label className="pt-index-search"><Icon name="search"/><input type="search" aria-label="Tìm tuyến tuần tra" placeholder="Tìm tên hoặc mã tuyến" value={search} onChange={event => setSearch(event.target.value)}/></label>
-            <label className="pt-index-map"><Icon name="map"/><select aria-label="Lọc tuyến theo bản đồ" disabled={catalog.metadataMissing && !catalog.savedRoutes.length} value={mapFilter} onChange={event => changeMap(event.target.value)}>
-              <option value="">Tất cả bản đồ</option>{catalog.maps.map(map => <option key={map.mapId} value={map.mapId}>{map.mapName}{map.status !== 'ACTIVE' ? ' · Chưa kích hoạt' : ''}</option>)}
-            </select></label>
+            {hasOtherMaps && <button className="pt-area-all" type="button" onClick={toggleMaps}>
+              {showingAll ? 'Chỉ hiện tuyến của bản đồ đang chọn' : 'Xem tất cả tuyến'}
+            </button>}
           </div>
           {entries.length ? <div className="pt-route-list">{entries.map(entry => {
             const { workflow, saved, name, mapId } = entry;
@@ -51,14 +51,15 @@ export function RouteLibrary({ catalog, loading, error, entries, selected, selec
               aria-pressed={active} onClick={() => selectRoute(entry)}>
               <span className="pt-route-symbol"><Icon name={count ? 'loop' : 'route'}/></span>
               <span className="pt-route-card-copy"><strong>{name}</strong>
-                <span>{saved && `${saved.inputs.checkpoints.length} điểm · `}{count ? `Mẫu ${templateSizes(workflow, count)} điểm · Chọn bản đồ khi chạy` : map?.mapName || 'Xem bản đồ trong chi tiết tuyến'}</span>
+                <span>{saved && `${saved.inputs.checkpoints.length} điểm · `}{count ? `Mẫu ${templateSizes(workflow, count)} điểm` : map?.mapName || 'Xem bản đồ trong chi tiết tuyến'}</span>
+                {!count && map && map.status !== 'ACTIVE' && <small className="pt-area-inactive">Bản đồ chưa kích hoạt</small>}
                 {workflow?.workflowCode && <small>{workflow.workflowCode}</small>}
               </span>
               <span className="pt-route-indicator"><Icon name={active ? 'check' : 'chevron'}/></span>
             </button>;
           })}</div> : <Empty icon="search" title="Không có tuyến phù hợp" action={<Button onClick={clearFilters}>Xóa bộ lọc</Button>}>Thử đổi bản đồ hoặc từ khóa tìm kiếm.</Empty>}
         </> : !error && <div className="pt-library-message"><Empty title={inactive.length || catalog.metadataMissing ? 'Chưa có tuyến đã phát hành' : 'Chưa có tuyến tuần tra'} action={create}>
-          {inactive.length ? 'Mở một tuyến bên dưới để tiếp tục soạn, hoặc tạo tuyến mới.' : writable ? 'Chọn bản đồ và các điểm robot sẽ ghé khi tạo tuyến.' : 'Các tuyến sẽ xuất hiện ở đây sau khi quản trị viên phát hành.'}
+          {inactive.length ? 'Mở một tuyến bên dưới để tiếp tục soạn, hoặc tạo tuyến mới.' : writable ? 'Tạo tuyến và chọn các điểm robot sẽ ghé.' : 'Các tuyến sẽ xuất hiện ở đây sau khi quản trị viên phát hành.'}
         </Empty></div>}
         {catalog.metadataMissing && <p className="pt-index-info" role="status">Chưa tải được thông tin bản đồ và các workflow chưa phát hành.</p>}
         {inactive.length > 0 && <details className="pt-inactive-routes" key={readyCount ? 'with-published' : 'only-drafts'} open={!readyCount}>
