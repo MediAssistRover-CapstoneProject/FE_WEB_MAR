@@ -41,7 +41,8 @@ async function fixture(role = 'ADMIN', actorId = id(50)) {
     sosResponderAccountId: id(50), sosRoutingStatus: 'ASSIGNED', acknowledgedByAccountId: null, acknowledgedAt: null, resolvedAt: null, closedAt: null, rowVersion: 1 });
   const state = { enabled: true, failLocation: false, sessions: [], rows: [
     { ...makeIncident(1), incidentType: 'SOS', description: 'Người dùng bấm nút SOS tại sảnh.', severity: 'CRITICAL', endpointId: id(22) },
-    makeIncident(2), makeIncident(3), { ...makeIncident(4), xM: null, yM: null },
+    makeIncident(2), { ...makeIncident(3), sosResponderAccountId: null, sosRoutingStatus: 'NO_ACTIVE_SHIFT' },
+    { ...makeIncident(4), xM: null, yM: null },
   ] };
   const source = { mapId: id(21), assetHash: 'a'.repeat(64), widthM: 10, heightM: 6, widthPx: 200, heightPx: 120, resolutionMPerPixel: .05, originXM: -5, originYM: -3, originYawRad: 0, frameId: 'map' };
   const metadata = { map_id: id(21), asset_hash: source.assetHash, width_m: 10, height_m: 6, width_px: 200, height_px: 120, resolution_m_per_pixel: .05, origin_x_m: -5, origin_y_m: -3, origin_yaw_rad: 0, frame_id: 'map', pixel_center_to_map: [[.05, 0, -4.975], [0, -.05, 2.975], [0, 0, 1]] };
@@ -51,8 +52,8 @@ async function fixture(role = 'ADMIN', actorId = id(50)) {
   const paged = (rows, url) => { const page = Number(url.searchParams.get('page') || 0), size = Number(url.searchParams.get('size') || 10); return { content: rows.slice(page * size, (page + 1) * size), totalElements: rows.length, totalPages: Math.ceil(rows.length / size), last: (page + 1) * size >= rows.length }; };
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname;
-    if (path.includes('/node_modules/.vite/deps/livekit-client.js')) return route.fulfill({ contentType: 'application/javascript', body: sdk });
-    if (!path.startsWith('/api/v1/')) return url.origin === base ? route.continue() : route.abort();
+    if (path.endsWith('/deps/livekit-client.js')) return route.fulfill({ contentType: 'application/javascript', body: sdk });
+    if (!path.startsWith('/api/v1/')) return url.origin === new URL(base).origin ? route.continue() : route.abort();
     const json = (value, status = 200) => route.fulfill({ status, json: value });
     assert.equal(request.headers().authorization, 'Bearer fixture-only');
     const post = request.method() === 'POST', body = request.postData() ? request.postDataJSON() : null;
@@ -84,6 +85,8 @@ async function fixture(role = 'ADMIN', actorId = id(50)) {
     if (path.startsWith('/api/v1/emergency-incidents/')) {
       const row = state.rows.find(r => path.split('/')[4] === r.incidentId);
       if (!row) return json({ message: 'Missing incident' }, 404);
+      if (path.endsWith('/routing')) return json({ incident: row, canRetry: true,
+        eligibility: { status: 'NO_ACTIVE_SHIFT', reason: 'NO_CHECKED_IN_STAFF', roomName: 'Phòng trực' } });
       if (path.endsWith('/location') || path.endsWith('/response-route')) {
         if (state.failLocation) return json({ message: 'Vị trí đang gián đoạn' }, 503);
         const noPatient = row.incidentId === id(4);
@@ -127,9 +130,17 @@ async function submitDialog(page, note) {
 
 try {
   const f = await fixture(); await f.open();
-  await expect(f.page.locator('.ec-detail-header h3')).toHaveText('AI phát hiện nghi té ngã');
+  await expect(f.page.locator('.ec-detail-header h3')).toHaveText('AI nghi té ngã');
   await expect(f.page.locator('.ec-source-tabs')).toContainText('SOS bấm nút');
   await expect(f.page.locator('.ec-observation-marker')).toHaveCount(1);
+  const expandMap = f.page.getByRole('button', { name: 'Phóng to bản đồ sự cố' });
+  const expandedMap = f.page.getByRole('dialog', { name: 'Bản đồ sự cố' });
+  await expandMap.click();
+  await expect(expandedMap.locator('.ec-sos-marker')).toBeVisible();
+  await expect(expandedMap.locator('.ec-observation-marker')).toBeVisible();
+  await f.page.keyboard.press('Escape');
+  await expect(expandedMap).toBeHidden();
+  await expect(expandMap).toBeFocused();
   assert.equal(f.writes.length, 0, 'opening a detail never accepts or creates media automatically');
   await f.page.locator('.ec-source-tabs').getByRole('button', { name: /AI nghi té ngã/ }).click();
   await expect(f.page.locator('.ec-incident')).toHaveCount(3);
@@ -138,10 +149,47 @@ try {
   await (await submitDialog(f.page)).waitFor({ state: 'hidden' });
   const confirm = f.page.getByRole('button', { name: 'Xác nhận cần hỗ trợ', exact: true });
   await expect(confirm).toBeDisabled();
+  await expect(f.page.locator('.ec-detail-kicker')).toContainText('Đang xác minh');
+  await expect(f.page.locator('.ec-review-note')).toContainText('Chỉ xác nhận khi có hình trực tiếp của đúng sự cố');
   const session = { sessionId: id(102), incidentId: id(2), robotId: id(20), mode: 'MONITOR', state: 'RINGING', staffAccountId: null, expiresAt: new Date(Date.now() + 60000).toISOString(), deviceSeenAt: new Date().toISOString() };
   f.state.sessions.push(session);
   await f.page.getByRole('button', { name: 'Mở camera xác minh', exact: true }).click();
   await expect(confirm).toBeEnabled();
+  await expect(f.page.locator('.ec-next-step')).toContainText('Chưa xác nhận té ngã');
+  const camera = f.page.locator('.ec-camera');
+  const map = f.page.locator('.ec-map-card');
+  const cameraBox = await camera.boundingBox(), mapBox = await map.boundingBox();
+  assert.ok(cameraBox.x + cameraBox.width <= mapBox.x && Math.abs(cameraBox.y - mapBox.y) < 5,
+    'desktop shows the camera to the left of the incident map');
+  if (await f.page.evaluate(() => document.fullscreenEnabled)) {
+    await camera.getByRole('button', { name: 'Phóng to camera' }).click();
+    await expect(camera.locator('.ec-camera-view:fullscreen')).toBeVisible();
+    await f.page.evaluate(() => {
+      const room = window.fakeRooms.at(-1);
+      room.emit('TrackUnsubscribed', room.track);
+    });
+    await expect(confirm).toBeDisabled();
+    await expect(camera.locator('.ec-camera-placeholder')).toBeVisible();
+    await camera.getByRole('button', { name: 'Thu nhỏ camera' }).click();
+    await expect(camera.locator('.ec-camera-view:fullscreen')).toHaveCount(0);
+    await f.page.evaluate(robotId => {
+      const room = window.fakeRooms.at(-1);
+      room.emit('TrackSubscribed', room.track, { source: 'camera' }, { identity: 'robot-' + robotId });
+    }, session.robotId);
+    await expect(confirm).toBeEnabled();
+  }
+  await expandMap.click();
+  await expandedMap.getByRole('button', { name: 'Đóng bản đồ phóng to' }).click();
+  await expect(expandedMap).toBeHidden();
+  await expect(confirm).toBeEnabled();
+  for (const name of ['coordination', 'evidence-details', 'progress']) {
+    const section = f.page.locator(`details.ec-${name}`);
+    await expect(section).toHaveJSProperty('open', false);
+    await section.locator(':scope > summary').click();
+    await expect(section).toHaveJSProperty('open', true);
+    await section.locator(':scope > summary').click();
+  }
+  assert.equal(await f.page.evaluate(() => window.fakeRooms.length), 1, 'viewing the map and sections preserves the live session');
   assert.equal(f.writes.filter(w => w.path.endsWith('/accept')).length, 1);
   assert.equal(f.writes.some(w => w.path === '/api/v1/media-sessions'), false, 'reuse the incident ringing session');
   assert.equal(await f.page.evaluate(() => window.captureRequests), 0);
@@ -183,6 +231,12 @@ try {
   await (await submitDialog(f.page, 'Nhân viên đã kiểm tra trực tiếp, người đang chủ động ngồi nghỉ.')).waitFor({ state: 'hidden' });
   await expect(f.page.locator('.ec-detail-kicker')).toContainText('Báo động nhầm');
   await f.page.locator(`[data-incident-id="${id(3)}"]`).click();
+  await expect(f.page.getByRole('button', { name: 'Tiếp nhận sự cố', exact: true })).toBeVisible();
+  await expect(f.page.getByRole('button', { name: 'Mở camera xác minh', exact: true })).toBeVisible();
+  const unassigned = f.page.locator('.ec-routing-check');
+  await expect(unassigned).toContainText('Phòng trực');
+  await expect(unassigned.getByRole('button', { name: 'Điều phối lại' })).toBeEnabled();
+  assert.equal(f.writes.some(w => w.path.endsWith('/retry-routing')), false, 'unassigned fall alerts never trigger automatic routing');
   for (const width of [1440, 1024, 390]) {
     await f.page.setViewportSize({ width, height: 950 });
     assert.equal(await f.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `no overflow at ${width}px`);
@@ -190,11 +244,15 @@ try {
     assert.equal(await placeholder.evaluate(el => el.scrollWidth > el.clientWidth + 1), false, `camera instructions fit at ${width}px`);
     const cameraBox = await f.page.locator('.ec-camera-view').boundingBox(), placeholderBox = await placeholder.boundingBox();
     assert.ok(placeholderBox.x >= cameraBox.x - 1 && placeholderBox.x + placeholderBox.width <= cameraBox.x + cameraBox.width + 1, `camera instructions stay inside viewport at ${width}px`);
-    if (width === 390) await f.page.locator('.ec-camera').screenshot({ path: `${output}/camera-mobile-final.png` });
+    if (width === 390) {
+      const compactCamera = await camera.boundingBox(), compactMap = await map.boundingBox();
+      assert.ok(compactCamera.y + compactCamera.height <= compactMap.y, 'mobile stacks the map below verification video');
+      await camera.screenshot({ path: `${output}/camera-mobile-final.png` });
+    }
     await f.page.screenshot({ path: `${output}/layout-${width}.png`, fullPage: true });
   }
   await f.page.locator(`[data-incident-id="${id(1)}"]`).click();
-  await expect(f.page.locator('.ec-detail-header h3')).toHaveText('Yêu cầu hỗ trợ khẩn cấp');
+  await expect(f.page.locator('.ec-detail-header h3')).toHaveText('SOS bấm nút');
   await expect(f.page.locator('.ec-next-step button')).toHaveCount(0);
   assert.deepEqual(f.errors, []); await f.context.close();
 

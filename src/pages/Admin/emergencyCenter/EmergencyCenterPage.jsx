@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ArrowUpRight, Bot, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck,
+  Clock3, FileText, History, Info, Layers, ListChecks, MapPin, RefreshCw, Settings, ShieldAlert, Siren,
+  SlidersHorizontal, UserRoundMinus, UsersRound, Volume2, VolumeX, X,
+} from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { callBackend, readCatalog } from '../../../shared/api/contractRequest.js';
 import { getSession } from '../../../shared/session/session.js';
@@ -8,7 +13,7 @@ import { collectMediaReferences, mediaKind, resolveMediaReference } from '../../
 import { INCIDENT_ACTIONS, INCIDENT_STATUSES, assertIncidentAction, incidentActions, incidentPresentation, incidentTimeline, newerIncident } from '../../../features/operations/emergencyCenter.js';
 import { ACTIVE_INCIDENT_STATUSES, HISTORY_INCIDENT_STATUSES, WAIT_WARNING_MINUTES, SOS_ROUTING_LABELS, filterActiveIncidents, hasIncidentResponder, incidentOverdue, loadIncidentHistory } from '../../../features/operations/emergencyCenter.js';
 import { activeFallReview } from '../../../features/media/incidentCamera.js';
-import { FALL_INCIDENT_TYPE, canReviewIncident, incidentSource, isFallIncident } from '../../../features/operations/emergencyCenter.js';
+import { FALL_INCIDENT_TYPE, canRetryIncidentRouting, canReviewIncident, incidentSource, isFallIncident } from '../../../features/operations/emergencyCenter.js';
 import { getIncident, actOnIncident, getIncidentMediaSession, emergencyError } from '../../../features/operations/emergencyApi.js';
 import IncidentCamera from './IncidentCamera.jsx';
 import IncidentRouting from './IncidentRouting.jsx';
@@ -20,36 +25,101 @@ const PAGE_SIZE = 10;
 const emptyFilters = { status: '', severity: '', type: '', mapId: '', from: '', to: '' };
 const stamp = value => value != null && Number.isFinite(new Date(value).getTime()) ? new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : 'Chưa ghi nhận';
 
-function Icon({ name = 'shield' }) {
-  const paths = {
-    shield: <><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z" /><path d="M12 8v5m0 3v1" /></>,
-    pin: <><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 0 1 14 0Z" /><circle cx="12" cy="10" r="2" /></>,
-    robot: <><rect x="4" y="7" width="16" height="13" rx="4" /><path d="M12 3v4M8 12v2m8-2v2m-7 3h6M1 11v5m22-5v5" /></>,
-    refresh: <><path d="M20 7v5h-5M4 17v-5h5" /><path d="M6 8a7 7 0 0 1 12-2l2 3M4 15l2 3a7 7 0 0 0 12-2" /></>,
-    check: <path d="m5 12 4 4L19 6" />,
-    clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
-    user: <><circle cx="12" cy="8" r="4" /><path d="M4 21v-2a8 8 0 0 1 16 0v2" /></>,
-    arrow: <path d="m9 5 7 7-7 7" />,
-  };
-  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
+function SourceIcon({ fall }) {
+  return <span className={`ec-source-icon ${fall ? 'is-fall' : ''}`} aria-hidden="true">
+    {fall ? <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="18" cy="6" r="2"/><path d="m3 10 5 1 3 4 5-5-5-2-3-5m3 12-6 3M16 10l1 5 4 1M2 21h19"/>
+    </svg> : <Siren size={23}/>}
+  </span>;
 }
-function Badge({ status }) {
+
+function Badge({ status, fall = false }) {
   const info = INCIDENT_STATUSES[status] || { label: status || 'Chưa có trạng thái', tone: 'muted' };
-  return <span className={`ec-badge ec-${info.tone}`}><i />{info.label}</span>;
+  const verifying = fall && status === 'ACKNOWLEDGED';
+  return <span className={`ec-badge ec-${info.tone}`}><i />{verifying ? 'Đang xác minh' : info.label}</span>;
 }
-function Severity({ value }) { return <span className={`ec-severity ${value === 'CRITICAL' ? 'is-critical' : ''}`}>{value === 'CRITICAL' ? 'Khẩn cấp' : value === 'WARNING' ? 'Cảnh báo' : 'Chưa rõ mức độ'}</span>; }
+
+function Severity({ value }) {
+  return <span className={`ec-severity ${value === 'CRITICAL' ? 'is-critical' : ''}`}>
+    {value === 'CRITICAL' ? 'Khẩn cấp' : value === 'WARNING' ? 'Cảnh báo' : 'Chưa rõ mức độ'}
+  </span>;
+}
+
+function Freshness({ at, failed, onlyWarning = false }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(timer); }, []);
+  const stale = failed || !at || now - at >= 45000;
+  if (onlyWarning && !stale) return null;
+  return <span className={`ec-freshness ${stale ? 'is-stale' : ''}`} title={at ? stamp(at) : undefined}>
+    <i />{!at ? 'Chưa có dữ liệu' : stale ? `Dữ liệu có thể đã cũ · nhận lúc ${stamp(at)}` : `Cập nhật ${clockTime(at)}`}
+  </span>;
+}
+
+const clockTime = value => new Date(value).toLocaleTimeString('vi-VN', { hour12: false });
+const incidentSources = [
+  { value: '', label: 'Tất cả' },
+  { value: 'SOS', label: 'SOS bấm nút' },
+  { value: FALL_INCIDENT_TYPE, label: 'AI nghi té ngã' },
+];
+
+function IncidentFilters({ tab, filters, maps, updateFilter, resetFilters }) {
+  return <section className="ec-filters" id="ec-filters" aria-label="Bộ lọc sự cố">
+    <label>Trạng thái
+      <select aria-label="Trạng thái sự cố" value={filters.status} onChange={event => updateFilter('status', event.target.value)}>
+        <option value="">Tất cả trạng thái</option>
+        {(tab === 'active' ? ACTIVE_INCIDENT_STATUSES : HISTORY_INCIDENT_STATUSES).map(key =>
+          <option key={key} value={key}>{INCIDENT_STATUSES[key].label}</option>)}
+      </select>
+    </label>
+    <label>Mức độ
+      <select aria-label="Mức độ sự cố" value={filters.severity} onChange={event => updateFilter('severity', event.target.value)}>
+        <option value="">Tất cả mức độ</option>
+        <option value="CRITICAL">Khẩn cấp</option>
+        <option value="WARNING">Cảnh báo</option>
+      </select>
+    </label>
+    <label>Bản đồ
+      <select aria-label="Bản đồ sự cố" value={filters.mapId} onChange={event => updateFilter('mapId', event.target.value)}>
+        <option value="">Tất cả bản đồ</option>
+        {maps.map(map => <option key={map.mapId} value={map.mapId}>{map.mapName || map.mapCode}</option>)}
+      </select>
+    </label>
+    <label>Từ ngày<input type="date" aria-label="Từ ngày" value={filters.from} max={filters.to || undefined} onChange={event => updateFilter('from', event.target.value)} /></label>
+    <label>Đến ngày<input type="date" aria-label="Đến ngày" value={filters.to} min={filters.from || undefined} onChange={event => updateFilter('to', event.target.value)} /></label>
+    <button className="ec-text-button" onClick={resetFilters}>Xóa bộ lọc</button>
+  </section>;
+}
+
+function IncidentRow({ incident, catalogs, account, selected, onSelect }) {
+  const info = incidentPresentation(incident, catalogs, account);
+  const fall = isFallIncident(incident);
+  const place = incident.endpointId ? info.endpoint : info.map;
+  const owner = incident.acknowledgedByAccountId ? info.owner : info.responder || 'Chưa có người phụ trách';
+  const severity = incident.severity === 'CRITICAL' ? 'Khẩn cấp' : incident.severity === 'WARNING' ? 'Cảnh báo' : 'Chưa rõ mức độ';
+  const description = [info.endpoint, info.map, owner, severity, stamp(incident.occurredAt), '#' + incident.incidentId.slice(-8).toUpperCase()].join(' · ');
+  return <button data-incident-id={incident.incidentId} className={`ec-incident ${selected ? 'is-selected' : ''}`}
+    aria-pressed={selected} title={description} aria-description={description} onClick={() => onSelect(incident.incidentId)}>
+    <SourceIcon fall={fall} />
+    <span className="ec-incident-copy">
+      <span className="ec-incident-top">
+        <strong>{incidentSource(incident)}</strong>
+        <span className={`ec-wait ${incidentOverdue(incident) ? 'is-overdue' : ''}`}>
+          <Clock3 size={14}/>{elapsed(incident.occurredAt)}
+        </span>
+      </span>
+      <span className="ec-incident-bottom">
+        <span className="ec-location"><MapPin size={14}/><span>{place} · {info.robot}</span></span>
+        <Badge status={incident.status} fall={fall} />
+      </span>
+    </span>
+  </button>;
+}
+
 function useTick(auto, revision) {
   const [tick, setTick] = useState(0);
   useEffect(() => { if (!auto) return; const timer = setInterval(() => { if (document.visibilityState === 'visible') setTick(value => value + 1); }, 5000); return () => clearInterval(timer); }, [auto]);
   return `${revision}:${tick}`;
 }
-function Freshness({ at, failed }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(timer); }, []);
-  const stale = failed || !at || now - at >= 45000;
-  return <span className={`ec-freshness ${stale ? 'is-stale' : ''}`} role="status"><i />{!at ? 'Chưa có dữ liệu' : stale ? `Dữ liệu có thể đã cũ · nhận lúc ${stamp(at)}` : `Đã nhận từ máy chủ lúc ${stamp(at)}`}</span>;
-}
-
 function MediaCard({ item, compact = false }) {
   const [failed, setFailed] = useState(false);
   const kind = item.mediaType || mediaKind(item.url || item.objectKey);
@@ -77,11 +147,11 @@ function IncidentEvidence({ incident }) {
   }, [signature]);
 
   return <section className="ec-evidence"><header><div><h4>Bằng chứng sự cố</h4><p>Ảnh và video được đính kèm riêng cho sự cố này.</p></div></header>
-    {!references.length && <div className="ec-evidence-empty"><Icon name="shield" /><span>Chưa có ảnh hoặc video đính kèm sự cố.</span></div>}
+    {!references.length && <div className="ec-evidence-empty"><ShieldAlert size={17} /><span>Chưa có ảnh hoặc video đính kèm sự cố.</span></div>}
     {incident.resolutionNote && <p className="ec-resolution-note"><strong>Kết quả xử lý:</strong> {incident.resolutionNote}</p>}
     {error && <p className="ec-inline-warning">{error}</p>}
     {references.length > 0 && !items.length && !error && <div className="ec-media-empty">Đang tải bằng chứng…</div>}
-    {items.length > 0 && <div className="ec-media-grid ec-evidence-grid">{items.map((item, index) => <MediaCard compact key={`${item.objectKey || item.url}-${index}`} item={item} />)}</div>}
+    {items.length > 0 && <div className="ec-evidence-grid">{items.map((item, index) => <MediaCard compact key={`${item.objectKey || item.url}-${index}`} item={item} />)}</div>}
   </section>;
 }
 
@@ -89,7 +159,16 @@ function elapsed(value, now = Date.now()) {
   const time = Date.parse(value);
   if (!Number.isFinite(time)) return 'Chưa rõ thời điểm';
   const minutes = Math.max(0, Math.floor((now - time) / 60000));
-  return minutes < 1 ? 'Vừa ghi nhận' : minutes < 60 ? `${minutes} phút trước` : minutes < 1440 ? `${Math.floor(minutes / 60)} giờ ${minutes % 60} phút trước` : `${Math.floor(minutes / 1440)} ngày trước`;
+  return minutes < 1 ? 'Vừa ghi nhận' : minutes < 60 ? `${minutes} phút` : minutes < 1440 ? `${Math.floor(minutes / 60)} giờ ${minutes % 60} phút` : `${Math.floor(minutes / 1440)} ngày`;
+}
+
+function scrollToStackedDetail() {
+  const queue = document.querySelector('.ec-list-panel');
+  const detail = document.querySelector('.ec-detail');
+  if (!queue || !detail || detail.getBoundingClientRect().top < queue.getBoundingClientRect().bottom) return;
+  detail.scrollIntoView({
+    block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+  });
 }
 
 export default function EmergencyCenterPage() {
@@ -97,7 +176,7 @@ export default function EmergencyCenterPage() {
   const [searchParams] = useSearchParams();
   const linkedIncident = searchParams.get('incidentId');
   const [auto, setAuto] = useState(true), [revision, setRevision] = useState(0);
-  const [catalogs, setCatalogs] = useState({ robots: [], maps: [], endpoints: [], staff: [] }), [catalogWarning, setCatalogWarning] = useState('');
+  const [catalogs, setCatalogs] = useState({ robots: [], maps: [], floors: [], endpoints: [], staff: [] }), [catalogWarning, setCatalogWarning] = useState('');
   const [tab, setTab] = useState('active'), [quick, setQuick] = useState(''), [filters, setFilters] = useState(emptyFilters), [page, setPage] = useState(0);
   const [active, setActive] = useState(null), [activeError, setActiveError] = useState(''), [activeAt, setActiveAt] = useState(null), [activeLoading, setActiveLoading] = useState(true);
   const [history, setHistory] = useState(null), [historyError, setHistoryError] = useState(''), [historyLoading, setHistoryLoading] = useState(false);
@@ -121,11 +200,11 @@ export default function EmergencyCenterPage() {
   };
   useEffect(() => {
     const controller = new AbortController();
-    const sources = { robots: 'GET /api/v1/robots', maps: 'GET /api/v1/maps', endpoints: 'GET /api/v1/endpoints', ...(account.role === 'ADMIN' ? { staff: 'GET /api/v1/admin/staff' } : {}) };
+    const sources = { robots: 'GET /api/v1/robots', maps: 'GET /api/v1/maps', endpoints: 'GET /api/v1/endpoints', ...(account.role === 'ADMIN' ? { staff: 'GET /api/v1/admin/staff', floors: 'GET /api/v1/floors' } : {}) };
     Promise.allSettled(Object.values(sources).map(key => readCatalog(key, { signal: controller.signal }))).then(results => {
       if (controller.signal.aborted) return;
       setCatalogs(previous => ({ ...previous, ...Object.fromEntries(Object.keys(sources).map((key, index) => [key, results[index].status === 'fulfilled' ? results[index].value : previous[key]])) }));
-      setCatalogWarning(results.some(row => row.status === 'rejected') ? 'Một số tên vị trí hoặc người phụ trách chưa tải được. Tạm hiển thị mã tra cứu.' : '');
+      setCatalogWarning(results.some((row, index) => row.status === 'rejected' && Object.keys(sources)[index] !== 'floors') ? 'Một số tên vị trí hoặc người phụ trách chưa tải được. Tạm hiển thị mã tra cứu.' : '');
     });
     return () => controller.abort();
   }, [account.role]);
@@ -166,58 +245,194 @@ export default function EmergencyCenterPage() {
   useEffect(() => { if (result) setSelectedId(current => current || rows[0]?.incidentId || null); }, [rowIds, !!result, tab, signature, quick, page, selectedId]);
   useEffect(() => { if (tab === 'active' && active && page > 0 && page >= Math.ceil(filtered.length / PAGE_SIZE)) setPage(Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1)); }, [tab, active, page, filtered.length]);
   const selectIncident = id => {
+    if (id === selectedId && id === openedId) return scrollToStackedDetail();
     setSelectedId(id);
     setOpenedId(id);
-    if (innerWidth <= 800) requestAnimationFrame(() => document.querySelector('.ec-detail')?.scrollIntoView({
-      block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-    }));
   };
-  const changeScope = update => { update(); setPage(0); setSelectedId(null); };
+  const changeScope = update => { update(); setPage(0); setSelectedId(null); setOpenedId(null); };
   const updateFilter = (key, value) => changeScope(() => setFilters(previous => ({ ...previous, [key]: value })));
   const resetFilters = () => changeScope(() => { setFilters(emptyFilters); setQuick(''); });
   const changeTab = value => changeScope(() => { setTab(value); setFilters(emptyFilters); setQuick(''); });
   const selectQuick = key => changeScope(() => { setTab('active'); setQuick(quick === key && tab === 'active' ? '' : key); setFilters(emptyFilters); });
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const metrics = [
-    { key: 'open', label: 'Chưa tiếp nhận', value: active?.filter(row => row.status === 'OPEN').length, caption: 'Cần xác minh tình huống', icon: 'shield', tone: 'danger' },
-    { key: 'handling', label: 'Đang hỗ trợ', value: active?.filter(row => ['ACKNOWLEDGED', 'IN_PROGRESS'].includes(row.status)).length, caption: 'Đã nhận hoặc đang xử lý', icon: 'user', tone: 'blue' },
-    { key: 'unassigned', label: 'Chưa có người phụ trách', value: active?.filter(row => !hasIncidentResponder(row) && row.status !== 'RESOLVED').length, caption: 'Cần kiểm tra ca trực', icon: 'user', tone: 'amber' },
-    { key: 'overdue', label: `Chờ trên ${WAIT_WARNING_MINUTES} phút`, value: active?.filter(row => incidentOverdue(row)).length, caption: 'Chưa được tiếp nhận', icon: 'clock', tone: 'danger' },
+    { key: 'open', label: 'Chưa tiếp nhận', value: active?.filter(row => row.status === 'OPEN').length, Icon: Siren, tone: 'danger' },
+    { key: 'handling', label: 'Đang hỗ trợ', value: active?.filter(row => ['ACKNOWLEDGED', 'IN_PROGRESS'].includes(row.status)).length, Icon: UsersRound, tone: 'blue' },
+    { key: 'unassigned', label: 'Chưa có người phụ trách', value: active?.filter(row => !hasIncidentResponder(row) && row.status !== 'RESOLVED').length, Icon: UserRoundMinus, tone: 'amber' },
+    { key: 'overdue', label: `Chờ trên ${WAIT_WARNING_MINUTES} phút`, value: active?.filter(row => incidentOverdue(row)).length, Icon: Clock3, tone: 'danger' },
   ];
-  const hasFilters = quick || Object.values(filters).some(Boolean), refresh = () => setRevision(value => value + 1);
+  const filterCount = Object.entries(filters).filter(([key, value]) => key !== 'type' && value).length;
+  const hasFilters = quick || filters.type || filterCount > 0;
+  const refresh = () => setRevision(value => value + 1);
+  const changePage = next => { setPage(next); setSelectedId(null); setOpenedId(null); };
   return <section className="ec-page" aria-label="Xử lý sự cố khẩn cấp">
-    <header className="ec-header"><div className="ec-title"><span className="ec-title-icon"><Icon /></span><div><span className="ec-eyebrow">TRUNG TÂM ĐIỀU PHỐI</span><h2>SOS & cảnh báo té ngã</h2><p>Tiếp nhận yêu cầu SOS và xác minh cảnh báo tự động từ robot.</p></div></div><div className="ec-header-actions"><button className={`ec-button ${sound ? 'is-enabled' : ''}`} aria-pressed={sound} onClick={toggleSound}>{sound ? '♪ Âm báo đang bật' : '♪ Bật âm báo'}</button><button className="ec-button" onClick={refresh} disabled={loading}><Icon name="refresh" />Tải lại</button></div></header>
-    <div className="ec-status-bar"><p>SOS bấm nút và AI nghi té ngã được theo dõi chung. Cảnh báo AI cần xác minh trước khi kết luận.</p><label className="ec-auto"><input type="checkbox" checked={auto} onChange={event => setAuto(event.target.checked)} />Tự cập nhật · 5 giây</label></div>
-    <div className="ec-metrics" aria-label="Tổng quan sự cố đang diễn ra">{metrics.map(metric => <button key={metric.key} className={`ec-metric ec-${metric.tone} ${tab === 'active' && quick === metric.key ? 'is-active' : ''}`} aria-pressed={tab === 'active' && quick === metric.key} onClick={() => selectQuick(metric.key)}><div><span>{metric.label}</span><strong>{metric.value ?? '—'}</strong><small>{metric.caption}</small></div><span className="ec-metric-icon"><Icon name={metric.icon} /></span></button>)}</div>
+    <header className="ec-header">
+      <h2>SOS & cảnh báo té ngã</h2>
+      <div className="ec-header-actions">
+        <Freshness at={result?.at} failed={!!error} />
+        <label className="ec-auto">
+          <input type="checkbox" checked={auto} onChange={event => setAuto(event.target.checked)} />
+          Tự cập nhật 5 giây
+        </label>
+        <button className="ec-button" aria-pressed={sound} onClick={toggleSound} title={sound ? 'Tắt âm báo' : 'Bật âm báo'}>
+          {sound ? <Volume2 size={18}/> : <VolumeX size={18}/>}Âm báo
+        </button>
+        <button className="ec-button ec-refresh" onClick={refresh} disabled={loading} title="Tải lại" aria-label="Tải lại">
+          <RefreshCw size={18} />
+        </button>
+      </div>
+    </header>
+    <div className="ec-metrics" role="group" aria-label="Tổng quan sự cố đang diễn ra">
+      {metrics.map(({ key, label, value, Icon, tone }) => <button key={key} className={`ec-metric ec-${tone}`}
+        aria-pressed={tab === 'active' && quick === key} onClick={() => selectQuick(key)}>
+        <span className="ec-metric-icon"><Icon size={26} strokeWidth={1.7} /></span>
+        <span className="ec-metric-copy"><strong>{value ?? '—'}</strong>{label}</span>
+      </button>)}
+    </div>
     {activeError && <p className="ec-inline-warning" role="status">Tổng quan chưa cập nhật được. {active ? 'Đang giữ số liệu lần trước.' : 'Chưa có số liệu từ máy chủ.'}</p>}
     {catalogWarning && <p className="ec-inline-warning">{catalogWarning}</p>}
     {arrivalNotice && <div className="ec-notice ec-success" role="status"><span>{arrivalNotice}</span><button className="ec-text-button" onClick={() => setArrivalNotice('')}>Đóng thông báo</button></div>}
-    <nav className="ec-tabs" aria-label="Nhóm sự cố"><button aria-current={tab === 'active' ? 'page' : undefined} className={tab === 'active' ? 'is-active' : ''} onClick={() => changeTab('active')}>Đang diễn ra {active && <span>{active.length}</span>}</button><button aria-current={tab === 'history' ? 'page' : undefined} className={tab === 'history' ? 'is-active' : ''} onClick={() => changeTab('history')}>Lịch sử</button><span className="ec-tab-hint">{tab === 'active' ? 'Ưu tiên ca chờ tiếp nhận và chờ lâu' : 'Hồ sơ đã đóng và báo động nhầm'}</span></nav>
-    <nav className="ec-source-tabs" aria-label="Nguồn sự cố">{[
-      { value: '', label: 'Tất cả nguồn', description: 'Toàn bộ tình huống cần theo dõi' },
-      { value: 'SOS', label: 'SOS bấm nút', description: 'Yêu cầu từ người dùng' },
-      { value: FALL_INCIDENT_TYPE, label: 'AI nghi té ngã', description: 'Cần xác minh qua camera' },
-    ].map(source => <button key={source.value} className={filters.type === source.value ? 'is-active' : ''} aria-pressed={filters.type === source.value} onClick={() => updateFilter('type', source.value)}><span>{source.label}{tab === 'active' && active && <b>{active.filter(row => !source.value || (source.value === FALL_INCIDENT_TYPE ? isFallIncident(row) : row.incidentType === source.value)).length}</b>}</span><small>{source.description}</small></button>)}</nav>
-    <section className="ec-filters" aria-label="Bộ lọc sự cố"><div className="ec-filter-main"><label>Trạng thái<select aria-label="Trạng thái sự cố" value={filters.status} onChange={event => updateFilter('status', event.target.value)}><option value="">Tất cả trạng thái</option>{(tab === 'active' ? ACTIVE_INCIDENT_STATUSES : HISTORY_INCIDENT_STATUSES).map(key => <option key={key} value={key}>{INCIDENT_STATUSES[key].label}</option>)}</select></label><label>Nguồn cảnh báo<select aria-label="Loại sự cố" value={filters.type} onChange={event => updateFilter('type', event.target.value)}><option value="">Tất cả nguồn</option><option value="SOS">SOS bấm nút</option><option value={FALL_INCIDENT_TYPE}>AI nghi té ngã</option></select></label><label>Mức độ<select aria-label="Mức độ sự cố" value={filters.severity} onChange={event => updateFilter('severity', event.target.value)}><option value="">Tất cả mức độ</option><option value="CRITICAL">Khẩn cấp</option><option value="WARNING">Cảnh báo</option></select></label><details className="ec-extra-filters"><summary>Vị trí & thời gian</summary><div className="ec-filter-extra"><label>Bản đồ<select aria-label="Bản đồ sự cố" value={filters.mapId} onChange={event => updateFilter('mapId', event.target.value)}><option value="">Tất cả bản đồ</option>{catalogs.maps.map(map => <option key={map.mapId} value={map.mapId}>{map.mapName || map.mapCode}</option>)}</select></label><label>Từ ngày<input type="date" aria-label="Từ ngày" value={filters.from} max={filters.to || undefined} onChange={event => updateFilter('from', event.target.value)} /></label><label>Đến ngày<input type="date" aria-label="Đến ngày" value={filters.to} min={filters.from || undefined} onChange={event => updateFilter('to', event.target.value)} /></label></div></details>{hasFilters && <button className="ec-text-button" onClick={resetFilters}>Xóa bộ lọc</button>}</div>{quick && <div className="ec-quick-filter">Đang lọc: <strong>{metrics.find(row => row.key === quick)?.label}</strong><button className="ec-text-button" onClick={() => changeScope(() => setQuick(''))} aria-label="Bỏ lọc nhanh">×</button></div>}</section>
+    <div className="ec-tab-row">
+      <nav className="ec-tabs" aria-label="Nhóm sự cố">
+        <button aria-current={tab === 'active' ? 'page' : undefined} onClick={() => changeTab('active')}>
+          <CalendarDays size={18}/>Đang diễn ra {active && <span>{active.length}</span>}
+        </button>
+        <button aria-current={tab === 'history' ? 'page' : undefined} onClick={() => changeTab('history')}><History size={18}/>Lịch sử</button>
+      </nav>
+      <button className="ec-button ec-filter-toggle" aria-label="Bộ lọc" aria-expanded={filtersOpen} aria-controls={filtersOpen ? 'ec-filters' : undefined}
+        onClick={() => setFiltersOpen(value => !value)}>
+        <SlidersHorizontal size={17}/>Bộ lọc{filterCount > 0 && <span>{filterCount}</span>}
+      </button>
+    </div>
+    {filtersOpen && <IncidentFilters tab={tab} filters={filters} maps={catalogs.maps} updateFilter={updateFilter} resetFilters={resetFilters} />}
+    {quick && <div className="ec-quick-filter"><strong>{metrics.find(row => row.key === quick)?.label}</strong>
+      <button onClick={() => changeScope(() => setQuick(''))} aria-label="Bỏ lọc nhanh"><X size={16}/></button>
+    </div>}
     {error && <div className="ec-notice ec-error" role="alert"><span>{error}{result && ' Đang giữ danh sách đã tải.'}</span><button className="ec-text-button" onClick={refresh}>Thử lại</button></div>}
-    <div className="ec-layout"><aside className="ec-list-panel" aria-label="Danh sách sự cố"><header><div><h3>{tab === 'active' ? 'Sự cố cần theo dõi' : 'Lịch sử sự cố'}</h3><p>{result ? `${result.totalElements} sự cố${hasFilters ? ' phù hợp' : ''}` : 'Đang kết nối máy chủ'}</p></div>{loading && result && <span className="ec-updating">Đang cập nhật</span>}</header><div className="ec-list-meta"><Freshness at={result?.at} failed={!!error} /></div>
-      <div className="ec-list">{!result && loading ? <div className="ec-empty" role="status">Đang tải sự cố…</div> : !rows.length ? <div className="ec-empty"><Icon name={error ? 'shield' : 'check'} /><strong>{error ? 'Chưa tải được danh sách' : hasFilters ? 'Không có sự cố phù hợp' : tab === 'active' ? 'Không có sự cố đang diễn ra' : 'Chưa có hồ sơ trong lịch sử'}</strong><p>{error ? 'Kiểm tra kết nối và thử lại.' : hasFilters ? 'Thử thay đổi điều kiện lọc.' : 'Sự cố sẽ xuất hiện khi máy chủ ghi nhận.'}</p>{hasFilters && <button className="ec-button" onClick={resetFilters}>Xóa bộ lọc</button>}</div> : rows.map(incident => {
-        const info = incidentPresentation(incident, catalogs, account), overdue = incidentOverdue(incident);
-        return <button key={incident.incidentId} data-incident-id={incident.incidentId} className={`ec-incident ${incident.incidentId === selectedId ? 'is-selected' : ''} ${incident.status === 'OPEN' ? 'is-urgent' : ''}`} aria-pressed={incident.incidentId === selectedId} onClick={() => selectIncident(incident.incidentId)}><div className="ec-incident-top"><span className={`ec-source ${isFallIncident(incident) ? 'is-fall' : ''}`}>{incidentSource(incident)}</span><Severity value={incident.severity} /></div><strong>{info.endpoint}</strong><span className="ec-location"><Icon name="pin" />{info.map}</span><span className="ec-location"><Icon name="user" />{incident.acknowledgedByAccountId ? info.owner : info.responder || 'Chưa có người phụ trách'}</span><div className="ec-incident-bottom"><Badge status={incident.status} /><span className={overdue ? 'ec-wait is-overdue' : 'ec-wait'}><Icon name="clock" />{elapsed(incident.occurredAt)}</span></div><div className="ec-incident-meta"><span><Icon name="robot" />{info.robot}</span><small>#{incident.incidentId.slice(-6).toUpperCase()}</small></div></button>;
-      })}</div><footer className="ec-pagination"><button className="ec-button" aria-label="Trang sự cố trước" disabled={!page || loading} onClick={() => { setPage(value => value - 1); setSelectedId(null); }}>←</button><span>Trang {page + 1}/{Math.max(1, result?.totalPages || 0)}</span><button className="ec-button" aria-label="Trang sự cố sau" disabled={loading || !result || page + 1 >= result.totalPages} onClick={() => { setPage(value => value + 1); setSelectedId(null); }}>→</button></footer>
-    </aside>{selectedId ? <IncidentDetail key={selectedId} id={selectedId} opened={openedId === selectedId} linked={linkedIncident === selectedId} account={account} catalogs={catalogs} tick={tick} retained={!!result && !rows.some(row => row.incidentId === selectedId)} onSaved={refresh} /> : <section className="ec-detail ec-detail-empty"><span className="ec-empty-icon"><Icon /></span><h3>{!loading && !rows.length && !error ? 'Không có sự cố cần hiển thị' : 'Chi tiết sự cố'}</h3><p>Chọn một sự cố để xem vị trí, người phụ trách và tiến trình hỗ trợ.</p></section>}</div>
-    <p className="ec-page-footnote">Số liệu tổng quan gồm các sự cố đang diễn ra trong phạm vi tài khoản. Mốc 5 phút dùng để nhắc theo dõi. Âm báo phát khi trang nhận được SOS hoặc cảnh báo té ngã mới và không thay cho việc tiếp nhận.</p>
+    <div className="ec-layout">
+      <aside className="ec-list-panel" aria-label="Danh sách sự cố">
+        <header>
+          <h3>{tab === 'active' ? 'Danh sách sự cố' : 'Lịch sử sự cố'}</h3>
+          {result && hasFilters && <small>{result.totalElements} sự cố</small>}
+        </header>
+        <nav className="ec-source-tabs" aria-label="Nguồn sự cố">
+          {incidentSources.map(source => {
+            const count = tab === 'active' && active
+              ? active.filter(row => !source.value || (source.value === FALL_INCIDENT_TYPE ? isFallIncident(row) : row.incidentType === source.value)).length
+              : null;
+            return <button key={source.value} aria-pressed={filters.type === source.value}
+              title={count == null ? source.label : `${source.label} · ${count} sự cố đang diễn ra`}
+              onClick={() => updateFilter('type', source.value)}>{source.label}</button>;
+          })}
+        </nav>
+        <div className="ec-list">
+          {!result && loading ? <div className="ec-empty" role="status">Đang tải sự cố…</div>
+            : !rows.length ? <div className="ec-empty">
+              {error ? <ShieldAlert size={28}/> : <CircleCheck size={28}/>}
+              <strong>{error ? 'Chưa tải được danh sách' : hasFilters ? 'Không có sự cố phù hợp' : tab === 'active' ? 'Không có sự cố đang diễn ra' : 'Chưa có hồ sơ trong lịch sử'}</strong>
+              <p>{error ? 'Kiểm tra kết nối và thử lại.' : hasFilters ? 'Thử thay đổi điều kiện lọc.' : 'Sự cố sẽ xuất hiện khi máy chủ ghi nhận.'}</p>
+              {hasFilters && <button className="ec-button" onClick={resetFilters}>Xóa bộ lọc</button>}
+            </div>
+            : rows.map(incident => <IncidentRow key={incident.incidentId} incident={incident} catalogs={catalogs}
+                account={account} selected={incident.incidentId === selectedId} onSelect={selectIncident} />)}
+        </div>
+        <footer className="ec-pagination">
+          <button className="ec-button" aria-label="Trang sự cố trước" disabled={!page || loading} onClick={() => changePage(page - 1)}><ChevronLeft size={16}/></button>
+          <span>Trang {page + 1}/{Math.max(1, result?.totalPages || 0)}</span>
+          <button className="ec-button" aria-label="Trang sự cố sau" disabled={loading || !result || page + 1 >= result.totalPages} onClick={() => changePage(page + 1)}><ChevronRight size={16}/></button>
+        </footer>
+      </aside>
+      {selectedId ? <IncidentDetail key={selectedId} id={selectedId} opened={openedId === selectedId} account={account}
+        catalogs={catalogs} tick={tick} retained={!!result && !rows.some(row => row.incidentId === selectedId)} onSaved={refresh}/>
+        : <section className="ec-detail ec-detail-empty"><ShieldAlert size={32}/>
+          <h3>{!loading && !rows.length && !error ? 'Không có sự cố cần hiển thị' : 'Chi tiết sự cố'}</h3>
+          <p>Chọn một sự cố để xem vị trí, người phụ trách và tiến trình hỗ trợ.</p>
+        </section>}
+    </div>
+    <p className="ec-page-footnote">Tổng quan tính các sự cố đang diễn ra. Mốc 5 phút dùng để nhắc theo dõi. Khi bật âm báo, bạn sẽ nghe tín hiệu nếu có sự cố mới.</p>
   </section>;
 }
 
-function IncidentDetail({ id, opened, linked, account, catalogs, tick, retained, onSaved }) {
+function IncidentProgress({ incident }) {
+  const rows = incidentTimeline(incident);
+  const waiting = incident.status === 'OPEN';
+  if (waiting) rows.push({ label: 'Đang xử lý', upcoming: true });
+  return <section className="ec-timeline" aria-label="Tiến trình xử lý">
+    <ol>{rows.map((item, index) => {
+      const current = item.current || waiting && !item.done && !item.upcoming;
+      const title = item.label === 'Chờ nhân viên tiếp nhận' ? 'Chờ tiếp nhận' : item.label;
+      return <li key={item.label} className={item.done ? 'is-done' : current ? 'is-current' : ''} aria-current={current ? 'step' : undefined}>
+        <span className="ec-timeline-dot">{item.done ? <Check size={16}/> : current ? <Clock3 size={19}/> : null}</span>
+        <strong>{title}</strong>
+        {item.at && <time dateTime={item.at}>{stamp(item.at)}</time>}
+      </li>;
+    })}</ol>
+  </section>;
+}
+
+function ResponderInfo({ incident, info }) {
+  return <section className="ec-info-card">
+    <dl>
+      <div><dt>Nhân viên được điều phối</dt><dd>{info.responder || 'Chưa ghi nhận phân công'}</dd></div>
+      <div><dt>Đã tiếp nhận</dt><dd>{info.owner}</dd></div>
+      {info.resolver && <div><dt>Xác nhận kết quả</dt><dd>{info.resolver}</dd></div>}
+    </dl>
+    {incident.sosRoutingStatus && <p className={`ec-routing ${incident.sosRoutingStatus === 'ASSIGNED' ? '' : 'is-warning'}`}>
+      {SOS_ROUTING_LABELS[incident.sosRoutingStatus] || 'Chưa xác định kết quả điều phối'}
+    </p>}
+  </section>;
+}
+
+function IncidentSection({ className, icon: Icon, title, meta, lazy = false, children }) {
+  const [open, setOpen] = useState(false);
+  return <details className={`ec-fold ${className}`} onToggle={lazy ? event => setOpen(event.currentTarget.open) : undefined}>
+    <summary><Icon size={18}/><span>{title}</span>{meta && <small>{meta}</small>}<ChevronDown className="ec-arrow" size={17}/></summary>
+    <div className="ec-fold-content">{(!lazy || open) && children}</div>
+  </details>;
+}
+
+function IncidentDetailsList({ incident, info, tick, showOwner, showProgress }) {
+  const evidenceCount = collectMediaReferences([incident.sourceEvidenceRef, incident.resolutionEvidence]).length;
+  const owner = incident.acknowledgedByAccountId ? info.owner : info.responder;
+  return <div className="ec-details">
+    {showOwner && <IncidentSection className="ec-coordination" icon={UsersRound} title="Điều phối hỗ trợ" meta={owner || 'Chưa có người phụ trách'}>
+      <ResponderInfo incident={incident} info={info} />
+    </IncidentSection>}
+    <IncidentSection lazy className="ec-evidence-details" icon={Layers} title="Bằng chứng sự cố" meta={<span className="ec-count">{evidenceCount}</span>}>
+      <IncidentEvidence incident={incident}/>
+    </IncidentSection>
+    {showProgress && <IncidentSection className="ec-progress" icon={ListChecks} title="Tiến trình xử lý">
+      <IncidentProgress incident={incident}/>
+    </IncidentSection>}
+    <IncidentSection className="ec-description-details" icon={FileText} title="Nội dung sự cố" meta={stamp(incident.occurredAt)}>
+      <section className="ec-description"><p>{incident.description || 'Máy chủ chưa ghi nhận mô tả.'}</p>
+        <p>{info.title} · <Severity value={incident.severity}/></p>
+        <p>{info.endpoint} · {info.map}</p>
+        {incident.resolutionNote && <p><strong>Kết quả xử lý</strong> · {incident.resolutionNote}</p>}
+      </section>
+    </IncidentSection>
+    <IncidentSection className="ec-robot-details" icon={Bot} title="Robot liên quan" meta={info.robot}>
+      <IncidentRobot incident={incident} info={info} tick={tick} />
+    </IncidentSection>
+    <IncidentSection className="ec-technical" icon={Settings} title="Thông tin kỹ thuật">
+      <dl>{[['ID sự cố', incident.incidentId], ['ID robot', incident.robotId], ['ID bản đồ', incident.mapId],
+        ['ID điểm', incident.endpointId], ['ID người tiếp nhận', incident.acknowledgedByAccountId],
+        ['ID người xử lý', incident.resolvedByAccountId], ['Phiên bản bản ghi', incident.rowVersion]]
+        .filter(([, value]) => value != null).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+    </IncidentSection>
+  </div>;
+}
+
+function IncidentDetail({ id, opened, account, catalogs, tick, retained, onSaved }) {
   const [incident, setIncident] = useState(null), [error, setError] = useState(''), [at, setAt] = useState(null);
   const [retry, setRetry] = useState(0), [dialog, setDialog] = useState(null), [media, setMedia] = useState(null);
   const request = useRef(null), current = useRef(null), currentMedia = useRef(null);
   const loadedId = incident?.incidentId;
   useMarkAdminNotificationRead('incident', opened ? loadedId : null);
+  const detailReady = Boolean(loadedId || error);
   useEffect(() => {
-    if (linked && loadedId && innerWidth <= 800) document.querySelector('.ec-detail')?.scrollIntoView({ block: 'start' });
-  }, [linked, loadedId]);
+    if (opened && detailReady) scrollToStackedDetail();
+  }, [opened, detailReady]);
   const acceptMedia = useCallback(value => { currentMedia.current = value; setMedia(value); }, []);
   useEffect(() => () => request.current?.abort(), []);
   const accept = useCallback(value => {
@@ -239,37 +454,75 @@ function IncidentDetail({ id, opened, linked, account, catalogs, tick, retained,
   const monitoring = account.role !== 'STAFF' && !(account.role === 'ADMIN' && fall);
   const ready = activeFallReview(media, incident, account), pendingReview = fall && ['OPEN', 'ACKNOWLEDGED'].includes(incident.status);
   const restricted = !monitoring && ['ACKNOWLEDGED', 'IN_PROGRESS'].includes(incident.status) && !actions.length;
+  const routing = canRetryIncidentRouting(incident, account);
+  const showCamera = fall || canReviewIncident(incident, account);
+  const open = incident.status === 'OPEN';
+  const inlineProgress = !fall && monitoring;
+  const map = catalogs.maps.find(item => item.mapId === incident.mapId);
+  const floorName = map?.floorName || catalogs.floors.find(item => item.floorId === map?.floorId)?.floorName;
+  const place = incident.endpointId ? info.endpoint : info.map;
+  const delay = Math.floor((Date.now() - Date.parse(incident.occurredAt)) / 60000);
   const guidance = {
-    OPEN: fall ? 'Tiếp nhận cảnh báo, mở camera của sự cố và kiểm tra tình huống thực tế.' : monitoring ? 'Đang chờ staff tiếp nhận và xác minh tình huống thực tế.' : 'Tiếp nhận yêu cầu SOS và kết nối hỗ trợ người gọi.',
-    ACKNOWLEDGED: fall ? 'Đã tiếp nhận để xác minh. Xem camera trước khi xác nhận cần hỗ trợ; tiếp nhận chưa phải xác nhận té ngã.' : 'Đã có người tiếp nhận. Bắt đầu xử lý khi triển khai hỗ trợ.',
-    IN_PROGRESS: fall ? 'Đã xác nhận cần hỗ trợ. Theo dõi việc hỗ trợ và ghi kết quả thực tế khi hoàn tất.' : 'Đang xử lý sự cố. Ghi nhận kết quả khi hoàn thành hỗ trợ.',
-    RESOLVED: 'Đã xử lý xong. Kiểm tra kết quả trước khi đóng hồ sơ.',
-    CLOSED: 'Hồ sơ đã đóng. Có thể tiếp tục tra cứu thông tin.',
-    FALSE_ALARM: 'Sự cố đã được xác minh là báo động nhầm. Xem lý do trong kết quả xử lý.',
-  }[incident.status] || 'Kiểm tra thông tin sự cố từ máy chủ.';
+    OPEN: fall ? 'Tiếp nhận để xác minh dấu hiệu té ngã.' : 'Tiếp nhận và kết nối với người gọi.',
+    ACKNOWLEDGED: fall ? 'Chưa xác nhận té ngã' : 'Bắt đầu khi triển khai hỗ trợ.',
+    IN_PROGRESS: 'Ghi kết quả khi hoàn tất hỗ trợ.',
+    RESOLVED: 'Kiểm tra kết quả trước khi đóng hồ sơ.',
+  }[incident.status];
+  const routingPanel = routing && <IncidentRouting incident={incident} account={account} onChange={accept} onSaved={onSaved} disabled={!!error}/>;
+  const openDialog = action => setDialog({ action, snapshot: incident });
   return <article className="ec-detail" aria-label="Chi tiết sự cố">
-    <header className="ec-detail-header"><div><div className="ec-detail-kicker"><span className={`ec-source ${fall ? 'is-fall' : ''}`}>{incidentSource(incident)}</span><Severity value={incident.severity} /><Badge status={incident.status} /></div><h3>{info.title}</h3><p className="ec-reference">Mã tra cứu · {incident.incidentId.slice(-8).toUpperCase()}</p></div><span className={`ec-incident-symbol ${incident.severity === 'CRITICAL' ? 'is-critical' : ''}`}><Icon /></span></header>
-    <Freshness at={at} failed={!!error} />
-    {retained && <p className="ec-inline-warning">Đang giữ chi tiết đã chọn. Sự cố này không còn trong trang danh sách hiện tại.</p>}
-    {error && <div className="ec-notice ec-error" role="alert"><span>{error} Đang giữ chi tiết cũ; tạm khóa thao tác.</span><button className="ec-text-button" onClick={() => setRetry(value => value + 1)}>Thử lại</button></div>}
-    <section className={`ec-next-step ${incident.status === 'OPEN' && incident.severity === 'CRITICAL' ? 'is-urgent' : ''}`}>
-      <div><strong>{pendingReview && incident.status === 'ACKNOWLEDGED' ? 'Đang xác minh · Chưa xác nhận té ngã' : INCIDENT_STATUSES[incident.status]?.label || incident.status}</strong><p>{restricted ? 'Sự cố đang do nhân viên khác phụ trách. Theo dõi tiến trình hoặc liên hệ người phụ trách.' : guidance}</p></div>
-      {primary && <button className="ec-button ec-primary" disabled={!!error || primary === 'confirm' && !ready} title={primary === 'confirm' && !ready ? 'Mở camera và chờ kết nối để xác minh' : undefined} onClick={() => setDialog({ action: primary, snapshot: incident })}>{INCIDENT_ACTIONS[primary].title}<Icon name="arrow" /></button>}
-    </section>
-    {pendingReview && <div className="ec-fall-notice"><Icon /><div><strong>AI phát hiện dấu hiệu nghi té ngã · Cần xác minh</strong><p>Kiểm tra camera và tình huống thực tế. Nếu mất hình hoặc chưa đủ thông tin, giữ cảnh báo và tổ chức kiểm tra trực tiếp.</p></div></div>}
-    {(fall || canReviewIncident(incident, account)) && <IncidentCamera incident={incident} account={account} onChange={acceptMedia} />}
-    <div className="ec-detail-section-title"><span>01</span><h4>Tình huống & vị trí</h4></div>
-    <section className="ec-description"><h4>Nội dung sự cố</h4><p>{incident.description || 'Máy chủ chưa ghi nhận mô tả.'}</p><time>Ghi nhận lúc {stamp(incident.occurredAt)}</time></section>
-    <IncidentMap incident={incident} info={info} tick={tick} />
-    <IncidentEvidence incident={incident} />
-    <div className="ec-detail-section-title"><span>02</span><h4>Điều phối hỗ trợ</h4></div>
-    <div className="ec-info-grid"><section className="ec-info-card"><h4><Icon name="user" />Người phụ trách</h4><dl><div><dt>Nhân viên được điều phối</dt><dd>{info.responder || 'Chưa ghi nhận phân công'}</dd></div><div><dt>Đã tiếp nhận</dt><dd>{info.owner}</dd></div>{info.resolver && <div><dt>Xác nhận kết quả</dt><dd>{info.resolver}</dd></div>}</dl>{incident.sosRoutingStatus && <p className={`ec-routing ${incident.sosRoutingStatus === 'ASSIGNED' ? '' : 'is-warning'}`}>{SOS_ROUTING_LABELS[incident.sosRoutingStatus] || 'Chưa xác định kết quả điều phối'}</p>}</section><IncidentRobot incident={incident} info={info} tick={tick} /></div>
-    <IncidentRouting incident={incident} account={account} onChange={accept} onSaved={onSaved} />
-    <div className="ec-detail-section-title"><span>03</span><h4>Tiến trình & kết quả</h4></div>
-    <section className="ec-timeline"><h4>Tiến trình xử lý</h4><p>Các mốc thời gian do máy chủ ghi nhận.</p><ol>{incidentTimeline(incident).map((item, index) => <li className={`${item.done ? 'is-done' : ''} ${item.current ? 'is-current' : ''}`} key={`${item.label}-${index}`}><span className="ec-timeline-dot">{item.done ? <Icon name="check" /> : <Icon name="clock" />}</span><div><strong>{item.label}</strong><time>{item.at ? stamp(item.at) : 'Chưa ghi nhận thời điểm'}</time></div></li>)}</ol></section>
-    <div className="ec-detail-footer"><p>Việc xử lý sự cố và việc robot thực thi được theo dõi riêng.</p><Link to="/admin/live-operations">Mở vận hành trực tiếp <Icon name="arrow" /></Link>{actions.includes('false-alarm') && <button className="ec-text-button ec-false-alarm" disabled={!!error} onClick={() => setDialog({ action: 'false-alarm', snapshot: incident })}>Đánh dấu báo động nhầm</button>}</div>
-    <details className="ec-technical"><summary>Mã tra cứu & thông tin kỹ thuật</summary><dl>{[['ID sự cố', incident.incidentId], ['ID robot', incident.robotId], ['ID bản đồ', incident.mapId], ['ID điểm', incident.endpointId], ['ID người tiếp nhận', incident.acknowledgedByAccountId], ['ID người xử lý', incident.resolvedByAccountId], ['Phiên bản bản ghi', incident.rowVersion]].filter(([, value]) => value != null).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl></details>
-    {dialog && !monitoring && <IncidentDialog {...dialog} account={account} accept={accept} latest={() => current.current} latestMedia={() => currentMedia.current} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); onSaved(); }} />}
+    <header className="ec-detail-header">
+      <div className="ec-detail-kicker">
+        {!fall && <Siren className="ec-sos-icon" size={25}/>}
+        <h3>{incidentSource(incident)}</h3>
+        <Badge status={incident.status} fall={fall}/>
+        <span className="ec-reference" title="Mã tra cứu">#{incident.incidentId.slice(-8).toUpperCase()}</span>
+      </div>
+      <div className="ec-detail-meta">
+        <span title={info.endpoint}><MapPin size={17}/>{[place, floorName].filter(Boolean).join(' · ')}</span>
+        <span><Bot size={18}/>{info.robot}</span>
+        <span title={stamp(incident.occurredAt)}><Clock3 size={16}/>
+          <time dateTime={incident.occurredAt}>{Number.isFinite(delay) && delay >= 0 && delay < 1440 ? clockTime(incident.occurredAt) : stamp(incident.occurredAt)}</time>
+        </span>
+        <Severity value={incident.severity}/>
+      </div>
+    </header>
+    <Freshness at={at} failed={!!error} onlyWarning />
+    {retained && <p className="ec-inline-warning" role="status">Đang giữ chi tiết đã chọn. Sự cố này không còn trong trang danh sách hiện tại.</p>}
+    {error && <div className="ec-notice ec-error" role="alert"><span>{error} Đang giữ chi tiết cũ, tạm khóa thao tác.</span><button className="ec-text-button" onClick={() => setRetry(value => value + 1)}>Tải lại chi tiết</button></div>}
+    {open && (!fall || incidentOverdue(incident)) && <div className={`ec-wait-banner ${incidentOverdue(incident) ? 'is-overdue' : ''}`}>
+      <strong><Clock3 size={18}/>{delay > 0 ? `Đã chờ ${delay} phút` : elapsed(incident.occurredAt)}</strong>
+      <span>{incident.acknowledgedByAccountId ? info.owner : info.responder ? `Đã điều phối · ${info.responder}` : 'Chưa có người phụ trách'}</span>
+    </div>}
+    {restricted && <p className="ec-inline-warning">Sự cố đang do nhân viên khác phụ trách. Theo dõi tiến trình hoặc liên hệ người phụ trách.</p>}
+    <div className="ec-media-grid">
+      {showCamera && <IncidentCamera incident={incident} account={account} robotName={info.robot} onChange={acceptMedia} />}
+      <IncidentMap incident={incident} info={info} />
+      {!showCamera && (routingPanel || <section className="ec-assignment"><h4><UsersRound size={19}/>Điều phối hỗ trợ</h4><ResponderInfo incident={incident} info={info}/></section>)}
+    </div>
+    {primary && <section className="ec-next-step">
+      <span>{guidance}</span>
+      <div className="ec-step-actions">
+        {actions.includes('false-alarm') && <button className="ec-button ec-false-alarm" aria-label="Đánh dấu báo động nhầm"
+          disabled={!!error} onClick={() => openDialog('false-alarm')}>Báo động nhầm</button>}
+        <button className="ec-button ec-primary" disabled={!!error || primary === 'confirm' && !ready}
+          title={primary === 'confirm' && !ready ? 'Mở camera và chờ kết nối để xác minh' : undefined}
+          onClick={() => openDialog(primary)}><Check size={17}/>{INCIDENT_ACTIONS[primary].title}</button>
+      </div>
+    </section>}
+    {pendingReview && !ready && <p className="ec-review-note"><Info size={16}/>Chỉ xác nhận khi có hình trực tiếp của đúng sự cố. Nếu mất hình, giữ cảnh báo và kiểm tra trực tiếp.</p>}
+    {showCamera && routingPanel}
+    {inlineProgress && <section className="ec-progress-panel">
+      <h4><ListChecks size={19}/>Tiến trình xử lý</h4>
+      <IncidentProgress incident={incident}/>
+    </section>}
+    <IncidentDetailsList incident={incident} info={info} tick={tick} showOwner={showCamera && !routing} showProgress={!inlineProgress}/>
+    <div className="ec-detail-footer">
+      <span>Trạng thái robot được theo dõi riêng.</span>
+      <Link to="/admin/live-operations">Mở vận hành trực tiếp <ArrowUpRight size={15}/></Link>
+    </div>
+    {dialog && !monitoring && <IncidentDialog {...dialog} account={account} accept={accept} latest={() => current.current}
+      latestMedia={() => currentMedia.current} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); onSaved(); }} />}
   </article>;
 }
 

@@ -1,13 +1,48 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Map as MapIcon, MapPinOff, Maximize2, X } from 'lucide-react';
 import { apiRequest } from '../../../shared/api/client.js';
 import { loadSavedMap } from '../../../features/robotOperations/savedMap.js';
 import { imagePoint } from '../../../features/operations/monitorGeometry.js';
-import { matchingPresentation, presentationViewport } from '../../../features/operations/monitorPresentation.js';
+import { matchingPresentation, pixelToLocal } from '../../../features/operations/monitorPresentation.js';
+import { contentBounds } from '../../../features/facility/mapPresentationView.js';
 import { INCIDENT_STATUSES, isFallIncident } from '../../../features/operations/emergencyCenter.js';
 import { getIncidentLocation, getIncidentResponseRoute, emergencyError } from '../../../features/operations/emergencyApi.js';
 import { scopedIncidentLocation, routeReason } from '../../../features/operations/incidentLocation.js';
 import MapPresentationCanvas from '../mapStudio/MapPresentationCanvas.jsx';
+import './incidentMap.css';
+
+function IncidentMapFrame({ name, canExpand, children }) {
+  const dialog = useRef(null);
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (expanded) dialog.current.showModal();
+  }, [expanded]);
+  const title = <>
+    <h4><MapIcon size={18} aria-hidden="true" />Vị trí ghi nhận</h4>
+    <span title={name}>{name}</span>
+  </>;
+  return <section className="ec-map-card">
+    <header className="ec-map-heading">
+      {title}
+      <button type="button" aria-label="Phóng to bản đồ sự cố" title="Phóng to bản đồ sự cố" aria-haspopup="dialog"
+        disabled={!canExpand} onClick={() => setExpanded(true)}>
+        <Maximize2 size={16} aria-hidden="true" />
+      </button>
+    </header>
+    {children}
+    {expanded && <dialog className="ec-map-modal" ref={dialog} aria-label="Bản đồ sự cố" onClose={() => setExpanded(false)}>
+      <header className="ec-map-heading">
+        {title}
+        <button type="button" aria-label="Đóng bản đồ phóng to" title="Đóng bản đồ phóng to" onClick={() => dialog.current.close()}>
+          <X size={20} aria-hidden="true" />
+        </button>
+      </header>
+      {children}
+      <p className="ec-map-note">Bản đồ thể hiện vị trí ghi nhận tại thời điểm xảy ra sự cố.</p>
+    </dialog>}
+  </section>;
+}
 
 export function IncidentMap({ incident, info }) {
   const [saved, setSaved] = useState(null), [published, setPublished] = useState(null), [error, setError] = useState(''), [retry, setRetry] = useState(0);
@@ -49,36 +84,63 @@ export function IncidentMap({ incident, info }) {
   const target = scoped?.destination && imagePoint(scoped.destination, saved.metadata);
   const routePoints = scoped?.points.map(value => imagePoint(value, saved.metadata)) || [];
   const routeVisible = routePoints.length > 1 && routePoints.every(Boolean);
-  const radius = saved ? Math.max(saved.metadata.width_px, saved.metadata.height_px) / 65 : 0;
+  // Fit the published rooms and the entire recorded route together, even on
+  // rotated maps whose scan contains large blank margins.
+  const rotation = published?.document.rotationDegrees ?? 0;
+  const view = published && contentBounds(published.source, published.document.features, [], rotation, {
+    localPoints: [point, observation, target, ...routePoints].filter(Boolean).map(p => pixelToLocal(p, published.source)),
+  });
+  const spanPx = view ? Math.max(view.width, view.height) / published.source.resolutionMPerPixel
+    : saved ? Math.max(saved.metadata.width_px, saved.metadata.height_px) : 0;
+  const radius = spanPx / 36;
   const ongoing = ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS'].includes(incident.status);
-  const markerColor = ongoing ? '#e5484d' : incident.status === 'RESOLVED' ? '#25836c' : '#7a8a9f';
-  const marker = point && <g className={`ec-sos-marker ${ongoing ? 'is-active' : ''}`} data-status={incident.status} style={{ '--ec-marker-color': markerColor }} transform={`translate(${point.x} ${point.y})`}><title>Vị trí ghi nhận trong sự cố</title>
+  const markerColor = ongoing ? '#dc303a' : incident.status === 'RESOLVED' ? '#25836c' : '#687b91';
+  const marker = point && <g className={`ec-sos-marker ${ongoing ? 'is-active' : ''}`} data-status={incident.status} transform={`translate(${point.x} ${point.y}) rotate(${-rotation})`}><title>Vị trí ghi nhận trong sự cố</title>
     <circle r={radius * 2} fill={markerColor} fillOpacity=".12" />
     {ongoing && <circle className="ec-sos-pulse" r={radius * 1.5} fill={markerColor} fillOpacity=".2" stroke={markerColor} strokeOpacity=".5" strokeWidth={radius * .15} />}
     <circle className="ec-sos-marker-core" r={radius} fill={markerColor} stroke="white" strokeWidth={radius * .25} />
-    <text textAnchor="middle" dominantBaseline="central" fill="white" fontSize={radius * 1.4} fontWeight="800">{ongoing ? '!' : '✓'}</text>
+    {fall && ongoing ? <g transform={`scale(${radius / 10})`} fill="white">
+      <circle cy="-3.1" r="2.7" />
+      <path d="M-5.5 5.1a5.5 4.5 0 0 1 11 0Z" />
+    </g> : <text textAnchor="middle" dominantBaseline="central" fill="white" fontSize={radius * 1.35} fontWeight="800">{ongoing ? '!' : '✓'}</text>}
   </g>;
   const overlays = <>
-    {routeVisible && <polyline className="ec-response-route" points={routePoints.map(p => `${p.x},${p.y}`).join(' ')} fill="none" stroke="#2864ed" strokeWidth={Math.max(1, radius / 3)} strokeLinecap="round" strokeLinejoin="round"><title>Đường đi bộ hỗ trợ từ phòng trực</title></polyline>}
+    {routeVisible && <polyline className="ec-response-route" points={routePoints.map(p => `${p.x},${p.y}`).join(' ')} fill="none" stroke="#2864ed" strokeWidth={3} vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round"><title>Đường đi bộ hỗ trợ từ phòng trực</title></polyline>}
     {target && !point && !observation && <g transform={`translate(${target.x} ${target.y})`}><circle r={radius} fill="#2864ed" stroke="white" strokeWidth={radius / 4} /><title>Điểm hỗ trợ do máy chủ ghi nhận</title></g>}
-    {observation && <g className="ec-observation-marker" transform={`translate(${observation.x} ${observation.y})`}><rect x={-radius} y={-radius} width={radius * 2} height={radius * 2} rx={radius / 3} fill="#2864ed" stroke="white" strokeWidth={radius / 4} /><title>Vị trí robot lúc phát hiện, chưa phải vị trí người</title></g>}
+    {observation && <g className="ec-observation-marker" transform={`translate(${observation.x} ${observation.y}) rotate(${-rotation}) scale(.8)`}><rect x={-radius} y={-radius} width={radius * 2} height={radius * 2} rx={radius / 3} fill="#2864ed" stroke="white" strokeWidth={radius / 4} /><title>Vị trí robot lúc phát hiện, chưa phải vị trí người</title></g>}
     {marker}
   </>;
-  const view = published && presentationViewport(published, 1);
-  return <section className="ec-context-card ec-map-card"><header><div><h4>Vị trí ghi nhận</h4><p>{info.map}</p></div><span className="ec-small-tag">Bản đồ sự cố</span></header>
-    <div className="ec-map-preview">{saved ? published ? <MapPresentationCanvas source={published.source} document={published.document} preview imageUrl={saved.url} viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`} role="img" aria-label="Bản đồ vị trí ghi nhận sự cố"><g transform={`scale(${published.source.widthM / saved.metadata.width_px} ${published.source.heightM / saved.metadata.height_px})`}>{overlays}</g></MapPresentationCanvas>
-      : <svg viewBox={`0 0 ${saved.metadata.width_px} ${saved.metadata.height_px}`} role="img" aria-label="Bản đồ vị trí ghi nhận sự cố"><image href={saved.url} width={saved.metadata.width_px} height={saved.metadata.height_px} />{overlays}</svg>
-      : <div className="ec-map-placeholder"><span>⌖</span><strong>{!incident.mapId ? 'Chưa có bản đồ liên kết' : error ? 'Chưa tải được bản đồ' : 'Đang tải bản đồ…'}</strong>{error && <button className="ec-text-button" onClick={() => setRetry(value => value + 1)}>Thử lại bản đồ</button>}</div>}</div>
-    <footer><strong>{info.endpoint}</strong>{point && <span className={`ec-map-location-status ${ongoing ? 'is-active' : ''}`} style={{ '--ec-marker-color': markerColor }}><i />{fall ? 'Vị trí người được ghi nhận' : ongoing ? 'Điểm SOS đang diễn ra' : INCIDENT_STATUSES[incident.status]?.label || 'Vị trí ghi nhận'}</span>}
-      {observation && <span className="ec-map-location-status ec-observation-label">■ Vị trí robot lúc phát hiện</span>}
-      <p>{saved && point ? 'Vị trí do sự cố ghi nhận, không phải vị trí robot trực tiếp.' : observation ? 'Chưa xác định vị trí người cần hỗ trợ. Điểm màu xanh là vị trí robot lúc quan sát.' : info.coordinates ? `Tọa độ ghi nhận: ${info.coordinates}. Chưa thể đánh dấu trên bản đồ.` : 'Chưa có tọa độ ghi nhận. Không thể xác định vị trí người cần hỗ trợ trên bản đồ.'}</p>
-      {routeVisible && Number.isFinite(scoped?.distanceM) && <p className="ec-route-summary">Đường đi bộ hỗ trợ từ phòng trực: {scoped.distanceM?.toLocaleString('vi-VN', { maximumFractionDigits: 1 }) ?? '—'} m. {location.destinationBasis?.startsWith('ROBOT') ? 'Đích là vị trí robot lúc phát hiện; cần tìm người trong khu vực quan sát.' : 'Đích do máy chủ xác định từ vị trí sự cố.'}</p>}
+  return <IncidentMapFrame name={info.map} canExpand={!!saved}>
+    <div className="ec-map-preview">
+      {!saved ? <div className="ec-map-placeholder" role="status">
+        <MapPinOff size={28} aria-hidden="true" />
+        <strong>{!incident.mapId ? 'Chưa có bản đồ liên kết' : error ? 'Chưa tải được bản đồ' : 'Đang tải bản đồ…'}</strong>
+        {error && <button type="button" className="ec-text-button" onClick={() => setRetry(value => value + 1)}>Thử lại bản đồ</button>}
+      </div> : published ? <MapPresentationCanvas source={published.source} document={published.document} preview imageUrl={saved.url}
+        tabIndex={-1} viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`} role="img" aria-label="Bản đồ vị trí ghi nhận sự cố">
+        <g transform={`scale(${published.source.widthM / saved.metadata.width_px} ${published.source.heightM / saved.metadata.height_px})`}>{overlays}</g>
+      </MapPresentationCanvas> : <svg viewBox={`0 0 ${saved.metadata.width_px} ${saved.metadata.height_px}`} role="img" aria-label="Bản đồ vị trí ghi nhận sự cố">
+        <image href={saved.url} width={saved.metadata.width_px} height={saved.metadata.height_px} />{overlays}
+      </svg>}
+    </div>
+    <footer className="ec-map-legend">
+      {point && <span className="ec-map-location-status" style={{ '--ec-marker-color': markerColor }}>
+        <i />{fall ? 'Vị trí người' : ongoing ? 'Điểm SOS' : INCIDENT_STATUSES[incident.status]?.label || 'Vị trí ghi nhận'}
+      </span>}
+      {observation && <span className="ec-map-location-status ec-observation-label"><i />Robot lúc phát hiện</span>}
+      {target && !point && !observation && <span className="ec-map-location-status"><i />Điểm hỗ trợ</span>}
+      {!point && (saved || error || !incident.mapId) && <p>{observation ? 'Chưa xác định vị trí người cần hỗ trợ.' : info.coordinates
+        ? `Tọa độ ghi nhận ${info.coordinates}. Chưa thể đánh dấu trên bản đồ.` : 'Chưa có tọa độ ghi nhận trên bản đồ.'}</p>}
+      {routeVisible && <p className="ec-route-summary">Đường đi bộ hỗ trợ từ phòng trực{Number.isFinite(scoped?.distanceM)
+        ? ` · ${scoped.distanceM.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} m` : ''}.
+        {location.destinationBasis?.startsWith('ROBOT') && ' Đích là vị trí robot lúc phát hiện. Cần tìm người trong khu vực quan sát.'}
+      </p>}
       {location?.status === 'UNAVAILABLE' && <p className="ec-inline-warning">{routeReason(location.reason)}</p>}
       {locationError && <p className="ec-inline-warning" role="status">{locationError}</p>}
-      {(locationError || location?.status === 'UNAVAILABLE' || location && saved && !scoped) && <button className="ec-text-button" onClick={() => setRetry(value => value + 1)}>Thử lại vị trí / đường hỗ trợ</button>}
       {location && saved && !scoped && <p className="ec-inline-warning">Dữ liệu vị trí chưa khớp phiên bản bản đồ. Chưa thể vẽ đường hỗ trợ.</p>}
+      {(locationError || location?.status === 'UNAVAILABLE' || location && saved && !scoped) && <button type="button" className="ec-text-button" onClick={() => setRetry(value => value + 1)}>Thử lại vị trí / đường hỗ trợ</button>}
     </footer>
-  </section>;
+  </IncidentMapFrame>;
 }
 
 const robotStatuses = { IDLE: 'Đang rảnh', BUSY: 'Đang thực hiện công việc', OFFLINE: 'Ngoại tuyến', ERROR: 'Cần kiểm tra', CHARGING: 'Đang sạc', MAINTENANCE: 'Đang bảo trì' };
