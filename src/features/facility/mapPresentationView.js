@@ -54,7 +54,7 @@ export function rotationBounds(source, degrees = 0) {
 
 export const isVisibleMapFeature = feature => !['DOOR', 'CORRIDOR', 'LANDMARK'].includes(presentationFeatureKind(feature));
 
-export function contentBounds(source, features = [], endpoints = [], degrees = 0, { outline = [], localPoints = [] } = {}) {
+export function contentBounds(source, features = [], endpoints = [], degrees = 0, { outline = [], localPoints = [], tight = false } = {}) {
   const full = rotationBounds(source, degrees);
   if (outline === fullMapOutline) return full;
 
@@ -75,6 +75,7 @@ export function contentBounds(source, features = [], endpoints = [], degrees = 0
   }
   for (const point of localPoints) include(point);
   if (count < 3) return full;
+  if (tight && right > left && bottom > top) return { x: left, y: top, width: right - left, height: bottom - top };
 
   const padX = outline.length ? Math.max(full.width * .01, (right - left) * .04) : Math.max(.25, (right - left) * .07);
   const padY = outline.length ? Math.max(full.height * .01, (bottom - top) * .04) : Math.max(.25, (bottom - top) * .07);

@@ -1,17 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { CalendarPlus, Check, ChevronDown, Clock3, LockKeyhole, MapPin, Moon, MoonStar, Sun, Sunrise, UserRound, X } from 'lucide-react';
+import ShiftRoomPicker from './ShiftRoomPicker.jsx';
+import { shiftRoomTitle } from '../../../features/operations/shiftRoomLabels.js';
+import './shiftAssignment.css';
 import { toast } from '../../../shared/notifications/toast.js';
 import { callBackend } from '../../../shared/api/contractRequest.js';
 import { readCatalog } from '../../../features/facility/operationalCatalog.js';
-import { dateLabel, dayKey, fixedShiftPeriods, shiftActions, shiftAttendance, shiftFingerprint, shiftState, timeLabel, validateShift } from '../../../features/operations/staffShifts.js';
+import { dateLabel, dayKey, fixedShiftPeriods, roomName, SHIFT_ZONE, shiftActions, shiftAttendance, shiftFingerprint, shiftState, staffName, timeLabel, validateShift } from '../../../features/operations/staffShifts.js';
 
-export const staffName = person => person?.account?.fullName || person?.fullName || person?.staffCode || 'Chưa có tên';
-export const roomName = room => room?.roomName || room?.roomCode || 'Chưa có tên phòng';
+const periodIcons = [Moon, Sunrise, Sun, MoonStar];
+const shiftDay = new Intl.DateTimeFormat('vi-VN', { timeZone: SHIFT_ZONE, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const shortDate = value => dayKey(value).split('-').reverse().slice(0, 2).join('/');
 
 function Modal({ title, subtitle, busy, onClose, children, className = '' }) {
   const dialog = useRef(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
   return <dialog ref={dialog} className={`ss-dialog ${className}`} aria-label={title} onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
-    <header className="ss-dialog-head"><div><span className="ss-eyebrow">QUẢN LÝ CA TRỰC</span><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div><button type="button" className="ss-icon-button" aria-label="Đóng biểu mẫu" disabled={busy} onClick={onClose}>×</button></header>
+    <header className="ss-dialog-head">
+      {className === 'ss-assign' && <span className="ss-dialog-symbol"><CalendarPlus size={24} /></span>}
+      <div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
+      <button type="button" className="ss-icon-button" aria-label="Đóng biểu mẫu" disabled={busy} onClick={onClose}><X size={19} /></button>
+    </header>
     {children}
   </dialog>;
 }
@@ -21,20 +30,40 @@ export function ShiftForm({ draft, data, onClose, onSaved, onRefresh }) {
   const initial = original || draft.preset;
   const periods = fixedShiftPeriods(draft.day || dayKey(initial.startsAt));
   const [form, setForm] = useState(() => ({ staffProfileId: initial.staffProfileId || '', roomId: initial.roomId || '', periodStart: initial.startsAt, note: initial.note || '' }));
-  const period = original || periods.find(p => p.startsAt === form.periodStart);
+  const period = original ? { name: original.shiftName, startsAt: original.startsAt, endsAt: original.endsAt }
+    : periods.find(p => p.startsAt === form.periodStart);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const lock = useRef(false);
-  const field = (key, value) => setForm(previous => ({ ...previous, [key]: value }));
+  const field = (key, value) => { setError(''); setForm(previous => ({ ...previous, [key]: value })); };
   const staff = data.staff.filter(p => p.active !== false && (!p.account?.status || p.account.status === 'ACTIVE') || p.staffProfileId === original?.staffProfileId);
-  const rooms = data.rooms.filter(r => r.active !== false && r.operational !== false);
+  const rooms = useMemo(() => data.rooms.filter(r => r.active !== false && r.operational !== false), [data.rooms]);
+  const roomOptions = useMemo(() => {
+    const counts = new Map();
+    const names = rooms.map(room => {
+      const name = shiftRoomTitle(room);
+      counts.set(name, (counts.get(name) || 0) + 1);
+      return name;
+    });
+    return rooms.map(({ roomId, roomCode, roomType }, index) => {
+      const name = names[index];
+      const showCode = roomCode && roomCode !== name && (!roomCode.includes('_') || counts.get(name) > 1);
+      return <option key={roomId} value={roomId}>{name}{showCode && ' · ' + roomCode}{roomType === 'SOS' && ' · Tiếp nhận SOS'}</option>;
+    });
+  }, [rooms]);
+  const person = staff.find(row => row.staffProfileId === form.staffProfileId);
+  const initials = person && staffName(person).trim().split(/\s+/).slice(-2).map(word => word[0]).join('').toLocaleUpperCase('vi');
   useEffect(() => {
-    if (form.roomId && !rooms.some(room => room.roomId === form.roomId)) field('roomId', '');
-  }, [data.rooms, form.roomId]);
+    if (form.roomId && !rooms.some(room => room.roomId === form.roomId)) setForm(previous => ({ ...previous, roomId: '' }));
+  }, [rooms, form.roomId]);
   const submit = async event => {
     event.preventDefault(); if (lock.current) return;
     setError('');
+    if (!staff.some(row => row.staffProfileId === form.staffProfileId)) {
+      setError('Nhân viên không còn trong danh sách. Hãy chọn lại nhân viên trực.');
+      return;
+    }
     if (!period) { setError('Hãy chọn ca trực trong danh sách có sẵn.'); return; }
-    const body = { staffProfileId: form.staffProfileId, roomId: form.roomId, shiftName: original ? original.shiftName : period.name, startsAt: period.startsAt, endsAt: period.endsAt, note: form.note.trim() || null,
+    const body = { staffProfileId: form.staffProfileId, roomId: form.roomId, shiftName: period.name, startsAt: period.startsAt, endsAt: period.endsAt, note: form.note.trim() || null,
       slots: (original?.slots || []).map(s => ({ sequenceNo: s.sequenceNo, startsAt: s.startsAt, endsAt: s.endsAt, status: s.status, note: s.note ?? null })),
       ...(!original ? { shiftCode: initial.shiftCode } : {}),
     };
@@ -55,19 +84,75 @@ export function ShiftForm({ draft, data, onClose, onSaved, onRefresh }) {
     } catch (cause) { toast.error('Không lưu được ca trực.', cause.message); }
     finally { lock.current = false; setBusy(false); }
   };
-  return <Modal title={original ? 'Chỉnh sửa ca trực' : 'Phân ca trực'} subtitle={original ? 'Điều chỉnh nhân viên, phòng và ghi chú. Giữ nguyên ca và thời gian đã phân.' : 'Chọn ca có sẵn để phân công. Giờ trực tự lấy theo ca, theo giờ Việt Nam (UTC+7).'} busy={busy} onClose={onClose}>
+  const now = Date.now();
+  const started = !original && period?.start <= now && period?.end > now;
+  return <Modal className="ss-assign" title={original ? 'Chỉnh sửa ca trực' : 'Phân ca trực'}
+    subtitle={shiftDay.format(new Date(initial.startsAt))} busy={busy} onClose={onClose}>
     <form onSubmit={submit}>
-      <fieldset disabled={busy} className="ss-form-fields">
-        <label>Nhân viên trực *<select required value={form.staffProfileId} onChange={e => field('staffProfileId', e.target.value)}><option value="">Chọn nhân viên</option>{staff.map(p => <option key={p.staffProfileId} value={p.staffProfileId}>{staffName(p)} · {p.staffCode}{p.active === false || p.account?.status && p.account.status !== 'ACTIVE' ? ' · Không hoạt động' : ''}</option>)}</select></label>
-        <label>Phòng phụ trách *<select required value={form.roomId} onChange={e => field('roomId', e.target.value)}><option value="">Chọn phòng</option>{rooms.map(r => <option key={r.roomId} value={r.roomId}>{roomName(r)} · {r.roomCode}{r.roomType === 'SOS' ? ' · Tiếp nhận SOS' : ''}</option>)}</select></label>
-        {original ? <div className="ss-assigned-period ss-wide"><span>Ca đã phân</span><strong>{original.shiftName}</strong><small>Giữ nguyên thời gian ca đã lưu, kể cả các ca cũ khác khung hiện tại.</small></div> : <label className="ss-wide">Ca trực *<select required value={form.periodStart} onChange={e => field('periodStart', e.target.value)}>{periods.map(p => <option key={p.startsAt} value={p.startsAt} disabled={p.end <= Date.now()}>{p.name} · {timeLabel(p.start)}–{timeLabel(p.end)}{dayKey(p.startsAt) !== dayKey(p.endsAt) ? ' (+1 ngày)' : ''}{p.end <= Date.now() ? ' · Đã qua giờ' : ''}</option>)}</select></label>}
-        {period && <dl className="ss-fixed-times ss-wide" aria-label="Thời gian cố định của ca"><div><dt>Bắt đầu</dt><dd>{dateLabel(period.startsAt)}</dd></div><div><dt>Kết thúc</dt><dd>{dateLabel(period.endsAt)}</dd></div><span>Giờ cố định theo ca · UTC+7</span></dl>}
-        <p className="ss-inline-note ss-wide">{!original && period && Date.parse(period.startsAt) < Date.now() && Date.parse(period.endsAt) > Date.now() ? 'Ca đang diễn ra. Phân công bổ sung giữ nguyên khung ca; nhân viên cần check-in trên ứng dụng để được tính đang trực.' : 'Thời gian không chỉnh tại biểu mẫu phân công. Hệ thống kiểm tra trùng ca của nhân viên khi lưu.'}</p>
-        <label className="ss-wide">Ghi chú bàn giao<textarea rows={3} maxLength={4000} value={form.note} onChange={e => field('note', e.target.value)} placeholder="Nội dung cần lưu ý cho người trực…" /></label>
-        {!!original?.slots?.length && <details className="ss-advanced ss-wide"><summary>Khung giờ con đã lưu <span>{original.slots.length} khung</span></summary><p>Các khung giờ con được giữ nguyên khi điều chỉnh phân công.</p><ul>{original.slots.map(s => <li key={s.slotId || s.sequenceNo}>{dateLabel(s.startsAt)} → {dateLabel(s.endsAt)}</li>)}</ul></details>}
+      <fieldset disabled={busy} className="ss-assign-body">
+        <div className="ss-assign-fields">
+          <label>
+            <span>Nhân viên trực <i>*</i></span>
+            <span className="ss-choice">
+              <span className="ss-staff-avatar" aria-hidden="true">{initials || <UserRound size={17} />}</span>
+              <select required aria-label="Nhân viên trực *" value={form.staffProfileId} onChange={e => field('staffProfileId', e.target.value)}>
+                <option value="">Chọn nhân viên</option>
+                {staff.map(p => <option key={p.staffProfileId} value={p.staffProfileId}>
+                  {staffName(p)}{p.staffCode && ' · ' + p.staffCode}{p.active === false || p.account?.status && p.account.status !== 'ACTIVE' ? ' · Không hoạt động' : ''}
+                </option>)}
+              </select>
+              <ChevronDown size={16} />
+            </span>
+          </label>
+          {original ? <div className="ss-assigned-period">
+            <span>Ca đã phân</span><strong>{original.shiftName}</strong>
+            <small>Giữ nguyên thời gian ca đã lưu khi điều chỉnh phân công.</small>
+          </div> : <fieldset className="ss-periods">
+            <legend>Ca trực <i>*</i> <small>Giờ Việt Nam (UTC+7)</small></legend>
+            <div>{periods.map((p, index) => {
+              const Icon = periodIcons[index], past = p.end <= now;
+              return <label key={p.startsAt} className="ss-period">
+                <input type="radio" name="period" aria-label={p.name} value={p.startsAt} checked={p.startsAt === form.periodStart}
+                  onChange={e => field('periodStart', e.target.value)} disabled={past} />
+                <span><Icon size={17} />{p.name}{past && <LockKeyhole size={14} />}</span>
+                <small>{timeLabel(p.start)} – {timeLabel(p.end)}{dayKey(p.start) !== dayKey(p.end) && <em> (+1 ngày)</em>}</small>
+              </label>;
+            })}</div>
+          </fieldset>}
+          <label>
+            <span>Phòng phụ trách <i>*</i></span>
+            <span className="ss-choice">
+              <MapPin size={18} />
+              <select required aria-label="Phòng phụ trách *" value={form.roomId} onChange={e => field('roomId', e.target.value)}>
+                <option value="">Chọn phòng</option>
+                {roomOptions}
+              </select>
+              <ChevronDown size={16} />
+            </span>
+          </label>
+          <label className="ss-handover">
+            <span>Ghi chú bàn giao <small>(tùy chọn)</small></span>
+            <textarea rows={4} maxLength={4000} value={form.note} onChange={e => field('note', e.target.value)} placeholder="Nhập nội dung cần lưu ý cho người trực…" />
+          </label>
+          {!!original?.slots?.length && <details className="ss-advanced">
+            <summary>Khung giờ con đã lưu <span>{original.slots.length} khung</span></summary>
+            <p>Các khung giờ con được giữ nguyên khi điều chỉnh phân công.</p>
+            <ul>{original.slots.map(s => <li key={s.slotId || s.sequenceNo}>{dateLabel(s.startsAt)} → {dateLabel(s.endsAt)} · {s.status}</li>)}</ul>
+          </details>}
+        </div>
+        <ShiftRoomPicker rooms={rooms} roomId={form.roomId} onChange={id => field('roomId', id)}
+          period={period} shifts={data.shifts} staff={data.staff} disabled={busy} />
       </fieldset>
       {error && <p role="alert" className="ss-notice ss-notice-error">{error}</p>}
-      <footer className="ss-dialog-footer"><button type="button" disabled={busy} onClick={onClose}>Đóng</button><button className="ss-primary" type="submit" disabled={busy}>{busy ? 'Đang lưu…' : original ? 'Lưu thay đổi' : 'Lưu ca trực'}</button></footer>
+      <footer className="ss-dialog-footer">
+        {period && <div className="ss-assign-time" aria-label="Thời gian cố định của ca">
+          <span><Clock3 size={17} />Thời gian trực</span>
+          <strong>{timeLabel(period.startsAt)} ngày {shortDate(period.startsAt)} → {timeLabel(period.endsAt)} ngày {shortDate(period.endsAt)}</strong>
+          {started && <small>Ca đang diễn ra. Nhân viên cần check-in trên ứng dụng.</small>}
+        </div>}
+        <button type="button" disabled={busy} onClick={onClose}>Hủy</button>
+        <button className="ss-primary" disabled={busy} type="submit"><Check size={18} />{busy ? 'Đang lưu…' : original ? 'Lưu thay đổi' : 'Lưu ca trực'}</button>
+      </footer>
     </form>
   </Modal>;
 }

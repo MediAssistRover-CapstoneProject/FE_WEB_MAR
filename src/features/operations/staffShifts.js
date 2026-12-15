@@ -1,4 +1,6 @@
 export const SHIFT_ZONE = 'Asia/Ho_Chi_Minh';
+export const staffName = person => person?.account?.fullName || person?.fullName || person?.staffCode || 'Chưa có tên';
+export const roomName = room => room?.roomName || room?.roomCode || 'Chưa có tên phòng';
 export const DAY_MS = 86400000;
 export const HOUR_MS = 3600000;
 export const SHIFT_STATUSES = { PLANNED: 'Đã lên lịch', ACTIVE: 'Đã kích hoạt', COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy' };
@@ -55,25 +57,56 @@ export function isFixedShiftPeriod(shift) {
   return fixedShiftPeriods(dayKey(shift.startsAt)).some(period => period.start === Date.parse(shift.startsAt) && period.end === Date.parse(shift.endsAt));
 }
 
+function coveragePeriod(shift, start, end, now) {
+  const status = shiftStatus(shift);
+  if (!['PLANNED', 'ACTIVE', 'COMPLETED'].includes(status)) return null;
+  const started = Date.parse(shift.startsAt);
+  const from = Math.max(start, started);
+  let to = Math.min(end, Date.parse(shift.endsAt));
+  if (status === 'COMPLETED') {
+    // Prefer actual checkout; admin-ended shifts use the transition timestamp.
+    const checkedOut = Date.parse(shift.checkedOutAt), updated = Date.parse(shift.updatedAt);
+    const completedAt = checkedOut >= started ? checkedOut : updated >= started ? updated : to;
+    to = Math.min(to, now, completedAt);
+  }
+  return from < to ? { from, to, shift } : null;
+}
+
 // Union intervals: multiple staff covering the same room must not inflate coverage.
-export function roomCoverage(shifts, roomId, start, end, now = Date.now()) {
-  const periods = shifts.filter(s => s.roomId === roomId && ['PLANNED', 'ACTIVE', 'COMPLETED'].includes(shiftStatus(s)) && overlaps(s.startsAt, s.endsAt, start, end))
-    .map(s => {
-      const from = Date.parse(s.startsAt), to = Date.parse(s.endsAt), updated = Date.parse(s.updatedAt), checkedOut = Date.parse(s.checkedOutAt);
-      // Prefer actual checkout; admin-ended shifts use the transition timestamp.
-      const completedAt = Number.isFinite(checkedOut) && checkedOut >= from ? checkedOut : Number.isFinite(updated) && updated >= from ? updated : to;
-      const completedEnd = shiftStatus(s) === 'COMPLETED' ? Math.min(to, now, completedAt) : to;
-      return [Math.max(start, from), Math.min(end, completedEnd)];
-    }).filter(([from, to]) => from < to).sort((a, b) => a[0] - b[0]);
+function mergeCoverage(periods, start, end) {
+  periods.sort((a, b) => a.from - b.from);
   let cursor = start;
   const gaps = [];
-  for (const [from, to] of periods) {
+  for (const { from, to } of periods) {
     if (from > cursor) gaps.push({ start: cursor, end: from });
     cursor = Math.max(cursor, to);
   }
   if (cursor < end) gaps.push({ start: cursor, end });
   const missing = gaps.reduce((sum, gap) => sum + gap.end - gap.start, 0);
   return { gaps, coveredMs: end - start - missing, ratio: (end - start - missing) / (end - start), state: missing === 0 ? 'full' : missing === end - start ? 'empty' : 'partial' };
+}
+
+export function roomCoverage(shifts, roomId, start, end, now = Date.now()) {
+  const periods = shifts.filter(shift => shift.roomId === roomId)
+    .map(shift => coveragePeriod(shift, start, end, now)).filter(Boolean);
+  return mergeCoverage(periods, start, end);
+}
+
+// Use the same covered intervals in the map, room list and daily coverage view.
+export function assignmentCoverage(rooms, shifts, staff, start, end, now = Date.now()) {
+  const people = new Map(staff.map(person => [person.staffProfileId, staffName(person)]));
+  const byRoom = new Map();
+  for (const shift of shifts) {
+    const period = coveragePeriod(shift, start, end, now);
+    if (!period) continue;
+    if (!byRoom.has(shift.roomId)) byRoom.set(shift.roomId, []);
+    byRoom.get(shift.roomId).push(period);
+  }
+  return new Map(rooms.map(room => {
+    const periods = byRoom.get(room.roomId) || [];
+    const names = [...new Set(periods.map(({ shift }) => people.get(shift.staffProfileId) || shift.staffCode).filter(Boolean))];
+    return [room.roomId, { ...mergeCoverage(periods, start, end), names }];
+  }));
 }
 
 export function shiftFingerprint(shift) {

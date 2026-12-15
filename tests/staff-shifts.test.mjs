@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DAY_MS, HOUR_MS, dayKey, dayStart, displayBlocks, effectiveShift, fixedShiftPeriods, isFixedShiftPeriod, roomCoverage, shiftActions, shiftAttendance, shiftFingerprint, shiftState, shiftStatus, shiftsOnDay, validateShift } from '../src/features/operations/staffShifts.js';
+import { DAY_MS, HOUR_MS, assignmentCoverage, dayKey, dayStart, displayBlocks, effectiveShift, fixedShiftPeriods, isFixedShiftPeriod, roomCoverage, shiftActions, shiftAttendance, shiftFingerprint, shiftState, shiftStatus, shiftsOnDay, validateShift } from '../src/features/operations/staffShifts.js';
 const day = '2026-11-03', start = dayStart(day), now = start + 10 * HOUR_MS;
 const shift = (from, to, extra = {}) => ({ shiftId: 'a', staffProfileId: 'staff', roomId: 'room', shiftName: 'Ca trực', status: 'PLANNED', startsAt: new Date(start + from * HOUR_MS).toISOString(), endsAt: new Date(start + to * HOUR_MS).toISOString(), slots: [], ...extra });
 
@@ -13,6 +13,30 @@ test('coverage merges overlapping and touching staff intervals, ignores cancelle
   const coverage = roomCoverage([shift(6, 9), shift(8, 10, { shiftId: 'b' }), shift(10, 12, { shiftId: 'c' }), shift(0, 24, { status: 'CANCELLED' }), shift(0, 24, { roomId: 'other' })], 'room', start + 6 * HOUR_MS, start + 12 * HOUR_MS);
   assert.equal(coverage.state, 'full'); assert.equal(coverage.coveredMs, 6 * HOUR_MS); assert.deepEqual(coverage.gaps, []);
   assert.equal(roomCoverage([shift(0, 24, { status: 'CANCELLED' })], 'room', start, start + DAY_MS).state, 'empty');
+});
+test('room picker lists only staff who cover part of the selected period', () => {
+  const staff = [{ staffProfileId: 'staff', account: { fullName: 'Hà' } }];
+  const rows = [
+    shift(6, 12, { status: 'ACTIVE', checkedOutAt: new Date(start + 9 * HOUR_MS).toISOString() }),
+    shift(6, 12, { staffProfileId: 'other', staffCode: 'NV02', status: 'CANCELLED' }),
+    shift(6, 12, { staffProfileId: 'unknown', staffCode: 'NV03', status: 'UNKNOWN' }),
+  ];
+  const pick = from => assignmentCoverage([{ roomId: 'room' }], rows, staff, start + from * HOUR_MS, start + 12 * HOUR_MS, now).get('room');
+  assert.deepEqual(pick(6).names, ['Hà']);
+  assert.deepEqual(pick(6).gaps, [{ start: start + 9 * HOUR_MS, end: start + 12 * HOUR_MS }]);
+  assert.deepEqual(pick(10).names, []);
+  assert.equal(pick(10).state, 'empty');
+});
+test('room picker combines shifts across midnight without duplicating names or counting adjacent shifts', () => {
+  const rows = [
+    shift(22, 25, { staffCode: 'NV01' }), shift(25, 26, { staffCode: 'NV01' }),
+    shift(27, 30, { staffProfileId: 'other', staffCode: 'NV02' }),
+    shift(18, 24, { staffProfileId: 'previous', staffCode: 'NV03' }),
+  ];
+  const coverage = assignmentCoverage([{ roomId: 'room' }], rows, [], start + DAY_MS, start + 30 * HOUR_MS, now).get('room');
+  assert.deepEqual(coverage.names, ['NV01', 'NV02']);
+  assert.deepEqual(coverage.gaps, [{ start: start + 26 * HOUR_MS, end: start + 27 * HOUR_MS }]);
+  assert.equal(coverage.state, 'partial');
 });
 test('overnight shifts appear once per overlapping day; midnight boundary belongs only to next interval', () => {
   const rows = [shift(22, 30)];

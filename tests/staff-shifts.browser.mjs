@@ -117,7 +117,8 @@ try {
   await coverage.locator('summary').click();
   await coverage.locator('.ss-gap').filter({ hasText: '12:00–16:00' }).getByRole('button', { name: 'Phân bổ sung' }).click();
   dialog = f.page.getByRole('dialog');
-  assert.equal(await dialog.getByLabel('Ca trực *').inputValue(), instant(4, 12));
+  assert.equal(await dialog.getByRole('radio', { name: 'Ca chiều' }).isChecked(), true);
+  assert.equal(await dialog.getByRole('radio', { name: 'Ca chiều' }).inputValue(), instant(4, 12));
   assert.match(await dialog.getByLabel('Thời gian cố định của ca').innerText(), /18:00/);
   assert.equal(await dialog.getByLabel('Phòng phụ trách *').inputValue(), id(10));
   await dialog.getByRole('button', { name: 'Đóng biểu mẫu' }).click();
@@ -127,8 +128,8 @@ try {
   await dialog.getByLabel('Nhân viên trực *').selectOption(id(28)); await dialog.getByLabel('Phòng phụ trách *').selectOption(id(11));
   assert.equal(await dialog.locator('input[type="datetime-local"]').count(), 0);
   assert.equal(await dialog.getByLabel('Tên ca *').count(), 0);
-  assert.equal(await dialog.getByLabel('Ca trực *').locator('option').count(), 4);
-  await dialog.getByLabel('Ca trực *').selectOption(instant(4, 18));
+  assert.equal(await dialog.getByRole('radio').count(), 4);
+  await dialog.getByRole('radio', { name: 'Ca tối' }).check();
   await f.page.screenshot({ path: `${output}/create-dialog.png`, fullPage: true });
   await f.page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'create dialog must not overflow on mobile');
@@ -137,7 +138,8 @@ try {
   f.state.failWrite = true;
   await dialog.getByRole('button', { name: 'Lưu ca trực' }).click();
   await f.page.locator('.mar-toast').filter({ hasText: 'Không cập nhật được ca kiểm thử' }).waitFor();
-  assert.equal(await dialog.getByLabel('Ca trực *').inputValue(), instant(4, 18), 'failed save preserves the selected ca');
+  assert.equal(await dialog.getByRole('radio', { name: 'Ca tối' }).isChecked(), true, 'failed save preserves the selected ca');
+  assert.equal(await dialog.getByRole('radio', { name: 'Ca tối' }).inputValue(), instant(4, 18));
   f.state.failWrite = false;
   await dialog.getByRole('button', { name: 'Lưu ca trực' }).click(); await dialog.waitFor({ state: 'hidden' });
   assert.equal(f.writes.at(-1).method, 'POST'); assert.match(f.writes.at(-1).body.shiftCode, /^SHIFT-/);
