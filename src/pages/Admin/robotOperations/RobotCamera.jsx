@@ -2,10 +2,12 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { getSession } from '../../../shared/session/session.js';
 import { acquireRobotCamera } from '../../../features/media/robotCameraClient.js';
 import { drawRobotAiOverlay } from '../../../features/media/robotAiOverlay.js';
+import CameraZones from './CameraZones.jsx';
 import './robotCamera.css';
 
-export default function RobotCamera({ robotId, variant = 'monitor', fallback = null, placeholderIcon = null }) {
+export default function RobotCamera({ robotId, variant = 'monitor', fallback = null, placeholderIcon = null, zoneSource = null }) {
   const container = useRef(null), video = useRef(null), canvas = useRef(null), lease = useRef(null);
+  const [zoneLayer, setZoneLayer] = useState(null);
   const [paused, setPaused] = useState(false), [playing, setPlaying] = useState(false), [stale, setStale] = useState(false), [playBlocked, setPlayBlocked] = useState(false);
   const [overlayEnabled, setOverlayEnabled] = useState(true);
   const [jointsEnabled, setJointsEnabled] = useState(true);
@@ -79,6 +81,7 @@ export default function RobotCamera({ robotId, variant = 'monitor', fallback = n
     <header className="rc-heading"><h3>Camera robot</h3><span className={live ? 'rc-live' : 'rc-waiting'}>{paused ? 'Đã ngừng xem' : live ? 'Trực tiếp' : showFallback ? 'Ảnh dự phòng' : 'Đang chờ'}</span><button type="button" aria-label="Phóng lớn camera" onClick={() => container.current?.requestFullscreen?.().catch(() => {})}>⛶</button></header>
     <div className="rc-video">
       <video ref={video} autoPlay muted playsInline aria-label="Camera trực tiếp của robot" hidden={!current.track || paused || showFallback} />
+      {zoneSource && <div ref={setZoneLayer} className="rc-zone-layer" aria-hidden="true" />}
       <canvas ref={canvas} className="rc-ai-overlay" aria-hidden="true" hidden={!live || !overlayEnabled} />
       {showFallback ? <div className="rc-fallback">{fallback}</div> : !live && <div className="rc-placeholder" role="status"><span aria-hidden="true">{placeholderIcon || '▣'}</span><p>{message}</p>{playBlocked && <button onClick={() => video.current?.play().then(() => setPlayBlocked(false)).catch(() => setPlayBlocked(true))}>Phát camera</button>}</div>}
     </div>
@@ -90,6 +93,8 @@ export default function RobotCamera({ robotId, variant = 'monitor', fallback = n
       </div>
       <small>{overlayStatus}</small>
     </div>}
+    {robotId && authorized && !paused && zoneSource && zoneLayer &&
+      <CameraZones key={robotId} robotId={robotId} source={zoneSource} live={live} video={video} layer={zoneLayer} />}
     <footer><small>{live ? 'Camera từ robot đang chọn' : message}</small><div>{robotId && authorized && <><button type="button" disabled={current.phase === 'connecting' && !paused} onClick={() => { if (paused) setPaused(false); else lease.current?.retry(); }}>{paused ? 'Mở camera' : 'Kết nối lại'}</button>{!paused && <button type="button" onClick={() => setPaused(true)}>Ngừng xem</button>}</>}</div></footer>
   </section>;
 }

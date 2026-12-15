@@ -10,7 +10,7 @@ export function polygonPoints(value) {
 }
 
 // A saved zone can cross the map boundary even if all its original vertices are outside.
-function clipEdge(points, distance) {
+export function clipPolygonEdge(points, distance) {
   const clipped = [];
   let previous = points.at(-1);
   for (const point of points) {
@@ -27,7 +27,7 @@ function clipEdge(points, distance) {
 
 export function clipMapPolygon(points, width, height) {
   if (points.length < 3 || points.some(p => !Number.isFinite(p?.x) || !Number.isFinite(p?.y))) return [];
-  return [p => p.x, p => width - p.x, p => p.y, p => height - p.y].reduce(clipEdge, points);
+  return [p => p.x, p => width - p.x, p => p.y, p => height - p.y].reduce(clipPolygonEdge, points);
 }
 
 export function mapZoneShapes(rows, mapId, project) {

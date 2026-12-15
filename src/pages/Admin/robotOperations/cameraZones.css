@@ -1,0 +1,72 @@
+.rc-video > .rc-zone-layer,
+.rc-zone-layer > .rc-zone-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.rc-zones {
+  display: grid;
+  gap: 6px;
+  padding: 10px 15px 12px;
+  color: #334e6e;
+  background: #fff;
+  border-bottom: 1px solid #e4ebf3;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.rc-zones small { color: #586d86; font-size: 11px; line-height: 1.5; }
+.rc-zone-heading, .rc-zone-options, .rc-calibration-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rc-zone-heading strong { color: #183757; font-weight: 650; }
+.rc-zone-heading > span { color: #436786; background: #edf4fc; border-radius: 5px; padding: 2px 6px; font-size: 10px; }
+.rc-zones button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 7px;
+  border: 1px solid #d5e1f1;
+  background: white;
+  color: #28588e;
+  padding: 6px 9px;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.rc-zone-heading button { margin-left: auto; }
+.rc-zones button:is(:hover, [aria-expanded="true"]) { color: #1756b0; border-color: #b8d0f4; background: #f0f6ff; }
+.rc-zone-options { gap: 4px 16px; }
+.rc-zone-options label { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; cursor: pointer; }
+.rc-zone-options input { width: 14px; height: 14px; margin: 0; cursor: inherit; }
+.rc-zones input:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.rc-calibration { display: grid; gap: 12px; margin-top: 4px; padding-top: 12px; border-top: 1px solid #e4ebf3; }
+.rc-calibration-fields { display: grid; gap: 10px 14px; grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr)); }
+.rc-calibration-fields label { display: grid; gap: 4px; font-size: 11px; font-weight: 550; }
+.rc-calibration-fields input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid #cad9eb;
+  border-radius: 7px;
+  background: #fbfdff;
+  color: #163558;
+  font-size: 13px;
+  font-weight: 500;
+}
+.rc-calibration-fields input:invalid { border-color: #d73452; }
+.rc-calibration small[role="alert"] { color: #bd233f; }
+.rc-calibration-buttons button:first-child { margin-right: auto; }
+.rc-calibration-buttons button[type="submit"] { background: #2869de; color: #fff; border-color: #2869de; }
+.rc-calibration-buttons button[type="submit"]:hover { background: #1b58c2; }
+.rc-camera-card:fullscreen .rc-zones { max-height: 35dvh; overflow-y: auto; flex-shrink: 0; }
+.rc-camera-card:fullscreen .rc-calibration-fields { max-width: 960px; }
+@media (max-height: 520px) {
+  .rc-camera-card:fullscreen:has(.rc-zones) { overflow: auto; }
+  .rc-camera-card:fullscreen:has(.rc-zones) .rc-video { min-height: 55dvh; }
+}

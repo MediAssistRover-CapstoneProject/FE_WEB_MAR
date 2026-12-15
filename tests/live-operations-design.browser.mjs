@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
+import { cameraSdk } from './fixtures/robot-camera.mjs';
 
 const base = process.env.TEST_BASE_URL || 'http://127.0.0.1:5198';
 const output = '.workstation-build/live-operations-design';
@@ -41,7 +42,7 @@ const png = Buffer.from(await page.evaluate(() => {
   c.fillStyle = '#9aacc1'; c.font = '15px Arial'; c.fillText('HÀNH LANG · TẦNG 3', 500, 308);
   return canvas.toDataURL().split(',')[1];
 }), 'base64');
-await page.route('**/*', async route => {
+async function monitorRoute(route, pose = {}) {
   const req = route.request(), url = new URL(req.url()), path = url.pathname;
   if (!path.startsWith('/api/v1/')) return url.origin === base ? route.continue() : route.abort();
   const reply = (json, status = 200) => route.fulfill({ status, json });
@@ -57,7 +58,7 @@ await page.route('**/*', async route => {
   if (path === `/api/v1/robots/${robotId}/battery-policy`) return reply(policy, policyStatus);
   if (path.endsWith('/snapshot')) return reply({ observedAt: new Date().toISOString(), robot, mqttConnected: connected, heartbeatFresh: connected, dispatchReady: connected, activeJobId: jobId, selectedJobStepId: stepId,
     navigationSession: { sessionId: id(13), state: 'READY', mapId, initialization: { revision: 1 } },
-    latestPose: { robotId, jobId, mapId, frameId: 'map', fresh: true, xM: 3.1, yM: 3.0, yawRad: 0, capturedAt: new Date().toISOString() },
+    latestPose: { robotId, jobId, mapId, frameId: 'map', fresh: true, xM: 3.1, yM: 3.0, yawRad: 0, capturedAt: new Date().toISOString(), ...pose },
     navigationPlan: { mapId, mapAssetHash: hash, frameId: 'map', jobId, jobStepId: stepId, sessionId: id(13), initializationRevision: 1, endpointId: endpoint.endpointId, points: [{ xM: 3.1, yM: 3 }, { xM: 7.6, yM: 3 }, endpoint] } });
   if (path === '/api/v1/maps') return list([{ mapId, mapName: 'Khu khám bệnh · Tầng 3', status: 'ACTIVE', versionNo: 2 }]);
   if (path.endsWith('/image-metadata')) return reply({ map_id: mapId, asset_hash: hash, width_m: 10, height_m: 6, width_px: 1000, height_px: 600, resolution_m_per_pixel: .01, origin_x_m: 0, origin_y_m: 0, origin_yaw_rad: 0, frame_id: 'map', pixel_center_to_map: [[.01, 0, .005], [0, -.01, 5.995], [0, 0, 1]] });
@@ -69,9 +70,158 @@ await page.route('**/*', async route => {
   if (path === '/api/v1/workflows/published') return reply([{ workflowId, workflowName: 'Giao thuốc đến phòng bệnh' }]);
   if (path === '/api/v1/endpoints') return list([endpoint, charger, otherCharger]);
   return list([]);
-});
+}
+
+async function checkCameraZones() {
+  const cameraPage = await browser.newPage({ viewport: { width: 1560, height: 1080 } });
+  cameraPage.on('pageerror', error => errors.push(error.message));
+  const account = { accountId: id(401), username: 'design-test', fullName: 'Quản trị viên', role: 'ADMIN' };
+  const session = { sessionId: id(402), robotId, staffAccountId: account.accountId, mode: 'MONITOR',
+    state: 'ACTIVE', expiresAt: new Date(Date.now() + 120000).toISOString() };
+  const zone = (n, zoneType, x, y, w, h) => ({ zoneId: id(n), zoneName: zoneType, mapId, zoneType, active: true,
+    polygonJson: JSON.stringify([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]) });
+  // Robot at (3.1, 3.0), looking along +X. Only the first two zones should reach the camera.
+  const zones = [zone(403, 'KEEP_OUT', 3.6, 2.8, .7, .4), zone(404, 'SPEED', 4.4, 3.3, .8, .45),
+    zone(405, 'NO_STOP', 1.8, 2.8, .7, .4), { ...zone(406, 'KEEP_OUT', 3.6, 2.8, .7, .4), mapId: id(41) }];
+  let pose = {};
+  await cameraPage.addInitScript(account => {
+    window.fakeRooms = [];
+    localStorage.setItem('mediassist-rover.session', JSON.stringify({ account, tokens: { accessToken: 'fixture' } }));
+  }, account);
+  await cameraPage.route('**/*', route => {
+    const req = route.request(), path = new URL(req.url()).pathname;
+    if (path.includes('/node_modules/.vite/deps/livekit-client.js')) return route.fulfill({ contentType: 'application/javascript', body: cameraSdk });
+    if (path === `/api/v1/media-sessions/${session.sessionId}/observer-token`) return route.fulfill({ json: {
+      url: 'wss://camera.example.test', token: 'fixture-' + robotId, room: 'mar-' + session.sessionId,
+      identity: 'observer-' + account.accountId + '-' + req.postDataJSON().viewerId, session, expiresAt: session.expiresAt,
+    } });
+    if (req.method() === 'GET') {
+      if (path === '/api/v1/auth/me') return route.fulfill({ json: account });
+      if (path === '/api/v1/media/configuration') return route.fulfill({ json: { enabled: true } });
+      if (path === '/api/v1/media-sessions') return route.fulfill({ json: [session] });
+      if (path === `/api/v1/media-sessions/${session.sessionId}`) return route.fulfill({ json: session });
+      if (path === '/api/v1/zones') return route.fulfill({ json: { content: zones, totalElements: zones.length, totalPages: 1, last: true } });
+    }
+    return monitorRoute(route, pose);
+  });
+  const card = cameraPage.locator('.rc-camera-card');
+  const projected = type => card.locator(`.rc-zone-overlay polygon[data-zone-type="${type}"]`);
+  const keepOut = projected('KEEP_OUT'), speed = projected('SPEED');
+  const checkbox = name => card.getByRole('checkbox', { name, exact: true });
+  const button = name => card.getByRole('button', { name, exact: true });
+  const height = card.getByLabel('Độ cao (cm)', { exact: true });
+  const saved = () => cameraPage.evaluate(key => JSON.parse(localStorage.getItem(key)), 'mar.cameraZones.v1.' + robotId);
+  const refresh = () => cameraPage.getByRole('button', { name: 'Làm mới', exact: true }).click();
+  // The far edge is 1.2 m ahead. Measure it against the contained 4:3 picture, excluding black bars.
+  const checkProjection = async heightM => {
+    const expectedY = .5 + heightM / (1.2 * 2 * Math.tan(35 * Math.PI / 180) * .75);
+    await expect.poll(() => keepOut.evaluate(polygon => {
+      const video = polygon.closest('.rc-camera-card').querySelector('video').getBoundingClientRect();
+      const pictureHeight = Math.min(video.height, video.width * .75);
+      return .5 + (polygon.getBoundingClientRect().top - video.y - video.height / 2) / pictureHeight;
+    })).toBeCloseTo(expectedY, 2);
+  };
+  try {
+    await cameraPage.goto(`${base}/admin/live-operations`);
+    await expect(card.locator('.rc-live')).toBeVisible();
+    await expect(keepOut).toHaveCount(1);
+    await expect(keepOut).toBeVisible();
+    await checkProjection(.18);
+    await expect(speed).toBeVisible();
+    await expect(projected('NO_STOP')).toHaveCount(0);
+    for (const name of ['Vùng cấm', 'Giới hạn tốc độ', 'Không dừng']) await expect(checkbox(name)).toBeChecked();
+    await cameraPage.screenshot({ path: `${output}/zones-desktop.png`, fullPage: true });
+    await card.screenshot({ path: `${output}/zones-camera.png` });
+
+    const mapZones = cameraPage.getByRole('group', { name: 'Lớp bản đồ' }).getByRole('button', { name: 'Vùng' });
+    await mapZones.click();
+    await expect(keepOut).toBeVisible();
+    await mapZones.click();
+    const auto = cameraPage.getByRole('checkbox', { name: 'Tự cập nhật' });
+    await auto.uncheck();
+    await expect(keepOut).toHaveCount(0);
+    await auto.check();
+    await expect(keepOut).toBeVisible();
+    pose = { yawRad: Math.PI };
+    await refresh();
+    await expect(projected('NO_STOP')).toBeVisible();
+    await expect(keepOut).toHaveCount(0);
+    await expect(speed).toHaveCount(0);
+    pose = {};
+    await refresh();
+    await checkProjection(.18);
+
+    const ai = checkbox('Khung nhận diện người');
+    await checkbox('Vùng cấm').uncheck();
+    await expect(keepOut).toHaveCount(0);
+    await expect(speed).toBeVisible();
+    await expect(ai).toBeChecked();
+    await ai.uncheck();
+    await checkbox('Vùng cấm').check();
+    await expect(keepOut).toBeVisible();
+    await expect(card.locator('.rc-ai-overlay')).toBeHidden();
+    await ai.check();
+
+    await button('Hiệu chỉnh').click();
+    await expect(height).toHaveValue('18');
+    const initial = await saved();
+    await height.fill('30');
+    await checkProjection(.30);
+    assert.deepEqual(await saved(), initial, 'preview does not persist calibration');
+    await card.screenshot({ path: `${output}/zones-calibration.png` });
+    await button('Hủy').click();
+    await checkProjection(.18);
+    await button('Hiệu chỉnh').click();
+    await height.fill('30');
+    await button('Lưu hiệu chỉnh').click();
+    await expect.poll(async () => (await saved())?.heightCm).toBe(30);
+    await cameraPage.reload();
+    await expect(keepOut).toBeVisible();
+    await button('Hiệu chỉnh').click();
+    await expect(height).toHaveValue('30');
+    await button('Mặc định').click();
+    await checkProjection(.18);
+    await button('Hủy').click();
+
+    await button('Phóng lớn camera').click();
+    await expect(cameraPage.locator('.rc-camera-card:fullscreen')).toBeVisible();
+    await checkProjection(.30);
+    await cameraPage.screenshot({ path: `${output}/zones-fullscreen.png` });
+    await cameraPage.evaluate(() => document.exitFullscreen());
+    await cameraPage.setViewportSize({ width: 390, height: 844 });
+    await checkProjection(.30);
+    await card.screenshot({ path: `${output}/zones-mobile.png` });
+    await button('Hiệu chỉnh').click();
+    await expect(height).toBeVisible();
+    assert.ok(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1),
+      'camera and calibration fit a 390px viewport');
+    await button('Hủy').click();
+
+    // The stream stays live even if the pose becomes unusable.
+    for (const invalid of [{ fresh: false, capturedAt: new Date(Date.now() - 60000).toISOString() }, { mapId: id(41) }]) {
+      pose = invalid;
+      await refresh();
+      await expect(card.locator('.rc-zone-overlay polygon')).toHaveCount(0);
+      await expect(card.locator('.rc-live')).toBeVisible();
+      pose = {};
+      await refresh();
+      await expect(keepOut).toBeVisible();
+    }
+    assert.deepEqual(writes, []);
+    assert.deepEqual(errors, []);
+    console.log('PASS: Live Operations camera projects only visible, matching map zones, supports independent AI controls and local calibration, and clears stale or mismatched projections.');
+  } catch (error) {
+    await cameraPage.screenshot({ path: `${output}/zones-failed.png`, fullPage: true }).catch(() => {});
+    throw error;
+  } finally {
+    await cameraPage.close();
+  }
+}
+
+await page.route('**/*', route => monitorRoute(route));
 try {
   await mkdir(output, { recursive: true });
+  await checkCameraZones();
   await page.goto(`${base}/admin/live-operations`);
   await expect(page.locator('.rm-position')).toHaveCount(1);
   await expect(page.locator('.rm-current .rm-mission-title')).toContainText('Giao thuốc');

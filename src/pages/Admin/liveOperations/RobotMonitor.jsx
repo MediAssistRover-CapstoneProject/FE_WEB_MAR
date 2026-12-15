@@ -14,6 +14,7 @@ import { endpointRadius } from '../../../features/facility/mapMarkerSize.js';
 import useMapImageAlignment from '../../../features/facility/useMapImageAlignment.js';
 import MapPresentationCanvas from '../mapStudio/MapPresentationCanvas.jsx';
 import { mapZoneShapes, zoneColors } from '../../../features/facility/mapZones.js';
+import { cameraZoneStatus } from '../../../features/media/cameraZones.js';
 import MapZonePolygons from '../../../features/maps/components/MapZonePolygons.jsx';
 import MapChargingStation, { ChargingStationGlyph } from '../../../features/maps/components/MapChargingStation.jsx';
 import { allowedJobActions, dataFreshness, jobPresentation, newerJob, selectedStep, statusInfo, stepTitle } from '../../../features/operations/liveOperations.js';
@@ -46,7 +47,7 @@ const DestinationMarkers = memo(function DestinationMarkers({ endpoints, drawnCh
   </g>;
 });
 
-function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revision, auto, stepDetail, serverClockOffsetMs }) {
+function MonitorWorkspace({ robotId, snapshot, livePose, job, endpoints, chargerId, fresh, revision, auto, stepDetail, serverClockOffsetMs, children }) {
   const [mapCatalog, setMapCatalog] = useState(null);
   const [catalogError, setCatalogError] = useState('');
   const [params, setParams] = useSearchParams();
@@ -80,7 +81,7 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
     const load = async () => {
       try {
         const rows = await readCatalog('GET /api/v1/zones', { signal: controller.signal });
-        if (!controller.signal.aborted) setZoneData({ mapId, assetHash, rows });
+        if (!controller.signal.aborted) setZoneData({ mapId, assetHash, rows, receivedAt: Date.now() });
       } catch {
         if (!controller.signal.aborted) setZoneData(previous => ({
           mapId, assetHash, error: true,
@@ -173,14 +174,22 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
   const chargerOpen = viewMode === '2d' && !!charger && openChargerId === charger.id;
   useEffect(() => setOpenChargerId(null), [mapId, chargerId, viewMode]);
   const currentZones = zoneData && zoneData.mapId === mapId && zoneData.assetHash === assetHash ? zoneData : null;
-  const savedZones = useMemo(() => meta && currentZones
-    ? mapZoneShapes(currentZones.rows, mapId, vertices => imagePolygon(vertices, meta)) : [], [mapId, meta, currentZones]);
+  // Keep zone vertices in map metres for the camera, independent of the map view and its layer toggles.
+  const groundZones = useMemo(() => currentZones
+    ? mapZoneShapes(currentZones.rows, mapId, points => points) : [], [mapId, currentZones]);
+  const savedZones = useMemo(() => meta ? groundZones
+    .map(zone => ({ ...zone, points: imagePolygon(zone.points, meta) }))
+    .filter(zone => zone.points.length >= 3) : [], [meta, groundZones]);
   const mapZones = showZones ? savedZones : noMapItems;
   const visibleZoneTypes = useMemo(() => [...new Set(mapZones.map(zone => zone.type))], [mapZones]);
   const clientNow = Date.now();
   const view = monitorPoseView(remembered.current, { snapshot, livePose, metadata: meta, job, fresh, now: clientNow, serverNow: clientNow + (serverClockOffsetMs ?? 0) });
   remembered.current = view.memory;
   const pose = view.live ? view.pose : null;
+  const zoneStatus = cameraZoneStatus({
+    auto, robotId, snapshot, meta, view, mapError: catalogError || error, currentZones, now: clientNow,
+  });
+  const zoneSource = { zones: groundZones, pose: zoneStatus ? null : pose, status: zoneStatus };
   const displayPose = view.pose;
   const position = pose && imagePoint(pose, meta);
   const displayPosition = displayPose && imagePoint(displayPose, meta);
@@ -241,7 +250,7 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
       {!showPoints && !drawnChargerIds.has(charger.id) && <MapChargingStation point={{ x: 0, y: 0 }} radius={pointRadius} label={charger.name || 'Trạm sạc'} />}
     </g>}
   </g>;
-  return <section className="rm-card rm-map" id="live-map">
+  const map = <section className="rm-card rm-map" id="live-map">
     <header><div className="rm-card-title"><span className="rm-card-icon"><OperationsIcon name="map" /></span><div><h3>Bản đồ trực tiếp</h3><small>{activeMap ? activeMap.mapName + ' · Đang hoạt động · v' + activeMap.versionNo : 'Chưa chọn bản đồ đang hoạt động'}</small></div></div><div className="rm-tools">{(maps.length > 1 || unavailableMap && maps.length > 0) && <select aria-label="Bản đồ đang hoạt động" value={mapId || ''} onChange={event => selectMap(event.target.value)}><option value="">Chọn bản đồ</option>{maps.map(map => <option key={map.mapId} value={map.mapId}>{map.mapName}</option>)}</select>}
       <div className="rm-view-switch" role="group" aria-label="Chế độ bản đồ">
         <button type="button" aria-pressed={viewMode === '2d'} onClick={() => setViewMode('2d')}>2D</button>
@@ -311,6 +320,13 @@ function RobotMap({ snapshot, livePose, job, endpoints, chargerId, fresh, revisi
       <span>{validPlan ? 'Đường dự kiến của bước hiện tại.' : 'Chờ cập nhật đường đi.'}</span>
     </p>
   </section>;
+  return <div className="rm-layout">
+    <div className="rm-left">{map}</div>
+    <aside className="rm-right">
+      <RobotCamera key={robotId} robotId={robotId} zoneSource={zoneSource} placeholderIcon={<OperationsIcon name="camera" />} />
+      {children}
+    </aside>
+  </div>;
 }
 
 function useMonitorJobFeed(job, auto, revision, onJobDetail) {
@@ -402,10 +418,11 @@ export default function RobotMonitor({ jobs, catalogs, auto, revision, onJobDeta
         <RobotBattery key={robotId} robotId={robotId} auto={auto} revision={revision} now={now} policy={policy} policyUnavailable={policyUnavailable} chargerName={charger?.endpointName || charger?.endpointCode} />
         <div className="rm-robot-updated"><OperationsIcon name="time" /><span><small>Lần nhận gần nhất</small><strong>{receivedAt ? new Date(receivedAt).toLocaleTimeString('vi-VN') : 'Đang chờ dữ liệu'}</strong></span></div></div>
     </div>
-    <div className="rm-layout"><div className="rm-left">
-      <RobotMap snapshot={snapshot} livePose={livePose} job={current} endpoints={catalogs.endpoints} chargerId={chargerId} fresh={connection.connected} revision={revision} auto={auto} serverClockOffsetMs={serverClockOffsetMs}
-        stepDetail={<MissionProgress current={current} detail={detail} catalogs={catalogs} stale={dataFreshness(detailReceivedAt, now, !!detailError).stale} connected={!!connected} auto={auto} />} />
-    </div><aside className="rm-right"><RobotCamera key={robotId} robotId={robotId} placeholderIcon={<OperationsIcon name="camera" />} /><CurrentMission role={role} onCancel={onCancel} current={current} catalogs={catalogs} detail={detail} error={detailError} onOpen={onOpen} /></aside></div>
+    <MonitorWorkspace robotId={robotId} snapshot={snapshot} livePose={livePose} job={current} endpoints={catalogs.endpoints} chargerId={chargerId}
+      fresh={connection.connected} revision={revision} auto={auto} serverClockOffsetMs={serverClockOffsetMs}
+      stepDetail={<MissionProgress current={current} detail={detail} catalogs={catalogs} stale={dataFreshness(detailReceivedAt, now, !!detailError).stale} connected={!!connected} auto={auto} />}>
+      <CurrentMission role={role} onCancel={onCancel} current={current} catalogs={catalogs} detail={detail} error={detailError} onOpen={onOpen} />
+    </MonitorWorkspace>
       <section className="rm-card rm-queue"><header><div className="rm-card-title"><span className="rm-card-icon"><OperationsIcon name="list" /></span><div><h3>Công việc của robot</h3></div></div><span className="rm-card-count">{rows.length} công việc</span></header>
         <nav aria-label="Hàng đợi của robot">{Object.entries(tabs).map(([key, item]) => <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{item.title} <b>{item.rows.length}</b></button>)}</nav>
         <p className="rm-caption">{caption}</p>

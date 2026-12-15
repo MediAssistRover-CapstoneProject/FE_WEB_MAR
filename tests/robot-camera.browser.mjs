@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
+import { cameraSdk } from './fixtures/robot-camera.mjs';
 
 const base = process.env.TEST_BASE_URL || 'http://127.0.0.1:5187';
 const id = n => `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).repeat(3)}-8${String(n).repeat(3)}-${String(n).repeat(12)}`;
@@ -16,28 +17,10 @@ await page.addInitScript(accountId => {
   window.fakeRooms = []; window.captureRequests = 0;
   navigator.mediaDevices.getUserMedia = async () => { window.captureRequests++; throw Error('Local capture must never be requested'); };
 }, accountId);
-const sdk = `
-export const RoomEvent = Object.fromEntries(['TrackSubscribed','TrackUnsubscribed','TrackMuted','TrackUnmuted','Reconnecting','Reconnected','Disconnected','DataReceived'].map(x=>[x,x]));
-export const Track = {Kind:{Video:'video'},Source:{Camera:'camera'}};
-export const DisconnectReason = {DUPLICATE_IDENTITY:2};
-export class Room {
- constructor(){this.events=new Map();window.fakeRooms.push(this);this.localParticipant={setMicrophoneEnabled(){throw Error('Local microphone must stay off');}};}
- on(event,listener){this.events.set(event,listener);return this;}
- emit(event,...args){this.events.get(event)?.(...args);}
- removeAllListeners(){this.events.clear();}
- async connect(url,token){this.token=token;this.url=url;
-  const canvas=document.createElement('canvas');canvas.width=320;canvas.height=240;const context=canvas.getContext('2d');
-  let count=0;this.draw=()=>{context.fillStyle='#173e65';context.fillRect(0,0,320,240);context.fillStyle='#b8d6ef';context.font='10px Arial';context.fillText('Camera mô phỏng · '+(++count),10,230);};
-  this.draw();this.animation=setInterval(this.draw,70);this.stream=canvas.captureStream(15);
-  this.track={kind:'video',attach:element=>{element.srcObject=this.stream;},detach:element=>{element.srcObject=null;}};
-  this.emit('TrackSubscribed',this.track,{source:'camera'},{identity:'robot-'+token.slice('fixture-'.length)});
- }
- async disconnect(){this.disconnected=true;clearInterval(this.animation);this.stream?.getTracks().forEach(track=>track.stop());}
-}`;
 await page.route('**/*', async route => {
   const request = route.request(), url = new URL(request.url()), path = url.pathname;
   if (path === '/__camera-test') return route.fulfill({ contentType: 'text/html', body: '<div id="test-root" class="lo-page" style="max-width:620px;margin:30px auto;font:14px Arial;color:#172f4d"></div>' });
-  if (path.includes('/node_modules/.vite/deps/livekit-client.js')) return route.fulfill({ contentType: 'application/javascript', body: sdk });
+  if (path.includes('/node_modules/.vite/deps/livekit-client.js')) return route.fulfill({ contentType: 'application/javascript', body: cameraSdk });
   if (!path.startsWith('/api/v1/')) return url.origin === base ? route.continue() : route.abort();
   assert.equal(request.headers().authorization, 'Bearer fixture');
   const json = (body, status = 200) => route.fulfill({ json: body, status });
