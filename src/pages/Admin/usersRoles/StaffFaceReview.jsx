@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ChevronRight, Image } from 'lucide-react';
 import { toast } from '../../../shared/notifications/toast.js';
 import { adminApi } from '../../../features/admin/adminApi.js';
 import { staffError } from '../../../features/admin/staff/staffManagement.js';
@@ -114,27 +115,32 @@ export function StaffFaceReview({ accountId, name, staffCode, disabled }) {
   };
 
   return <section className="um-face-review" aria-label="Duyệt ảnh đại diện">
-    <header className="um-face-review-heading">
-      <h4>Duyệt ảnh đại diện</h4>
-      {status && <span className={`um-badge um-${tone}`} role="status">{label}</span>}
-    </header>
-    {loadError ? <p className="um-face-review-feedback um-face-review-error" role="alert">{loadError}</p>
-      : !status ? <p role="status">Đang tải trạng thái ảnh…</p>
-        : <div className="um-face-review-preview">
-          {imageUrl && <img key={status.avatarVersion} src={imageUrl} alt="Ảnh đại diện đang xét duyệt" referrerPolicy="no-referrer" />}
-          <div>
-            <p>{imageUrl ? 'Ảnh dùng để xác thực khuôn mặt.' : 'Nhân viên chưa có ảnh để duyệt.'}</p>
-            {!status.enabled && <p>Tính năng xác thực khuôn mặt đang tắt.</p>}
-            {status.status === 'INVALID' && <p className="um-face-review-feedback um-face-review-error" role="alert">
-              {REVIEW_ERRORS[status.reason] || 'Ảnh hiện tại chưa đạt yêu cầu xác thực.'}
-            </p>}
-          </div>
-        </div>}
-    {(status || loadError) && <div className="um-face-review-actions">
-      {canApprove && <button type="button" className="um-primary" disabled={disabled || busy} onClick={() => openReview(true)}>Duyệt ảnh</button>}
-      {canReject && <button type="button" disabled={disabled || busy} onClick={() => openReview(false)}>Từ chối ảnh</button>}
-      <button type="button" className="um-text-button" disabled={busy} onClick={() => refresh()}>Tải lại ảnh</button>
-    </div>}
+    <details>
+      <summary className="um-face-review-heading">
+        <Image aria-hidden="true" />
+        <span>Duyệt ảnh đại diện</span>
+        {loadError ? <span className="um-badge um-red">Lỗi tải ảnh</span>
+          : status && <span className={`um-badge um-${tone}`} role="status">{label}</span>}
+        <ChevronRight aria-hidden="true" />
+      </summary>
+      {loadError ? <p className="um-face-review-feedback um-face-review-error" role="alert">{loadError}</p>
+        : !status ? <p role="status">Đang tải trạng thái ảnh…</p>
+          : <div className="um-face-review-preview">
+            {imageUrl && <img key={status.avatarVersion} src={imageUrl} alt="Ảnh đại diện đang xét duyệt" referrerPolicy="no-referrer" />}
+            <div>
+              <p>{imageUrl ? 'Ảnh dùng để xác thực khuôn mặt.' : 'Nhân viên chưa có ảnh để duyệt.'}</p>
+              {!status.enabled && <p>Tính năng xác thực khuôn mặt đang tắt.</p>}
+              {status.status === 'INVALID' && <p className="um-face-review-feedback um-face-review-error" role="alert">
+                {REVIEW_ERRORS[status.reason] || 'Ảnh hiện tại chưa đạt yêu cầu xác thực.'}
+              </p>}
+            </div>
+          </div>}
+      {(status || loadError) && <div className="um-face-review-actions">
+        {canApprove && <button type="button" className="um-primary" disabled={disabled || busy} onClick={() => openReview(true)}>Duyệt ảnh</button>}
+        {canReject && <button type="button" disabled={disabled || busy} onClick={() => openReview(false)}>Từ chối ảnh</button>}
+        <button type="button" className="um-text-button" disabled={busy} onClick={() => refresh()}>Tải lại ảnh</button>
+      </div>}
+    </details>
     {review && <Dialog
       title={review.approve ? 'Duyệt ảnh đại diện' : 'Từ chối ảnh đại diện'}
       description={staffCode ? `${name} · ${staffCode}` : name}

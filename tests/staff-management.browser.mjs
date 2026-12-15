@@ -109,7 +109,11 @@ async function fixture(role = 'ADMIN', options = {}) {
   });
   const start = async () => { await page.goto(`${base}/admin/users-roles`); if (role === 'ADMIN') { await page.locator('.um-table').waitFor(); await page.locator('.um-profile').waitFor(); } };
   const row = n => page.locator(`[data-staff-id="${id(n)}"]`);
-  const select = async n => { await row(n).getByRole('button', { name: /^Xem hồ sơ/ }).click(); await page.locator('.um-profile').waitFor(); };
+  const select = async n => {
+    const username = state.rows.find(member => member.staffProfileId === id(n)).account.username;
+    await row(n).getByRole('button', { name: /^Xem hồ sơ/ }).click();
+    await page.locator('.um-profile').getByText(`@${username}`, { exact: true }).waitFor();
+  };
   return { context, page, reads, writes, errors, uploads, state, start, row, select };
 }
 
@@ -186,6 +190,12 @@ async function verifyAvatarReview() {
     `img[src="${avatar(accountId, version).avatarUrl}"]`
   ).waitFor();
   const pending = panel.getByText('Chờ duyệt', { exact: true });
+  const expandReview = async () => {
+    await pending.waitFor();
+    assert.equal(await approve.isVisible(), false, 'review actions stay collapsed until opened');
+    await panel.getByText('Duyệt ảnh đại diện').click();
+    await approve.waitFor();
+  };
   showAvatar(701);
 
   try {
@@ -196,7 +206,7 @@ async function verifyAvatarReview() {
     assert.equal(params.get('page'), '0');
     assert.equal(params.get('size'), '20');
 
-    await pending.waitFor();
+    await expandReview();
     assert.ok(f.reads.includes(statusPath), 'face status requires the staff account ID');
     assert.ok(f.reads.some(path => path.startsWith(`/api/v1/admin/staff/${id(1)}?`)));
     assert.ok(!f.reads.includes(`/api/v1/staff/${id(1)}/face-status`));
@@ -228,7 +238,7 @@ async function verifyAvatarReview() {
 
     showAvatar(703);
     await f.page.reload();
-    await pending.waitFor();
+    await expandReview();
     await approve.click();
     await waitForPreview(703);
     await confirmApproval.click();
@@ -249,40 +259,91 @@ async function verifyAvatarReview() {
   }
 }
 
+async function verifyDirectoryNavigation(f) {
+  const button = name => f.page.getByRole('button', { name, exact: true });
+  const profile = username => f.page.locator('.um-profile').getByText(`@${username}`, { exact: true }).waitFor();
+  const rows = f.page.locator('.um-table tbody tr');
+  const totals = () => f.page.locator('.um-metric strong').allTextContents();
+  assert.deepEqual(await totals(), ['101', '98', '1', '2']);
+  assert.equal(await rows.count(), 6);
+  assert.ok(await button('Trang trước').isDisabled());
+  await button('Trang 2').click();
+  await f.row(7).waitFor();
+  await profile('staff.7');
+  await button('Trang 17').click();
+  await profile('staff.97');
+  assert.equal(await rows.count(), 5, 'last page contains the remaining five profiles');
+  assert.ok(await button('Trang sau').isDisabled());
+  await button('Trang trước').click();
+  await profile('staff.91');
+  await button('Trang sau').click();
+  await profile('staff.97');
+  await f.page.getByLabel('Khoa', { exact: true }).selectOption('NOI');
+  await profile('staff.2');
+  assert.ok(await button('Trang trước').isDisabled(), 'changing department returns to the first page');
+  await f.page.getByLabel('Trạng thái', { exact: true }).selectOption('INACTIVE');
+  await profile('staff.4');
+  assert.equal(await rows.count(), 1);
+  assert.deepEqual(await totals(), ['101', '98', '1', '2'], 'totals cover all staff regardless of filters');
+  await button('Xóa bộ lọc').click();
+  await f.select(1);
+  assert.equal(f.writes.length, 0);
+}
+
 try {
   await verifyPatrolPermissions();
   await verifyAvatarReview();
   const f = await fixture(); await f.start();
   const detail = f.page.locator('.um-detail');
+  const actions = detail.getByRole('button', { name: 'Thao tác tài khoản', exact: true });
+  const action = name => detail.getByRole('button', { name, exact: true });
+  const chooseAction = async label => {
+    await actions.click();
+    await action(label).click();
+  };
   assert.equal(await detail.getByText('Số máy lẻ', { exact: true }).count(), 0);
-  assert.equal(await f.page.locator('.um-metric').first().locator('strong').innerText(), '101');
   assert.ok(f.reads.some(path => path.includes('page=1')), 'search must load all API pages');
   assert.equal(await f.row(1).locator('code').innerText(), 'staff', 'username must never be translated');
-  assert.equal(await detail.getByRole('button', { name: 'Mở khóa tài khoản', exact: true }).count(), 0);
-  await detail.getByRole('button', { name: 'Khóa tài khoản', exact: true }).waitFor();
+  await actions.waitFor();
+  assert.equal(await action('Khóa tài khoản').isVisible(), false);
   await f.page.screenshot({ path: `${output}/desktop-active.png`, fullPage: true });
+  await actions.click();
+  await action('Khóa tài khoản').waitFor();
+  assert.equal(await action('Mở khóa tài khoản').count(), 0);
+  await f.page.keyboard.press('Escape');
+  await action('Khóa tài khoản').waitFor({ state: 'hidden' });
+  await chooseAction('Thông tin tài khoản');
+  const info = f.page.getByRole('dialog', { name: 'Thông tin tài khoản' });
+  await info.getByText('Đăng nhập gần nhất').waitFor();
+  await info.getByText('Mã tra cứu').click();
+  await info.getByText(id(2001), { exact: true }).waitFor();
+  await f.page.keyboard.press('Escape');
+  await info.waitFor({ state: 'hidden' });
+  await verifyDirectoryNavigation(f);
   await f.page.getByLabel('Tìm kiếm', { exact: true }).fill('staff.101'); await f.row(101).waitFor();
   assert.equal(await f.page.locator('.um-table tbody tr').count(), 1);
   await f.page.getByLabel('Tìm kiếm', { exact: true }).fill('dang thi anh'); await f.row(1).waitFor();
   await f.page.getByRole('button', { name: 'Xóa bộ lọc', exact: true }).click();
-  await f.select(2); await detail.getByRole('button', { name: 'Mở khóa tài khoản', exact: true }).waitFor();
-  assert.equal(await detail.getByRole('button', { name: 'Khóa tài khoản', exact: true }).count(), 0);
+  await f.select(2); await actions.click(); await action('Mở khóa tài khoản').waitFor();
+  assert.equal(await action('Khóa tài khoản').count(), 0);
   await f.select(3); await detail.getByText('Nhân viên đã ngừng hoạt động.', { exact: false }).waitFor();
   await detail.getByRole('button', { name: 'Kích hoạt lại nhân viên', exact: true }).waitFor();
   await f.select(4); await detail.getByRole('button', { name: 'Kích hoạt lại nhân viên', exact: true }).waitFor();
-  assert.equal(await detail.getByRole('button', { name: 'Mở khóa tài khoản', exact: true }).count(), 0, 'inactive profile cannot unlock active account');
-  await f.select(1); await detail.getByRole('button', { name: 'Khóa tài khoản', exact: true }).click();
+  await actions.click();
+  await action('Thông tin tài khoản').waitFor();
+  assert.equal(await action('Mở khóa tài khoản').count(), 0, 'inactive profile cannot unlock active account');
+  await f.select(1); await chooseAction('Khóa tài khoản');
   let dialog = f.page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Khóa tài khoản', exact: true }).click(); await dialog.getByRole('alert').waitFor(); assert.equal(f.writes.length, 0);
   await dialog.getByRole('checkbox').check(); await dialog.getByRole('button', { name: 'Khóa tài khoản', exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
   assert.equal(f.writes[0].path, `/api/v1/admin/accounts/${id(2001)}/lock`, 'account mutations use account ID');
-  await detail.getByRole('button', { name: 'Đặt lại mật khẩu', exact: true }).click(); dialog = f.page.getByRole('dialog');
+  await chooseAction('Đặt lại mật khẩu'); dialog = f.page.getByRole('dialog');
   assert.equal(await dialog.getByLabel('Nhập lại mật khẩu *').count(), 0);
   await dialog.getByLabel('Mật khẩu tạm thời mới *').fill('test-only-password'); await dialog.getByRole('checkbox').check();
   await dialog.getByRole('button', { name: 'Đặt lại mật khẩu', exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
   assert.deepEqual(f.writes.at(-1).body, { newPassword: 'test-only-password' });
   assert.ok(f.writes.at(-1).path.endsWith('/reset-password')); assert.equal(f.state.rows[0].account.status, 'LOCKED');
-  await detail.getByRole('button', { name: 'Mở khóa tài khoản', exact: true }).click(); dialog = f.page.getByRole('dialog'); await dialog.getByRole('checkbox').check(); await dialog.getByRole('button', { name: 'Mở khóa tài khoản', exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
+  await chooseAction('Mở khóa tài khoản'); dialog = f.page.getByRole('dialog'); await dialog.getByRole('checkbox').check(); await dialog.getByRole('button', { name: 'Mở khóa tài khoản', exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
   await detail.getByRole('button', { name: 'Chỉnh sửa hồ sơ', exact: true }).click(); dialog = f.page.getByRole('dialog');
   assert.equal(await dialog.getByLabel('Số máy lẻ', { exact: true }).count(), 0);
   await dialog.getByLabel('Ảnh nhân viên', { exact: true }).setInputFiles(imageFile);
@@ -293,7 +354,7 @@ try {
   assert.equal(f.writes.at(-1).body.url, f.uploads[0].url);
   assert.equal(await detail.locator('.um-avatar img').getAttribute('src'), f.uploads[0].url);
   assert.equal(f.writes.at(-1).path, `/api/v1/admin/staff/${id(1)}`); assert.ok(!('username' in f.writes.at(-1).body));
-  await detail.getByRole('button', { name: 'Khóa tài khoản', exact: true }).click(); dialog = f.page.getByRole('dialog');
+  await chooseAction('Khóa tài khoản'); dialog = f.page.getByRole('dialog');
   f.state.rows[0].account.status = 'LOCKED'; await dialog.getByRole('checkbox').check(); const count = f.writes.length;
   await dialog.getByRole('button', { name: 'Khóa tài khoản', exact: true }).click(); await f.page.locator('.mar-toast').filter({ hasText: 'Tài khoản đã thay đổi' }).waitFor(); assert.equal(f.writes.length, count);
   await dialog.getByRole('button', { name: 'Đóng biểu mẫu' }).click();
@@ -304,7 +365,7 @@ try {
   await dialog.getByRole('button', { name: 'Lưu thay đổi', exact: true }).click(); await f.page.locator('.mar-toast').filter({ hasText: 'Hồ sơ đã thay đổi' }).waitFor(); assert.equal(f.writes.length, count);
   assert.equal(f.uploads.length, 1, 'stale edit must not upload its selected image');
   await dialog.getByRole('button', { name: 'Đóng biểu mẫu' }).click();
-  await detail.getByRole('button', { name: 'Ngừng hoạt động nhân viên', exact: true }).click(); dialog = f.page.getByRole('dialog');
+  await chooseAction('Ngừng hoạt động nhân viên'); dialog = f.page.getByRole('dialog');
   assert.equal(await dialog.getByText('Hệ thống hiện chưa hỗ trợ kích hoạt lại', { exact: false }).count(), 0);
   await dialog.getByRole('checkbox').check();
   await dialog.getByLabel('Lý do ngừng hoạt động *').fill('Nhân viên chuyển công tác');
@@ -333,10 +394,11 @@ try {
   assert.deepEqual(f.writes.at(-1).body, { reason: 'Nhân viên trở lại làm việc' });
   await f.row(1).waitFor();
   assert.equal(await f.page.getByLabel('Trạng thái', { exact: true }).inputValue(), '', 'restored staff stays visible after inactive filter is cleared');
-  await detail.getByRole('button', { name: 'Ngừng hoạt động nhân viên', exact: true }).waitFor();
+  await actions.click(); await action('Ngừng hoạt động nhân viên').waitFor();
   await f.page.reload();
   await f.row(1).waitFor();
-  await detail.getByRole('button', { name: 'Ngừng hoạt động nhân viên', exact: true }).waitFor();
+  await actions.click(); await action('Ngừng hoạt động nhân viên').waitFor();
+  await f.page.keyboard.press('Escape');
   await f.page.getByRole('button', { name: 'Thêm nhân viên', exact: true }).click(); dialog = f.page.getByRole('dialog');
   assert.equal(await dialog.getByRole('heading', { name: 'Tạo tài khoản nhân viên', exact: true }).count(), 1);
   assert.ok(!(await dialog.locator('.um-dialog-header').innerText()).includes('Đặng Thị Ánh'), 'new form must not inherit selected staff identity');
@@ -380,8 +442,16 @@ try {
   f.state.failDetail = true; await f.row(5).getByRole('button', { name: /^Xem hồ sơ/ }).click();
   await detail.getByRole('alert').filter({ hasText: 'Không tải được hồ sơ kiểm thử' }).waitFor(); assert.equal(await detail.locator('.um-profile-actions button').count(), 0);
   f.state.failDetail = false; await detail.getByRole('button', { name: 'Tải lại hồ sơ' }).click(); await detail.locator('.um-profile').waitFor();
-  for (const width of [1600, 1440, 1024, 768, 390]) { await f.page.setViewportSize({ width, height: 1000 }); assert.ok(await f.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `overflow at ${width}`); if (width === 390) await f.page.screenshot({ path: `${output}/mobile.png`, fullPage: true }); }
-  await f.row(2).getByRole('button', { name: /^Xem hồ sơ/ }).click(); await detail.locator('.um-profile').waitFor();
+  for (const width of [1600, 1440, 1160, 1024, 768, 320, 390]) {
+    await f.page.setViewportSize({ width, height: 1000 });
+    assert.ok(await f.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `overflow at ${width}`);
+    if (width === 390) await f.page.screenshot({ path: `${output}/mobile.png`, fullPage: true });
+  }
+  await f.select(2);
+  await actions.click();
+  await action('Mở khóa tài khoản').waitFor();
+  assert.ok(await f.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'mobile action menu must fit the viewport');
+  await f.page.keyboard.press('Escape');
   await f.page.getByRole('button', { name: 'Thêm nhân viên', exact: true }).click(); dialog = f.page.getByRole('dialog');
   assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'mobile form must not overflow');
   await dialog.getByLabel('Ảnh nhân viên', { exact: true }).setInputFiles(imageFile);
