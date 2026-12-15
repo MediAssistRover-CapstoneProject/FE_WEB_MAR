@@ -8,7 +8,7 @@ import { loadSavedMap } from './savedMap.js';
 import { useSetupMapPresentation } from './useSetupMapPresentation.js';
 import { mapGeometry, insideMap } from '../facility/mapCoordinates.js';
 import { consumeSetupEvents, createSetupPoseFeed } from './robotSetupStream.js';
-import { openSetupSession, sameHash, setupContext, setupPendingResolved, setupSeed, setupWriteBlock } from './robotSetup.js';
+import { needsGlobalInitialization, openSetupSession, sameHash, setupContext, setupPendingResolved, setupSeed, setupWriteBlock } from './robotSetup.js';
 
 function waitForSnapshot(signal) {
   return new Promise((resolve, reject) => {
@@ -163,15 +163,20 @@ export function useRobotSetup(initialRobot = '') {
     const controller = new AbortController(); mutation.current = controller;
     const id = robotId, selectedMap = mapId, selectedAsset = asset;
     let sent = false, acknowledged = false, previousSessionId, restartClosed = false, operation = kind;
+    let legacySessionId;
     try {
       // Keep one write lock across close -> create. A successful close ends the
       // old lease immediately; expiresAt does not delay the next session.
-      for (const next of kind === 'restart' ? ['close', 'open'] : [kind]) {
+      const operations = kind === 'restart' ? ['close', 'open'] : [kind];
+      for (const next of operations) {
         operation = next; sent = false; acknowledged = false; setBusy(operation);
         const before = await refresh(controller.signal);
         if (!before || scope.current.robotId !== id || scope.current.mapId !== selectedMap) throw Error('Lựa chọn robot hoặc bản đồ đã thay đổi. Kiểm tra lại trạng thái.');
         const block = setupWriteBlock(before.snapshot, before.receivedAt); if (block) throw Error(block);
         const session = before.snapshot.navigationSession;
+        if (legacySessionId && (session?.sessionId !== legacySessionId || !needsGlobalInitialization(session) || before.snapshot.robot.status !== 'IDLE')) {
+          throw Error('Trạng thái phiên đã thay đổi. Kiểm tra lại trước khi định vị.');
+        }
         let body, suffix = '';
         if (operation === 'close') {
           if (!openSetupSession(session)) throw Error('Không còn phiên đang mở để đóng.');
@@ -187,13 +192,13 @@ export function useRobotSetup(initialRobot = '') {
         } else {
           if (selectedAsset?.mapId !== selectedMap || !selectedAsset.loaded) throw Error('Chờ tải xong ảnh và thông tin bản đồ.');
           const metadata = await request(`/api/v1/maps/${encodeURIComponent(selectedMap)}/image-metadata`, { signal: controller.signal });
-          if (metadata.map_id !== selectedMap || !sameHash(metadata.asset_hash, selectedAsset.metadata.asset_hash)) throw Error('Bản đồ đã thay đổi. Tải lại ảnh và chọn lại vị trí.');
+          if (metadata.map_id !== selectedMap || !sameHash(metadata.asset_hash, selectedAsset.metadata.asset_hash)) throw Error('Bản đồ đã thay đổi. Tải lại bản đồ trước khi tiếp tục.');
           if (operation === 'open') {
             if (openSetupSession(session)) throw Error('Robot đã có phiên đang mở. Dùng lại hoặc đóng phiên trước khi đổi bản đồ.');
             if (kind === 'restart' && (session?.sessionId !== previousSessionId || !['CLOSED', 'EXPIRED'].includes(session.state))) throw Error('Chưa xác minh phiên cũ đã đóng hoặc phiên đã thay đổi. Kiểm tra lại trạng thái.');
             if (catalog.maps.find(map => map.mapId === selectedMap)?.status !== 'ACTIVE' || metadata.navigation_reload_safe !== true) throw Error('Chọn bản đồ đang hoạt động và tương thích dẫn đường.');
             if (![7200, 14400, 28800].includes(durationSec)) throw Error('Thời gian phiên không hợp lệ.');
-            body = { mapId: selectedMap, durationSec };
+            body = { mapId: selectedMap, durationSec, initializationMode: 'GLOBAL' };
           } else {
             if (!openSetupSession(session) || session.mapId !== selectedMap || !sameHash(session.mapAssetHash, metadata.asset_hash)) throw Error('Phiên không còn khớp với bản đồ. Kiểm tra lại trước khi định vị.');
             if (operation === 'seed') {
@@ -211,6 +216,7 @@ export function useRobotSetup(initialRobot = '') {
         const latest = await refresh(controller.signal);
         if (!latest || setupContext(latest.snapshot) !== setupContext(before.snapshot)) throw Error('Phiên hoặc lần khởi tạo đã thay đổi. Kiểm tra lại trước khi gửi.');
         const latestBlock = setupWriteBlock(latest.snapshot, latest.receivedAt); if (latestBlock) throw Error(latestBlock);
+        if (legacySessionId && (!needsGlobalInitialization(latest.snapshot.navigationSession) || latest.snapshot.robot.status !== 'IDLE')) throw Error('Robot không còn chờ khởi tạo vị trí.');
         if (operation !== 'open' && !openSetupSession(latest.snapshot.navigationSession)) throw Error('Phiên đã hết hạn hoặc đã đóng.');
         if (controller.signal.aborted || scope.current.robotId !== id || scope.current.mapId !== selectedMap) throw Error('Thiết lập đã thay đổi. Kiểm tra lại trước khi gửi.');
         const intent = { kind: operation, robotId: id, mapId: selectedMap, assetHash: selectedAsset?.metadata.asset_hash, sessionId: session?.sessionId, previousSessionId, revision: session?.initialization?.revision || 0 };
@@ -235,9 +241,19 @@ export function useRobotSetup(initialRobot = '') {
         }
         if (!confirmedSnapshot) throw Error('Chưa nhận được trạng thái mới sau thao tác. Trang đang tiếp tục đồng bộ.');
         if (controller.signal.aborted || !mounted.current) return;
-        if (operation === 'open') {
+        // Older servers ignore initializationMode. Only complete an explicit open,
+        // never initialize a session discovered by polling or after a reload.
+        if (operation === 'open' && needsGlobalInitialization(result)) {
+          const observed = confirmedSnapshot.snapshot.navigationSession;
+          if (observed?.sessionId === result.sessionId && needsGlobalInitialization(observed)) {
+            legacySessionId = result.sessionId;
+            operations.push('global');
+            continue;
+          }
+        }
+        if (operation === 'open' || legacySessionId) {
           toast.success(kind === 'restart' ? 'Đã đóng phiên cũ và mở phiên mới.' : 'Đã mở phiên vận hành.',
-            'Khởi động navigation trên Pi bằng lệnh trong phần Kết nối.');
+            'Chạy lệnh dẫn đường trên Pi và giữ robot đứng yên để tự định vị.');
         } else if (operation === 'close') {
           if (kind !== 'restart') toast.success('Đã đóng phiên vận hành.', 'Dừng tiến trình navigation trên Pi khi kết thúc sử dụng.');
         } else {
@@ -250,6 +266,7 @@ export function useRobotSetup(initialRobot = '') {
       if (mounted.current && !controller.signal.aborted) {
         if (acknowledged) toast.warning('Yêu cầu đã được tiếp nhận', e.message);
         else if (sent && !rejected) toast.warning('Chưa xác định kết quả yêu cầu', 'Trang sẽ đối chiếu trạng thái trước khi cho phép thao tác tiếp.');
+        else if (legacySessionId) toast.error('Đã mở phiên nhưng chưa thể tự định vị', e.message);
         else if (restartClosed) toast.error('Đã đóng phiên cũ nhưng chưa tạo được phiên mới', e.message);
         else toast.error('Không thực hiện được thao tác thiết lập', e.message);
       }

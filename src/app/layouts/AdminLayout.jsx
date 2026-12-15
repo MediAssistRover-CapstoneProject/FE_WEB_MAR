@@ -8,7 +8,7 @@ import './workspaceFrame.css';
 export default function AdminLayout({ screen, title, children }) {
   const [params] = useSearchParams();
   const rooms = screen === 'Facility Management' && params.get('tab') === 'rooms';
-  const ownHeader = rooms || monitoringScreens.includes(screen) || screen === 'Workflow Dispatch' || screen === 'Delivery Timeouts';
+  const ownHeader = rooms || monitoringScreens.includes(screen) || screen === 'Workflow Dispatch' || screen === 'Delivery Timeouts' || screen === 'Robot Setup';
   return <AdminNotificationsProvider><div className={ownHeader ? 'app workspace-frame' : 'app'}>
     <AdminSidebar active={screen} />
     <main className="workspace">

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { openSetupSession, sameHash, setupConnection, setupContext, setupNextExpiry, setupPendingResolved, setupPiCommand, setupReadiness, setupSeed, setupWriteBlock } from '../src/features/robotOperations/robotSetup.js';
+import { needsGlobalInitialization, needsLocationHelp, openSetupSession, sameHash, setupConnection, setupContext, setupLocationDetail, setupNextExpiry, setupPendingResolved, setupPiCommand, setupReadiness, setupSeed, setupWriteBlock } from '../src/features/robotOperations/robotSetup.js';
 import { consumeSetupEvents, newerSetupPose } from '../src/features/robotOperations/robotSetupStream.js';
 
 const robotId = '11111111-1111-4111-8111-111111111111', mapId = '22222222-2222-4222-8222-222222222222', sessionId = '33333333-3333-4333-8333-333333333333', hash = 'a'.repeat(64);
@@ -33,6 +33,39 @@ test('readiness requires a verified fresh pose, matching live session and acknow
     v => { v.syncing = true; },
   ];
   for (const change of cases) { const input = fixture(); change(input); assert.equal(!!setupReadiness(input).ready, false, change.toString()); }
+});
+
+test('automatic localization updates readiness without accepting an unverified position', () => {
+  const input = fixture(), session = input.snapshot.navigationSession;
+  session.initialization.mode = 'GLOBAL';
+  session.state = 'WAITING_FOR_PI';
+  assert.equal(setupReadiness(input).step, 1);
+  session.state = 'LOCALIZING';
+  session.localization = { reason: 'SCAN_SEARCH' };
+  assert.equal(setupReadiness(input).step, 2);
+  assert.equal(setupReadiness(input).title, 'Robot đang tự định vị');
+  assert.match(setupLocationDetail(session, true, false), /LiDAR/);
+  for (const reason of ['SCAN_AMBIGUOUS', 'SCAN_SEARCH_UNAVAILABLE', 'SCAN_INSUFFICIENT', 'POSE_RESEED_REQUIRED']) {
+    session.localization.reason = reason;
+    assert.equal(needsLocationHelp(session), true);
+    assert.equal(setupReadiness(input).ready, false);
+  }
+  session.localization.reason = 'LOCALIZED';
+  assert.equal(setupReadiness(input).pose, null, 'localization reason alone is insufficient');
+  session.state = 'READY';
+  assert.equal(setupReadiness(input).ready, true);
+  input.snapshot.latestPose = null;
+  assert.equal(setupReadiness(input).ready, false);
+});
+
+test('legacy initialization applies only to uninitialized MANUAL sessions', () => {
+  const session = { state: 'WAITING_FOR_PI', initialization: { mode: 'MANUAL', revision: 0 } };
+  assert.equal(needsGlobalInitialization(session), true);
+  for (const mode of ['GLOBAL', 'SEED', undefined]) {
+    assert.equal(needsGlobalInitialization({ ...session, initialization: { mode, revision: 0 } }), false);
+  }
+  assert.equal(needsGlobalInitialization({ ...session, state: 'CLOSED' }), false);
+  assert.equal(needsGlobalInitialization({ ...session, initialization: { mode: 'MANUAL', revision: 1 } }), false);
 });
 
 test('web synchronization and confirmed robot disconnection remain distinct', () => {

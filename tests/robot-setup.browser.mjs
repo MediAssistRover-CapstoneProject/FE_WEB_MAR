@@ -32,7 +32,7 @@ const world = (x, y) => ({ xM: -2 + Math.cos(.35) * x - Math.sin(.35) * y, yM: 3
 const endpoint = { endpointId, mapId, endpointName: 'Điểm đỗ A', endpointType: 'PARK', ...world(2, 1), yawRad: 0, active: true, accessible: true };
 const maps = [otherMap, mapId].map(value => ({ mapId: value, mapName: value === otherMap ? 'Bản đồ tầng 2' : 'Khu khám bệnh · Tầng 1', versionNo: 2, status: value === otherMap ? 'INACTIVE' : 'ACTIVE', assetHash: hash }));
 let session = { state: 'NONE' }, connected = false, acknowledged = false, activeJob = null, wrongRobot = false, metadataHash = hash, endpointMoved = false, loseInitialization = false, heldSession = null;
-let snapshotFailure = false, openCount = 0, failClose = false, failOpen = false, loseOpen = false, heldOpen = null;
+let snapshotFailure = false, openCount = 0, failClose = false, failOpen = false, loseOpen = false, heldOpen = null, legacyCreate = false;
 let snapshotDelay = 0, profileDelay = 0, snapshotReads = 0, profileReads = 0, poseAge = 0, delayAfterInitialization = 0, nextSnapshotDelay = 0;
 let emulateSnapshotCache = false, cachedSnapshot = null, cachedUntil = 0, cachedReads = 0;
 const png = Buffer.from(await page.evaluate(() => {
@@ -85,7 +85,8 @@ await page.route('**/*', async route => {
   if (emulateSnapshotCache) { cachedSnapshot = { ...snapshot(), observedAt: new Date(Date.now() - 500).toISOString() }; cachedUntil = Date.now() + 1000; }
   if (path.endsWith('/initialization')) {
     assert.equal(body.sessionId, session.sessionId);
-    const next = { ...session, state: 'LOCALIZING', initialization: { mode: body.mode, revision: session.initialization.revision + 1, pose: body.mode === 'SEED' ? { x_m: body.xM, y_m: body.yM, yaw_rad: body.yawRad } : null } };
+    const next = { ...session, state: 'LOCALIZING', localization: { reason: body.mode === 'SEED' ? 'VERIFYING' : 'SCAN_SEARCH' },
+      initialization: { mode: body.mode, revision: session.initialization.revision + 1, pose: body.mode === 'SEED' ? { x_m: body.xM, y_m: body.yM, yaw_rad: body.yawRad } : null } };
     acknowledged = false;
     if (loseInitialization) { heldSession = next; loseInitialization = false; return route.abort(); }
     session = next; nextSnapshotDelay = delayAfterInitialization; return sessionJson();
@@ -96,7 +97,10 @@ await page.route('**/*', async route => {
     session = { ...session, state: 'CLOSED' }; return sessionJson();
   }
   if (failOpen) return json({ message: 'Chưa tạo được phiên mới thử nghiệm' }, 409);
-  const next = { robotId, sessionId: openCount++ ? id(5 + openCount) : sessionId, mapId: body.mapId, mapAssetHash: hash, state: 'WAITING_FOR_PI', expiresAt: new Date(Date.now() + body.durationSec * 1000).toISOString(), initialization: { mode: 'MANUAL', revision: 0 } };
+  assert.equal(body.initializationMode, 'GLOBAL', 'Each new session requests automatic localization');
+  const next = { robotId, sessionId: legacyCreate ? id(6) : openCount++ ? id(5 + openCount) : sessionId,
+    mapId: body.mapId, mapAssetHash: hash, state: 'WAITING_FOR_PI', expiresAt: new Date(Date.now() + body.durationSec * 1000).toISOString(),
+    initialization: legacyCreate ? { mode: 'MANUAL', revision: 0 } : { mode: body.initializationMode, revision: 1 } };
   acknowledged = false;
   if (loseOpen) { loseOpen = false; heldOpen = next; return route.abort(); }
   session = next;
@@ -105,10 +109,22 @@ await page.route('**/*', async route => {
 const button = name => page.getByRole('button', { name, exact: true });
 const readyBanner = page.getByText('Robot đã sẵn sàng nhận nhiệm vụ', { exact: true });
 const seedButton = () => button('Xác nhận vị trí robot');
-const waitConnected = async () => { await expect(page.getByLabel('Điểm khởi tạo đã lưu')).toBeEnabled(); };
+const savedSeed = page.getByLabel('Điểm khởi tạo đã lưu');
+async function openManualPanel() {
+  if (!await savedSeed.isVisible()) await button('Định vị thủ công').click();
+  await expect(savedSeed).toBeEnabled();
+}
 async function chooseSeed() {
-  await page.getByLabel('Điểm khởi tạo đã lưu').selectOption(endpointId);
+  await openManualPanel();
+  await savedSeed.selectOption(endpointId);
   await page.getByLabel('Robot đang đúng vị trí và hướng đã chọn').check();
+}
+async function expectAutomaticFlow() {
+  await expect(page.locator('.rsu-controls > .rsu-step-card')).toHaveCount(3);
+  await expect(seedButton()).toBeHidden();
+  await expect(savedSeed).toBeHidden();
+  await expect(button('Đặt vị trí và hướng trên bản đồ')).toBeHidden();
+  await expect(page.locator('[data-pose="seed"]')).toHaveCount(0);
 }
 await mkdir('.workstation-build/robot-setup', { recursive: true });
 try {
@@ -152,28 +168,29 @@ try {
   await expect(button('Mở phiên vận hành')).toBeEnabled();
   await expect(page).toHaveURL(`${base}/admin/robot-setup?robotId=${robotId}&mapId=${mapId}`);
   await expect(page.getByLabel('Bản đồ vận hành', { exact: true })).toHaveText('Khu khám bệnh · Tầng 1 · v2');
+  await expectAutomaticFlow();
+  await expect(button('Định vị thủ công')).toBeHidden();
   assert.equal(writes.length, 0, 'Opening the page never changes robot state');
   await page.getByLabel('Thời gian vận hành', { exact: true }).selectOption('28800');
   await button('Mở phiên vận hành').click();
   await expect(page.locator('.rsu-state')).toContainText('Đang chờ Pi kết nối');
-  assert.deepEqual(writes[0].body, { mapId, durationSec: 28800 });
+  assert.deepEqual(writes[0].body, { mapId, durationSec: 28800, initializationMode: 'GLOBAL' });
   await expect(page.locator('pre')).toContainText('--session-id ' + sessionId);
-  await expect(seedButton()).toBeDisabled();
-  // BE accepts initialization while WAITING_FOR_PI; no connection is required
-  // to save the seed, and doing so must never claim that the robot is ready.
-  await waitConnected();
-  await chooseSeed();
-  await expect(page.locator('[data-pose="seed"]')).toHaveCount(1);
+  await expectAutomaticFlow();
   await expect(page.locator('[data-pose="verified"]')).toHaveCount(0);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: '.workstation-build/robot-setup/initializing-desktop.png', fullPage: true });
   profileDelay = 4000;
-  await seedButton().click();
-  await expect.poll(() => writes.length).toBe(2);
-  assert.deepEqual(writes[1].body, { sessionId, mode: 'SEED', xM: endpoint.xM, yM: endpoint.yM, yawRad: 0 });
-  await expect(readyBanner).toHaveCount(0);
   connected = true;
-  session = { ...session, state: 'READY' };
+  session = { ...session, state: 'LOCALIZING', localization: { reason: 'SCAN_SEARCH' } };
+  await expect(page.getByText('Đang so khớp LiDAR với bản đồ').first()).toBeVisible();
+  const svg = page.getByRole('img', { name: 'Bản đồ thiết lập vận hành', exact: true });
+  await svg.click();
+  await expectAutomaticFlow();
+  await expect(page.locator('[data-pose="verified"]')).toHaveCount(0);
+  await expect(readyBanner).toHaveCount(0);
+  assert.equal(writes.length, 1, 'Automatic search and ordinary map clicks do not submit a second initialization');
+  session = { ...session, state: 'READY', localization: { reason: 'LOCALIZED' } };
   await expect(page.locator('.rsu-checks .is-ok').filter({ hasText: 'Vị trí robot' })).toHaveCount(1, { timeout: 2500 });
   profileDelay = 0;
   await expect(readyBanner).toHaveCount(0);
@@ -183,7 +200,8 @@ try {
   await expect(page.locator('[data-pose="seed"]')).toHaveCount(0);
   await expect(page.getByLabel('Điểm khởi tạo đã lưu')).toHaveCount(0);
   await page.screenshot({ path: '.workstation-build/robot-setup/ready-desktop.png', fullPage: true });
-  await page.reload(); await expect(readyBanner).toBeVisible(); assert.equal(writes.length, 2, 'A ready session is resumed after reload without reinitializing');
+  assert.equal(writes.length, 1, 'A GLOBAL session reaches readiness without a manual seed');
+  await page.reload(); await expect(readyBanner).toBeVisible(); assert.equal(writes.length, 1, 'A ready session is resumed after reload without reinitializing');
   // Reproduce multi-request polling latency without artificial readiness/layout flicker.
   snapshotDelay = 350; profileDelay = 850;
   const firstRead = snapshotReads;
@@ -212,18 +230,21 @@ try {
   await expect(page.getByLabel('Điểm khởi tạo đã lưu')).toHaveCount(0);
   poseAge = 0;
   await expect(readyBanner).toBeVisible();
-  await button('Xem thiết lập').click(); await chooseSeed();
+  // Manual positioning remains an explicit fallback, including its map and endpoint safeguards.
+  await button('Xem thiết lập').click();
+  await expectAutomaticFlow();
+  await chooseSeed();
   endpointMoved = true;
   await seedButton().click();
   await expect(page.getByRole('alert').filter({ hasText: 'Điểm đã thay đổi' })).toBeVisible();
-  assert.equal(writes.length, 2); endpointMoved = false;
+  assert.equal(writes.length, 1); endpointMoved = false;
   await chooseSeed();
   metadataHash = 'b'.repeat(64);
   await seedButton().click();
   await expect(page.getByRole('alert').filter({ hasText: 'Bản đồ đã thay đổi' })).toBeVisible();
-  assert.equal(writes.length, 2); metadataHash = hash;
+  assert.equal(writes.length, 1); metadataHash = hash;
   connected = false;
-  await expect(readyBanner).toHaveCount(0); await expect(page.getByLabel('Điểm khởi tạo đã lưu')).toBeEnabled();
+  await expect(readyBanner).toHaveCount(0); await expect(savedSeed).toBeEnabled();
   await expect(page.locator('[data-pose="verified"]')).toHaveCount(0);
   connected = true; activeJob = 'running-job';
   await expect(page.locator('.rsu-state')).toContainText('Robot đang thực hiện nhiệm vụ');
@@ -231,37 +252,37 @@ try {
   await expect(button('Dừng phiên và mở phiên mới')).toBeDisabled();
   activeJob = null; wrongRobot = true;
   await expect(page.getByRole('alert').filter({ hasText: 'không đúng robot' })).toBeVisible();
-  await expect(seedButton()).toBeDisabled(); wrongRobot = false;
-  await waitConnected();
+  await expect(button('Dừng phiên và mở phiên mới')).toBeDisabled(); wrongRobot = false;
+  await expect(button('Dừng phiên và mở phiên mới')).toBeEnabled();
   session = { ...session, mapId: otherMap };
   await expect(page.getByRole('alert').filter({ hasText: 'Robot đang có phiên trên' })).toBeVisible();
   await expect(page.getByLabel('Bản đồ vận hành', { exact: true })).toHaveText('Khu khám bệnh · Tầng 1 · v2');
   await expect(button('Xem bản đồ của phiên')).toHaveCount(0);
-  assert.equal(writes.length, 2);
+  assert.equal(writes.length, 1);
   session = { ...session, mapId };
-  await expect(page.locator('.rsu-state')).toContainText('Sẵn sàng vận hành'); await waitConnected();
+  await expect(page.locator('.rsu-state')).toContainText('Sẵn sàng vận hành'); await openManualPanel();
   // Map clicks use the original rotated coordinate frame, and never write on selection.
   await button('Đặt vị trí và hướng trên bản đồ').click();
-  const svg = page.getByRole('img', { name: 'Bản đồ thiết lập vận hành', exact: true });
+  await svg.scrollIntoViewIfNeeded();
   const start = world(3, 2), end = world(4, 2);
   const screen = point => svg.evaluate((element, p) => { const v = new DOMPoint(p.xM, -p.yM).matrixTransform(element.getScreenCTM()); return { x: v.x, y: v.y }; }, point);
   const a = await screen(start), b = await screen(end);
   await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 8 }); await page.mouse.up();
-  await expect(page.locator('[data-pose="seed"]')).toHaveCount(1); assert.equal(writes.length, 2);
+  await expect(page.locator('[data-pose="seed"]')).toHaveCount(1); assert.equal(writes.length, 1);
   const transform = await page.locator('[data-pose="seed"]').getAttribute('transform');
   const coordinates = transform.match(/translate\(([^ ]+) ([^)]+)\)/).slice(1).map(Number);
   assert.ok(Math.abs(coordinates[0] - start.xM) < .02 && Math.abs(-coordinates[1] - start.yM) < .02, 'Map placement keeps original world coordinates after yaw');
   await chooseSeed(); loseInitialization = true;
   await seedButton().click();
   await expect(page.getByRole('status').filter({ hasText: 'Đang đối chiếu yêu cầu trước.' })).toBeVisible();
-  await expect(seedButton()).toBeDisabled();
+  assert.deepEqual(writes[1].body, { sessionId, mode: 'SEED', xM: endpoint.xM, yM: endpoint.yM, yawRad: 0 });
+  await expect(button('Dừng phiên và mở phiên mới')).toBeDisabled();
   await page.reload();
   await expect(page.getByRole('status').filter({ hasText: 'Đang đối chiếu yêu cầu trước.' })).toBeVisible();
-  assert.equal(writes.length, 3, 'Lost initialization response is not replayed on reload');
+  assert.equal(writes.length, 2, 'Lost initialization response is not replayed on reload');
   session = heldSession;
   await expect(page.getByRole('status').filter({ hasText: 'Đang đối chiếu yêu cầu trước.' })).toHaveCount(0);
-  await waitConnected();
-  await page.getByText('Định vị nâng cao', { exact: true }).click();
+  await expect(button('Tự tìm vị trí')).toBeEnabled();
   delayAfterInitialization = 1200;
   await page.evaluate(() => {
     window.retainedSetupMap = document.querySelector('.rsu-map-view svg');
@@ -275,10 +296,10 @@ try {
     window.initializationObserver.observe(document.querySelector('.rsu-page'), { subtree: true, childList: true, characterData: true });
   });
   await button('Tự tìm vị trí').click();
-  await expect.poll(() => writes.length).toBe(4);
-  assert.deepEqual(writes[3].body, { sessionId, mode: 'GLOBAL' });
+  await expect.poll(() => writes.length).toBe(3);
+  assert.deepEqual(writes[2].body, { sessionId, mode: 'GLOBAL' });
   await expect(page.locator('[data-setup-transport]')).toContainText('Đang đồng bộ lại');
-  await expect(seedButton()).toBeDisabled();
+  await expect(button('Dừng phiên và mở phiên mới')).toBeDisabled();
   await expect(page.locator('[data-setup-transport]')).toContainText('Đã đồng bộ');
   const initializationTrace = await page.evaluate(() => { window.initializationObserver.disconnect(); return window.initializationTrace; });
   assert.ok(initializationTrace.length && initializationTrace.every(row => row.sameMap && row.sameImage && !['Chưa mở phiên vận hành', 'Chọn robot và bản đồ'].includes(row.title)), 'initialization retains its map and acknowledged session while awaiting a full snapshot');
@@ -287,7 +308,7 @@ try {
   failClose = true;
   await button('Dừng phiên và mở phiên mới').click();
   await expect(page.getByRole('alert').filter({ hasText: 'Robot vẫn còn nhiệm vụ' })).toBeVisible();
-  assert.equal(writes.length, 5); assert.ok(writes[4].path.endsWith('/close'));
+  assert.equal(writes.length, 4); assert.ok(writes[3].path.endsWith('/close'));
   assert.equal(session.sessionId, sessionId); failClose = false;
   const closeFeedback = page.locator('.mar-toast').getByRole('button', { name: 'Đóng thông báo' });
   while (await closeFeedback.count()) await closeFeedback.first().click();
@@ -297,11 +318,11 @@ try {
   await page.getByLabel('Thời hạn phiên mới', { exact: true }).selectOption('14400');
   emulateSnapshotCache = true;
   await button('Dừng phiên và mở phiên mới').dblclick();
-  await expect.poll(() => writes.length).toBe(7);
+  await expect.poll(() => writes.length).toBe(6);
   await expect(page.locator('.mar-toast').filter({ hasText: 'Đã đóng phiên cũ và mở phiên mới' })).toBeVisible();
-  assert.ok(writes[5].path.endsWith('/close'));
-  assert.ok(writes[6].path.endsWith('/navigation-session'));
-  assert.deepEqual(writes[6].body, { mapId, durationSec: 14400 });
+  assert.ok(writes[4].path.endsWith('/close'));
+  assert.ok(writes[5].path.endsWith('/navigation-session'));
+  assert.deepEqual(writes[5].body, { mapId, durationSec: 14400, initializationMode: 'GLOBAL' });
   assert.notEqual(session.sessionId, sessionId);
   await expect(page.locator('pre')).toContainText('--session-id ' + session.sessionId);
   await expect(page.locator('pre')).not.toContainText('--session-id ' + sessionId);
@@ -315,20 +336,20 @@ try {
   failOpen = true;
   await button('Dừng phiên và mở phiên mới').click();
   await expect(page.getByRole('alert').filter({ hasText: 'Đã đóng phiên cũ nhưng chưa tạo được phiên mới' })).toBeVisible();
-  assert.equal(writes.length, 9);
+  assert.equal(writes.length, 8);
   await expect(button('Mở phiên vận hành')).toBeEnabled();
   failOpen = false; await button('Mở phiên vận hành').click();
-  await expect.poll(() => writes.length).toBe(10);
+  await expect.poll(() => writes.length).toBe(9);
   await expect(page.locator('pre')).toContainText('--session-id ' + session.sessionId);
   // An uncertain create is reconciled, never automatically repeated on reload.
   loseOpen = true;
   await button('Dừng phiên và mở phiên mới').click();
-  await expect.poll(() => writes.length).toBe(12);
+  await expect.poll(() => writes.length).toBe(11);
   await expect(page.getByRole('status').filter({ hasText: 'Đang đối chiếu yêu cầu trước.' })).toBeVisible();
-  assert.equal(writes.length, 12);
+  assert.equal(writes.length, 11);
   await page.reload();
   await expect(page.getByRole('status').filter({ hasText: 'Đang đối chiếu yêu cầu trước.' })).toBeVisible();
-  assert.equal(writes.length, 12);
+  assert.equal(writes.length, 11);
   session = heldOpen;
   await expect(page.getByRole('status').filter({ hasText: 'Đang đối chiếu yêu cầu trước.' })).toHaveCount(0);
   await expect(page.locator('pre')).toContainText('--session-id ' + session.sessionId);
@@ -338,16 +359,16 @@ try {
   await page.screenshot({ path: '.workstation-build/robot-setup/initializing-mobile.png', fullPage: true });
   await page.getByText('Thông tin phiên và kết thúc vận hành', { exact: true }).click();
   await button('Đóng phiên vận hành').click();
-  await expect.poll(() => writes.length).toBe(13);
-  assert.deepEqual(writes[12].body, { sessionId: session.sessionId });
+  await expect.poll(() => writes.length).toBe(12);
+  assert.deepEqual(writes[11].body, { sessionId: session.sessionId });
   await expect(button('Mở phiên vận hành')).toBeVisible();
   snapshotFailure = true;
   await expect(page.getByRole('alert').filter({ hasText: 'Cannot reach' })).toBeVisible();
-  await expect(seedButton()).toBeDisabled(); snapshotFailure = false;
+  await expect(button('Mở phiên vận hành')).toBeDisabled(); snapshotFailure = false;
   // Exercise the streaming reader in the browser, including live pose while
   // location-history SQL has not caught up, and a delayed older state event.
   connected = true; acknowledged = true;
-  session = { ...session, state: 'READY', initialization: { revision: 1 } };
+  session = { ...session, state: 'READY', initialization: { mode: 'GLOBAL', revision: 1 } };
   await expect(readyBanner).toBeVisible();
   await page.evaluate(() => { window.setupStream.enabled = true; });
   await expect.poll(() => page.evaluate(() => window.setupStream.connections.length)).toBeGreaterThan(0);
@@ -395,7 +416,7 @@ try {
   await expect(page.locator('[data-pose="last"]')).toHaveCount(1);
   await expect(page.locator('[data-setup-position]')).toContainText('Vị trí cuối');
   await expect(readyBanner).toHaveCount(0);
-  assert.equal(writes.length, 13);
+  assert.equal(writes.length, 12);
   await page.evaluate(value => window.setupStream.send('robot-state', value), snapshot());
   await expect(readyBanner).toBeVisible();
   // Confirmed MQTT loss changes only connection/readiness indicators. Layout,
@@ -444,7 +465,7 @@ try {
   await expect(readyBanner).toHaveCount(0);
   await expect(page.locator('.rsu-checks')).toContainText('Pi chưa kết nối MQTT');
   await expect(page.locator('[data-setup-transport]')).toContainText('Đã đồng bộ');
-  assert.equal(writes.length, 13, 'streaming, switching robots and fallback never write robot state');
+  assert.equal(writes.length, 12, 'streaming, switching robots and fallback never write robot state');
   // With no active map, neither a URL nor an old robot session can supply one.
   maps.find(map => map.mapId === mapId).status = 'INACTIVE';
   await page.goto(`${base}/admin/robot-setup?robotId=${robotId}&mapId=${otherMap}`);
@@ -452,7 +473,26 @@ try {
   await expect(button('Dừng phiên và mở phiên mới')).toBeDisabled();
   await expect(page.locator('.rsu-map-view svg')).toHaveCount(0);
   await expect(page).toHaveURL(`${base}/admin/robot-setup?robotId=${robotId}`);
-  assert.equal(writes.length, 13);
+  assert.equal(writes.length, 12);
+  // A legacy server ignores initializationMode. Only a newly created session
+  // receives a single, coordinate-free GLOBAL request, never a resumed session.
+  maps.find(map => map.mapId === mapId).status = 'ACTIVE';
+  legacyCreate = true;
+  session = { ...session, state: 'WAITING_FOR_PI', initialization: { mode: 'MANUAL', revision: 0 } };
+  await page.reload();
+  await expect(button('Tự tìm vị trí')).toBeEnabled();
+  assert.equal(writes.length, 12);
+  session = { state: 'NONE' };
+  await page.reload();
+  await button('Mở phiên vận hành').click();
+  await expect.poll(() => writes.length).toBe(14);
+  assert.deepEqual(writes[12].body, { mapId, durationSec: 7200, initializationMode: 'GLOBAL' });
+  assert.deepEqual(writes[13].body, { sessionId: id(6), mode: 'GLOBAL' });
+  await expect(button('Tự tìm vị trí')).toBeEnabled();
+  await expectAutomaticFlow();
+  await page.reload();
+  await expect(button('Tự tìm vị trí')).toBeEnabled();
+  assert.equal(writes.length, 14);
   // Staff cannot access setup through its URL or legacy screen query.
   await page.evaluate(() => localStorage.setItem('mediassist-rover.session', JSON.stringify({ account: { role: 'STAFF', username: 'staff' }, tokens: { accessToken: 'fixture' } })));
   await page.goto(`${base}/admin/robot-setup`);
@@ -468,9 +508,9 @@ try {
   await page.goto(`${base}/admin/robot-setup`);
   await expect(page.getByRole('alert')).toContainText('Chỉ quản trị viên đăng nhập thật');
   await expect(button('Mở phiên vận hành')).toHaveCount(0);
-  assert.equal(writes.length, 13);
+  assert.equal(writes.length, 14);
   assert.deepEqual(errors, []);
-  console.log('PASS: WAITING_FOR_PI initialization, slow independent profile reads, stable readiness, authenticated SSE/live pose, old event rejection, stream cleanup on robot switch, REST fallback, close/reopen, uncertain-response recovery, permissions and mobile layout. All APIs mocked; no robot motion requests.');
+  console.log('PASS: automatic GLOBAL session, optional manual fallback, slow independent profile reads, stable readiness, authenticated SSE/live pose, old event rejection, stream cleanup on robot switch, REST fallback, close/reopen, uncertain-response recovery, permissions and mobile layout. All APIs mocked; no robot motion requests.');
 } catch (error) {
   await page.screenshot({ path: '.workstation-build/robot-setup/failure.png', fullPage: true }); throw error;
 } finally { await browser.close(); }

@@ -82,8 +82,22 @@ try {
   await expect(map()).toHaveAttribute('data-map-view', 'published');
   await expect(map().getByText('Vị trí trên bản đã chỉnh', { exact: true }).last()).toBeVisible();
   await expect(page.getByText('Robot đã sẵn sàng nhận nhiệm vụ', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Thiết lập vận hành', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Thông báo', exact: true })).toHaveCount(1);
+  const desktopMap = await svg().boundingBox();
+  const panel = await page.locator('.rsu-panel').boundingBox();
+  assert.ok(desktopMap.x + desktopMap.width <= panel.x && desktopMap.y + desktopMap.height <= page.viewportSize().height,
+    'The desktop map fits on screen alongside setup progress');
   assert.equal(writes.length, 0, 'Viewing an edited map never opens/restarts or initializes a robot session');
+  const overview = await svg().getAttribute('viewBox');
+  await button('Về vị trí robot').click();
+  await expect(svg()).not.toHaveAttribute('viewBox', overview);
+  await button('Vừa khung').click();
+  await expect(svg()).toHaveAttribute('viewBox', overview);
   await button('Xem thiết lập').click();
+  await expect(map().locator('[data-seed-endpoint], [data-pose="seed"]')).toHaveCount(0);
+  await expect(page.getByLabel('Điểm khởi tạo đã lưu')).toHaveCount(0);
+  await button('Định vị thủ công').click();
   await expect(page.getByLabel('Điểm khởi tạo đã lưu')).toBeEnabled();
   await expect(map().locator('.mp-map-content')).toHaveAttribute('transform', 'rotate(-20 5 3)');
   await expect(map().locator('[data-pose="verified"]')).toHaveCount(1);
@@ -95,6 +109,13 @@ try {
   await expect(svg()).not.toHaveAttribute('viewBox', initialView);
   await button('Vừa khung').click();
   await expect(svg()).toHaveAttribute('viewBox', initialView);
+  if (await page.evaluate(() => document.fullscreenEnabled)) {
+    await button('Xem bản đồ toàn màn hình').click();
+    await expect(page.locator('.rsu-map-card:fullscreen')).toBeVisible();
+    await button('Thoát toàn màn hình').click();
+    await expect(page.locator('.rsu-map-card:fullscreen')).toHaveCount(0);
+    await expect(svg()).toHaveAttribute('viewBox', initialView);
+  }
   await map().screenshot({ path: `${output}/edited-desktop.png` });
 
   // Pointer picking must invert both the saved presentation rotation and the map-origin yaw.
@@ -151,6 +172,7 @@ try {
   await expect(map().locator('.mp-map-content')).toHaveAttribute('transform', 'rotate(90 5 3)');
   await expect(map().locator('image')).toHaveCount(1);
   if (await button('Xem thiết lập').isVisible()) await button('Xem thiết lập').click();
+  await button('Định vị thủ công').click();
   await expect(page.getByLabel('Điểm khởi tạo đã lưu')).toBeEnabled();
   await page.setViewportSize({ width: 390, height: 850 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'edited setup map fits mobile viewport');

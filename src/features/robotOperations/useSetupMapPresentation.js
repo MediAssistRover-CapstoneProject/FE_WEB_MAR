@@ -37,7 +37,7 @@ export function useSetupMapPresentation(asset) {
     height_m: asset.metadata.height_m ?? asset.geometry.heightM };
   const presentation = matchingPresentation(state.mapId === mapId ? state.value : null, metadata);
   const presentationNotice = presentation
-    ? state.status === 'error' ? 'Chưa cập nhật được bản chỉnh sửa. Đang giữ bản đã tải trước đó.' : 'Đang hiển thị bản đồ đã chỉnh sửa và áp dụng.'
+    ? state.status === 'error' ? 'Chưa cập nhật được bản chỉnh sửa. Đang giữ bản đã tải trước đó.' : ''
     : state.status === 'loading' ? 'Đang kiểm tra bản đồ đã chỉnh sửa…'
       : state.status === 'missing' ? 'Chưa có bản chỉnh sửa đã áp dụng. Đang hiển thị bản đồ quét gốc.'
         : state.status === 'error' ? 'Chưa tải được bản chỉnh sửa. Đang hiển thị bản đồ quét gốc.'

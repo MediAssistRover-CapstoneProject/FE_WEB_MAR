@@ -6,6 +6,33 @@ export const sameHash = (a, b) => typeof a === 'string' && typeof b === 'string'
 export const openSetupSession = (session, now = Date.now()) => uuid.test(session?.sessionId || '') && openStates.has(session.state) && Date.parse(session.expiresAt) > now;
 export const setupContext = snapshot => JSON.stringify([snapshot?.robot?.robotId, snapshot?.navigationSession?.sessionId, snapshot?.navigationSession?.mapId, snapshot?.navigationSession?.mapAssetHash, snapshot?.navigationSession?.initialization?.revision]);
 
+export const needsGlobalInitialization = session => session?.initialization?.mode === 'MANUAL'
+  && session.initialization.revision === 0 && ['WAITING_FOR_PI', 'LOCALIZING'].includes(session.state);
+
+export const needsLocationHelp = session => needsGlobalInitialization(session) || [
+  'WAITING_FOR_INITIAL_POSE', 'SCAN_AMBIGUOUS', 'SCAN_INSUFFICIENT', 'SCAN_SEARCH_UNAVAILABLE', 'POSE_RESEED_REQUIRED',
+].includes(session?.localization?.reason);
+
+const localizationReasons = {
+  SCAN_SEARCH: 'Đang so khớp LiDAR với bản đồ',
+  SCAN_AMBIGUOUS: 'Có nhiều vị trí tương tự nhau. Hãy thử tìm lại hoặc dùng định vị thủ công.',
+  SCAN_INSUFFICIENT: 'Chưa đủ dữ liệu LiDAR để tìm vị trí.',
+  SCAN_SEARCH_UNAVAILABLE: 'Chưa thể dò bản đồ. Bạn có thể thử lại hoặc dùng định vị thủ công.',
+  POSE_RESEED_REQUIRED: 'Cần định vị lại. Giữ robot đứng yên và chọn “Tự tìm vị trí”.',
+  VERIFYING: 'Đang xác minh vị trí và hướng robot.',
+};
+
+export function setupLocationDetail(session, connected, localized) {
+  if (localized) return 'Đã xác minh vị trí và hướng robot.';
+  if (!session?.sessionId) return 'Chờ mở phiên vận hành.';
+  if (needsGlobalInitialization(session) || session.localization?.reason === 'WAITING_FOR_INITIAL_POSE') {
+    return 'Phiên đang chờ khởi tạo. Chọn “Tự tìm vị trí” khi robot đứng yên.';
+  }
+  if (!connected || session.state === 'WAITING_FOR_PI') return 'Chờ Pi kết nối và nạp bản đồ.';
+  if (session.state === 'READY') return 'Chờ dữ liệu vị trí mới khớp với phiên hiện tại.';
+  return localizationReasons[session.localization?.reason] || 'Đang chờ robot xác minh vị trí trên bản đồ.';
+}
+
 export function setupLivePose(livePose, snapshot, asset, now = Date.now()) {
   const sample = livePose?.value, session = snapshot?.navigationSession, metadata = asset?.metadata;
   const elapsed = now - livePose?.receivedAt;
@@ -38,13 +65,24 @@ export function setupReadiness({ snapshot, receivedAt, profile, profileContext, 
   const checks = [
     { label: 'Kết nối robot', ok: connected, detail: connected ? 'Đã nhận kết nối mới từ Pi' : !fresh ? 'UI chưa nhận trạng thái mới; đang kiểm tra lại kết nối' : !snapshot.mqttConnected ? 'Pi chưa kết nối MQTT' : 'Chưa nhận heartbeat mới từ Pi' },
     { label: 'Bản đồ của phiên', ok: matches && fresh, detail: matches ? 'Đúng bản đồ và phiên bản đã chọn' : loaded && map.status !== 'ACTIVE' ? 'Bản đồ chưa được kích hoạt' : open ? 'Phiên đang dùng bản đồ hoặc phiên bản khác' : 'Chưa mở phiên còn hiệu lực' },
-    { label: 'Vị trí robot', ok: !!localized, detail: localized ? 'Đã xác minh vị trí và hướng mới' : session?.state === 'WAITING_FOR_PI' ? 'Có thể lưu vị trí trước; chờ Pi kết nối để xác minh' : 'Chờ robot xác minh vị trí trên bản đồ' },
+    { label: 'Vị trí robot', ok: !!localized, detail: localized ? 'Đã xác minh vị trí và hướng robot.' : !matches ? 'Chờ phiên dẫn đường trên bản đồ này.' : 'Chờ Pi xác minh vị trí và hướng robot.' },
     { label: 'Cấu hình dẫn đường', ok: !!acknowledged, detail: acknowledged ? 'Pi đã xác nhận cấu hình hiện tại' : profileError ? 'Chưa đọc được cấu hình; đang kiểm tra lại' : 'Chờ Pi xác nhận cấu hình điểm và vùng' },
-    { label: 'Sẵn sàng nhận nhiệm vụ', ok: idle && snapshot.dispatchReady === true, detail: snapshot?.activeJobId ? 'Robot đang có nhiệm vụ; theo dõi tại Vận hành' : idle && snapshot.dispatchReady ? 'Robot đang rảnh và có thể nhận nhiệm vụ' : 'Chờ robot rảnh và sẵn sàng' },
+    { label: 'Trạng thái nhận lệnh', ok: idle && snapshot.dispatchReady === true, detail: snapshot?.activeJobId ? 'Robot đang thực hiện nhiệm vụ.' : idle && snapshot.dispatchReady ? 'Robot đang rảnh và đã bật nhận lệnh.' : 'Chờ robot rảnh và bật nhận lệnh.' },
   ];
   const ready = loaded && checks.every(check => check.ok) && !pending;
-  const step = !loaded ? 0 : !matches || session.state === 'WAITING_FOR_PI' ? 1 : !localized ? 2 : 3;
-  const title = pending ? 'Đang đối chiếu yêu cầu' : error ? 'Chưa nhận được trạng thái mới' : ready ? 'Sẵn sàng vận hành' : snapshot?.activeJobId ? 'Robot đang thực hiện nhiệm vụ' : !loaded ? 'Chờ bản đồ đang hoạt động' : !open ? 'Chưa mở phiên vận hành' : !matches ? 'Kiểm tra bản đồ của phiên' : session.state === 'WAITING_FOR_PI' ? 'Đang chờ Pi kết nối' : !localized ? 'Đang chờ xác minh vị trí' : 'Đang kiểm tra sẵn sàng';
+  const step = !loaded ? 0 : !matches || session.state === 'WAITING_FOR_PI' ? 1 : 2;
+  const title = pending ? 'Đang đối chiếu yêu cầu'
+    : error ? 'Chưa nhận được trạng thái mới'
+    : ready ? 'Sẵn sàng vận hành'
+    : snapshot?.activeJobId ? 'Robot đang thực hiện nhiệm vụ'
+    : !loaded ? 'Chờ bản đồ đang hoạt động'
+    : !open ? 'Chưa mở phiên vận hành'
+    : !matches ? 'Kiểm tra bản đồ của phiên'
+    : !connected || session.state === 'WAITING_FOR_PI' ? 'Đang chờ Pi kết nối'
+    : localized ? 'Đang kiểm tra sẵn sàng'
+    : needsLocationHelp(session) ? 'Cần kiểm tra định vị'
+    : session.state === 'LOCALIZING' && session.initialization?.mode === 'GLOBAL' ? 'Robot đang tự định vị'
+    : 'Đang chờ xác minh vị trí';
   return { fresh, connected, open, loaded, matches, localized: !!localized, acknowledged: !!acknowledged, idle, checks, ready, step, title, pose: localized ? pose : null };
 }
 
