@@ -27,7 +27,7 @@ export class Room {
  removeAllListeners(){this.events.clear();}
  async connect(url,token){this.token=token;this.url=url;
   const canvas=document.createElement('canvas');canvas.width=320;canvas.height=240;const context=canvas.getContext('2d');
-  let count=0;this.draw=()=>{context.fillStyle='#173e65';context.fillRect(0,0,320,240);context.fillStyle='white';context.font='20px Arial';context.fillText('Robot camera '+(++count),30,120);};
+  let count=0;this.draw=()=>{context.fillStyle='#173e65';context.fillRect(0,0,320,240);context.fillStyle='#b8d6ef';context.font='10px Arial';context.fillText('Camera mô phỏng · '+(++count),10,230);};
   this.draw();this.animation=setInterval(this.draw,70);this.stream=canvas.captureStream(15);
   this.track={kind:'video',attach:element=>{element.srcObject=this.stream;},detach:element=>{element.srcObject=null;}};
   this.emit('TrackSubscribed',this.track,{source:'camera'},{identity:'robot-'+token.slice('fixture-'.length)});
@@ -36,7 +36,7 @@ export class Room {
 }`;
 await page.route('**/*', async route => {
   const request = route.request(), url = new URL(request.url()), path = url.pathname;
-  if (path === '/__camera-test') return route.fulfill({ contentType: 'text/html', body: '<div id="test-root" style="max-width:620px;margin:30px auto"></div>' });
+  if (path === '/__camera-test') return route.fulfill({ contentType: 'text/html', body: '<div id="test-root" class="lo-page" style="max-width:620px;margin:30px auto;font:14px Arial;color:#172f4d"></div>' });
   if (path.includes('/node_modules/.vite/deps/livekit-client.js')) return route.fulfill({ contentType: 'application/javascript', body: sdk });
   if (!path.startsWith('/api/v1/')) return url.origin === base ? route.continue() : route.abort();
   assert.equal(request.headers().authorization, 'Bearer fixture');
@@ -70,6 +70,8 @@ try {
     const { default: React } = await import('/node_modules/.vite/deps/react.js');
     const { default: ReactDOM } = await import('/node_modules/.vite/deps/react-dom_client.js');
     const { default: Camera } = await import('/src/pages/Admin/robotOperations/RobotCamera.jsx');
+    // The 4:3 video is pillarboxed by Live Operations' 16:10 camera viewport.
+    await import('/src/pages/Admin/liveOperations/operationsDesign.css');
     const root = ReactDOM.createRoot(document.getElementById('test-root'));
     const fallback = React.createElement(React.Fragment, null,
       React.createElement('div', { className: 'ro-preview' }, React.createElement('img', { alt: 'Ảnh camera dự phòng', src: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=' })),
@@ -84,43 +86,93 @@ try {
   assert.equal(count('/observer-token'), 1);
   assert.equal(await page.evaluate(() => window.captureRequests), 0);
   await mkdir('.workstation-build/robot-camera', { recursive: true });
-  const sendOverlay = async (patch = {}, sender = robotId, topic = 'mar.ai.overlay.v1') => page.evaluate(({ patch, sender, topic, sessionId }) => {
-    const packet = { v: 1, media_session_id: sessionId, seq: 1, width: 320, height: 240, status: 'OK',
+  let seq = 0;
+  const sendOverlay = async (patch = {}, sender = robotId, topic = 'mar.ai.overlay.v1') => page.evaluate(({ patch, sender, topic, sessionId, seq }) => {
+    const packet = { v: 1, media_session_id: sessionId, seq, width: 320, height: 240, status: 'OK',
       detections: [
-        { bbox: [.1, .18, .25, .65], confidence: .95, state: 'PERSON', track_id: 1, distance_m: 1.8 },
-        { bbox: [.56, .52, .36, .22], confidence: .9, state: 'SUSPECTED_FALL', track_id: 2 },
+        { bbox: [.1, .14, .3, .74], confidence: .95, state: 'PERSON', track_id: 1, distance_m: 1.8,
+          joints: [[0,.25,.22],[1,.265,.2],[2,.235,.2],[3,.284,.214],[4,.216,.214],
+            [5,.31,.31],[6,.19,.31],[7,.35,.42],[8,.15,.42],[9,.38,.52],[10,.12,.52],
+            [11,.29,.55],[12,.21,.55],[13,.3,.69],[14,.2,.69],[15,.31,.84],[16,.19,.84]] },
+        { bbox: [.51, .56, .45, .24], confidence: .9, state: 'SUSPECTED_FALL', track_id: 2,
+          joints: [[0,.55,.65],[2,.55,.63],[4,.57,.66],[5,.62,.62],[6,.62,.7],[7,.69,.6],[8,.68,.75],
+            [9,.75,.61],[10,.75,.76],[11,.76,.65],[12,.76,.7],[13,.84,.6],[14,.84,.71],[15,.93,.65],[16,.93,.73]] },
       ], ...patch };
     window.fakeRooms.at(-1).emit('DataReceived', new TextEncoder().encode(JSON.stringify(packet)), { identity: 'robot-' + sender }, undefined, topic);
-  }, { patch, sender, topic, sessionId: sessions.find(session => session.robotId === robotId)?.sessionId });
+  }, { patch, sender, topic, seq: ++seq, sessionId: sessions.find(session => session.robotId === robotId)?.sessionId });
   const overlayHasPixels = () => page.locator('.rc-ai-overlay').first().evaluate(canvas =>
     canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some(value => value !== 0));
+  const overlayColors = (index = 0) => page.locator('.rc-ai-overlay').nth(index).evaluate(canvas => {
+    const ctx = canvas.getContext('2d');
+    const { width, height } = canvas;
+    const scale = Math.min(window.devicePixelRatio, 2);
+    if (width !== Math.round(canvas.clientWidth * scale) || height !== Math.round(canvas.clientHeight * scale)) return null;
+    const videoWidth = Math.min(width, height * 4 / 3), videoHeight = videoWidth * 3 / 4;
+    // Sample a small neighborhood to allow for subpixel positioning and antialiasing.
+    const hasColor = (x, y, rgb) => {
+      const px = Math.round((width - videoWidth) / 2 + x * videoWidth);
+      const py = Math.round((height - videoHeight) / 2 + y * videoHeight);
+      const pixels = ctx.getImageData(px - 2, py - 2, 5, 5).data;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] > 190 && rgb.every((channel, j) => Math.abs(pixels[i + j] - channel) <= 3)) return true;
+      }
+      return false;
+    };
+    return {
+      box: hasColor(.1, .5, [53, 217, 139]),
+      shoulder: hasColor(.31, .31, [255, 216, 93]),
+      bone: hasColor(.25, .31, [40, 204, 230]),
+      ankle: hasColor(.93, .73, [255, 216, 93]),
+    };
+  });
+  const pose = { box: true, shoulder: true, bone: true, ankle: true };
   await sendOverlay({}, otherRobot);
   assert.equal(await overlayHasPixels(), false, 'another robot cannot draw boxes');
   await sendOverlay({ media_session_id: id(9) });
   assert.equal(await overlayHasPixels(), false, 'another session cannot draw boxes');
   await sendOverlay();
   await expect(page.locator('.rc-ai-controls').first()).toContainText('2 người');
-  assert.equal(await overlayHasPixels(), true);
+  const master = page.getByLabel('Khung nhận diện người', { exact: true }).first();
+  const joints = page.getByLabel('Khớp và đường nối', { exact: true });
+  await expect(joints.first()).toBeChecked();
+  const viewport = await page.locator('.rc-video').first().boundingBox();
+  assert.ok(Math.abs(viewport.width / viewport.height - 1.6) < .01);
+  await expect.poll(() => overlayColors()).toEqual(pose);
+  await page.locator('.rc-camera-card').first().screenshot({ path: '.workstation-build/robot-camera/pose-desktop.png' });
   await page.screenshot({ path: '.workstation-build/robot-camera/live-camera.png', fullPage: true });
-  await page.getByLabel('Khung nhận diện người', { exact: true }).first().uncheck();
+  await joints.first().uncheck();
+  await expect.poll(() => overlayColors()).toEqual({ box: true, shoulder: false, bone: false, ankle: false });
+  await expect(joints.nth(1)).toBeChecked();
+  assert.deepEqual(await overlayColors(1), pose, 'each panel has its own display preference');
+  await joints.first().check();
+  await master.uncheck();
+  await expect(joints.first()).toBeDisabled();
   await expect(page.locator('.rc-ai-overlay').first()).toBeHidden();
   await expect(page.locator('.rc-ai-overlay').nth(1)).toBeVisible();
-  await page.getByLabel('Khung nhận diện người', { exact: true }).first().check();
+  await master.check();
+  await expect(joints.first()).toBeEnabled();
+  await page.getByRole('button', { name: 'Phóng lớn camera' }).first().click();
+  await expect(page.locator('.rc-camera-card:fullscreen')).toBeVisible();
+  await sendOverlay();
+  await expect.poll(() => overlayColors()).toEqual(pose);
+  await page.screenshot({ path: '.workstation-build/robot-camera/pose-fullscreen.png' });
+  await page.evaluate(() => document.exitFullscreen());
   await page.setViewportSize({ width: 390, height: 844 });
-  await sendOverlay({ seq: 2 });
+  await sendOverlay();
+  await expect.poll(() => overlayColors()).toEqual(pose);
   await page.screenshot({ path: '.workstation-build/robot-camera/ai-overlay-mobile.png', fullPage: true });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await page.setViewportSize({ width: 1050, height: 800 });
   await expect(page.locator('.rc-ai-controls').first()).toContainText('Đang chờ kết quả nhận diện mới', { timeout: 4500 });
   assert.equal(await overlayHasPixels(), false, 'stale AI boxes disappear while video continues');
   await expect(page.locator('.rc-live')).toHaveCount(2);
-  await sendOverlay({ seq: 3, status: 'PAUSED' });
+  await sendOverlay({ status: 'PAUSED' });
   await expect(page.locator('.rc-ai-controls').first()).toContainText('tạm nhường');
   assert.equal(await overlayHasPixels(), false);
-  await sendOverlay({ seq: 4, width: 320, height: 180 });
+  await sendOverlay({ width: 320, height: 180 });
   await expect(page.locator('.rc-ai-controls').first()).toContainText('chưa khớp camera');
   assert.equal(await overlayHasPixels(), false);
-  await sendOverlay({ seq: 5 });
+  await sendOverlay();
   await expect(page.locator('.rc-ai-controls').first()).toContainText('2 người');
   await page.evaluate(() => clearInterval(window.fakeRooms.at(-1).animation));
   await expect(page.locator('.rc-live')).toHaveCount(0, { timeout: 8000 });
@@ -182,7 +234,7 @@ try {
   assert.equal(await page.evaluate(() => window.captureRequests), 0);
   assert.deepEqual(errors, []);
   await page.evaluate(() => window.renderCamera(null));
-  console.log('PASS: observer token headers, MONITOR and another responder\'s SOS video, authenticated AI boxes, toggle/mobile, stale overlays, no local capture, shared StrictMode lifecycle, pause/resume, robot switch, SOS cleanup protection and Pi reconnect. All APIs and media server mocked.');
+  console.log('PASS: observer token headers, MONITOR and another responder\'s SOS video, authenticated AI boxes and skeletons, independent toggles, fullscreen/mobile, stale overlays, no local capture, shared StrictMode lifecycle, pause/resume, robot switch, SOS cleanup protection and Pi reconnect. All APIs and media server mocked.');
 } catch (error) {
   console.error('Camera page errors:', errors, 'URL:', page.url(), 'Panel:', await page.locator('body').innerText().catch(() => 'unavailable'));
   throw error;

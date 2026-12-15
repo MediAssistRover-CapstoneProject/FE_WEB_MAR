@@ -1,7 +1,44 @@
 export const AI_OVERLAY_TOPIC = 'mar.ai.overlay.v1';
 export const AI_OVERLAY_IDLE_MS = 3000;
 const states = new Set(['PERSON', 'OBSERVING', 'SUSPECTED_FALL', 'PERSON_ON_FLOOR']);
-const labels = { PERSON: 'Người', OBSERVING: 'Đang quan sát', SUSPECTED_FALL: 'Nghi té ngã', PERSON_ON_FLOOR: 'Nghi nằm trên sàn' };
+const JOINT_COUNT = 17;
+// COCO-17 joint ids. A missing endpoint breaks just the affected segments.
+const bones = [
+  [0, 1], [1, 3], [3, 5], [0, 2], [2, 4], [4, 6], // face
+  [5, 7], [7, 9], [6, 8], [8, 10],               // arms
+  [5, 6], [5, 11], [6, 12], [11, 12],             // torso
+  [11, 13], [13, 15], [12, 14], [14, 16],         // legs
+];
+
+function drawSkeleton(context, joints, frame) {
+  if (!Array.isArray(joints) || joints.length > JOINT_COUNT) return 0;
+  const points = new Map();
+  for (const joint of joints) {
+    if (!Array.isArray(joint) || joint.length !== 3) continue;
+    const [id, x, y] = joint;
+    if (!Number.isInteger(id) || id < 0 || id >= JOINT_COUNT ||
+        !Number.isFinite(x) || x < 0 || x > 1 || !Number.isFinite(y) || y < 0 || y > 1) continue;
+    // The robot normalizes points against the whole frame, not the person's box.
+    points.set(id, [frame.left + x * frame.width, frame.top + y * frame.height]);
+  }
+  if (!points.size) return 0;
+  context.strokeStyle = '#28cce6';
+  context.beginPath();
+  for (const [from, to] of bones) {
+    if (points.has(from) && points.has(to)) {
+      context.moveTo(...points.get(from));
+      context.lineTo(...points.get(to));
+    }
+  }
+  context.stroke();
+  context.fillStyle = '#ffd85d';
+  for (const [x, y] of points.values()) {
+    context.beginPath();
+    context.arc(x, y, 3, 0, 2 * Math.PI);
+    context.fill();
+  }
+  return points.size;
+}
 
 // Same display contract as media-call.html. Optional AI data cannot affect video
 // or authorize any incident action, and must come from this session's robot.
@@ -32,7 +69,9 @@ export function decodeRobotAiOverlay(payload, participant, topic, session, seque
   } catch { return null; }
 }
 
-export function drawRobotAiOverlay(canvas, video, overlay, { live, enabled = true, now = performance.now(), pixelRatio = 1 } = {}) {
+export function drawRobotAiOverlay(canvas, video, overlay, {
+  live, enabled = true, jointsEnabled = true, now = performance.now(), pixelRatio = 1,
+} = {}) {
   const context = canvas.getContext('2d');
   if (!context) return 'Chưa thể hiển thị khung nhận diện.';
   const w = video.clientWidth, h = video.clientHeight, scale = Math.min(pixelRatio || 1, 2);
@@ -50,24 +89,26 @@ export function drawRobotAiOverlay(canvas, video, overlay, { live, enabled = tru
   if (!video.videoWidth || !video.videoHeight) return 'Đang chờ kích thước hình camera.';
   if (Math.abs(video.videoWidth / video.videoHeight - overlay.width / overlay.height) > .02)
     return 'Kích thước ảnh nhận diện chưa khớp camera.';
-  const count = overlay.detections.length;
-  const status = `${count ? `${count} người` : 'Chưa nhận diện người'} · cập nhật ${(age / 1000).toFixed(1)} giây trước`;
   if (!enabled) return 'Đã tắt khung nhận diện.';
   const fit = Math.min(w / video.videoWidth, h / video.videoHeight);
-  const vw = video.videoWidth * fit, vh = video.videoHeight * fit, ox = (w - vw) / 2, oy = (h - vh) / 2;
-  context.lineWidth = 2; context.font = '12px system-ui,sans-serif';
+  const width = video.videoWidth * fit, height = video.videoHeight * fit;
+  const frame = { width, height, left: (w - width) / 2, top: (h - height) / 2 };
+  let dolls = 0, withJoints = 0;
+  context.lineWidth = 2;
   for (const detection of overlay.detections) {
     const [x, y, bw, bh] = detection.bbox;
-    const left = ox + x * vw, top = oy + y * vh;
+    const left = frame.left + x * width, top = frame.top + y * height;
+    if (jointsEnabled && drawSkeleton(context, detection.joints, frame)) withJoints++;
     const color = detection.state === 'PERSON' ? '#35d98b' : detection.state === 'OBSERVING' ? '#ffda65' : '#ff6060';
-    context.strokeStyle = color; context.strokeRect(left, top, bw * vw, bh * vh);
-    const text = labels[detection.state] + (detection.track_id === null ? '' : ` #${detection.track_id}`)
-      + (['PERSON', 'OBSERVING'].includes(detection.state) ? ` · nhận diện người ${Math.round(detection.confidence * 100)}%` : '')
-      + (detection.distance_m === undefined ? '' : ` · ${detection.distance_m.toFixed(1)} m`);
-    const labelWidth = Math.min(context.measureText(text).width + 10, w);
-    const tx = Math.max(0, Math.min(left, w - labelWidth)), ty = Math.max(0, top - 23);
-    context.fillStyle = 'rgba(0,0,0,.8)'; context.fillRect(tx, ty, labelWidth, 23);
-    context.fillStyle = color; context.fillText(text, tx + 5, ty + 16, Math.max(1, labelWidth - 10));
+    context.strokeStyle = color; context.strokeRect(left, top, bw * width, bh * height);
+    if (detection.subject === 'DOLL') dolls++;
   }
-  return status;
+  const count = overlay.detections.length, people = count - dolls;
+  const status = [];
+  if (!count) status.push('Chưa nhận diện người');
+  if (people) status.push(`${people} người`);
+  if (dolls) status.push(`${dolls} mô hình Ken`);
+  if (jointsEnabled && count && !withJoints) status.push('Chưa có dữ liệu khớp');
+  status.push(`cập nhật ${(age / 1000).toFixed(1)} giây trước`);
+  return status.join(' · ');
 }

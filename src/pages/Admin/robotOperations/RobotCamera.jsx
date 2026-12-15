@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { getSession } from '../../../shared/session/session.js';
 import { acquireRobotCamera } from '../../../features/media/robotCameraClient.js';
 import { drawRobotAiOverlay } from '../../../features/media/robotAiOverlay.js';
@@ -8,6 +8,7 @@ export default function RobotCamera({ robotId, variant = 'monitor', fallback = n
   const container = useRef(null), video = useRef(null), canvas = useRef(null), lease = useRef(null);
   const [paused, setPaused] = useState(false), [playing, setPlaying] = useState(false), [stale, setStale] = useState(false), [playBlocked, setPlayBlocked] = useState(false);
   const [overlayEnabled, setOverlayEnabled] = useState(true);
+  const [jointsEnabled, setJointsEnabled] = useState(true);
   const [overlayStatus, setOverlayStatus] = useState('Chờ camera và kết quả nhận diện mới.');
   const [state, setState] = useState({ robotId, phase: 'connecting', track: null, message: 'Đang kết nối camera robot…' });
   const session = getSession(), account = session?.account;
@@ -47,16 +48,29 @@ export default function RobotCamera({ robotId, variant = 'monitor', fallback = n
   }, [current.track, paused]);
   const showFallback = authorized && !paused && !!robotId && !!fallback && ['unavailable', 'error'].includes(current.phase);
   const live = authorized && !paused && playing && !stale && current.phase === 'live';
-  useEffect(() => {
+  const drawOverlay = useEffectEvent(() => {
     if (!canvas.current || !video.current) return;
-    const draw = () => setOverlayStatus(drawRobotAiOverlay(canvas.current, video.current, current.overlay, {
-      live, enabled: overlayEnabled, pixelRatio: window.devicePixelRatio,
+    setOverlayStatus(drawRobotAiOverlay(canvas.current, video.current, current.overlay, {
+      live, enabled: overlayEnabled, jointsEnabled, pixelRatio: window.devicePixelRatio,
     }));
-    draw();
-    if (!live) return;
-    const timer = setInterval(draw, 150);
-    return () => clearInterval(timer);
-  }, [current.overlay, live, overlayEnabled]);
+  });
+  useEffect(() => {
+    drawOverlay();
+  }, [current.overlay, live, overlayEnabled, jointsEnabled]);
+  useEffect(() => {
+    if (!live || !overlayEnabled) return;
+    const element = video.current;
+    const resize = new ResizeObserver(drawOverlay);
+    resize.observe(element);
+    element.addEventListener('resize', drawOverlay);
+    // Expire the last pose even when the robot stops transmitting metadata.
+    const timer = setInterval(drawOverlay, 150);
+    return () => {
+      clearInterval(timer);
+      resize.disconnect();
+      element.removeEventListener('resize', drawOverlay);
+    };
+  }, [live, overlayEnabled]);
   const message = !robotId ? 'Chọn robot để xem camera.' : paused ? 'Đã ngừng xem camera.'
     : !authorized ? 'Đăng nhập tài khoản có quyền để xem camera robot.'
     : stale ? 'Camera chưa có khung hình mới. Đang chờ robot gửi lại.'
@@ -69,7 +83,11 @@ export default function RobotCamera({ robotId, variant = 'monitor', fallback = n
       {showFallback ? <div className="rc-fallback">{fallback}</div> : !live && <div className="rc-placeholder" role="status"><span aria-hidden="true">{placeholderIcon || '▣'}</span><p>{message}</p>{playBlocked && <button onClick={() => video.current?.play().then(() => setPlayBlocked(false)).catch(() => setPlayBlocked(true))}>Phát camera</button>}</div>}
     </div>
     {robotId && authorized && !paused && <div className="rc-ai-controls">
-      <div><label><input type="checkbox" checked={overlayEnabled} onChange={event => setOverlayEnabled(event.target.checked)} />Khung nhận diện người</label></div>
+      <div>
+        <label><input type="checkbox" checked={overlayEnabled} onChange={event => setOverlayEnabled(event.target.checked)} />Khung nhận diện người</label>
+        <label><input type="checkbox" disabled={!overlayEnabled} checked={jointsEnabled}
+          onChange={event => setJointsEnabled(event.target.checked)} />Khớp và đường nối</label>
+      </div>
       <small>{overlayStatus}</small>
     </div>}
     <footer><small>{live ? 'Camera từ robot đang chọn' : message}</small><div>{robotId && authorized && <><button type="button" disabled={current.phase === 'connecting' && !paused} onClick={() => { if (paused) setPaused(false); else lease.current?.retry(); }}>{paused ? 'Mở camera' : 'Kết nối lại'}</button>{!paused && <button type="button" onClick={() => setPaused(true)}>Ngừng xem</button>}</>}</div></footer>
