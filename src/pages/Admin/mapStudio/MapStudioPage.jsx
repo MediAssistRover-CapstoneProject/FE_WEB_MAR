@@ -83,7 +83,7 @@ export default function MapStudioPage({initialStage='scan'}) {
       </div>
       <div className="ls-actions">
         <Button onClick={openLibrary}>← Thư viện bản đồ</Button>
-        {stage==='scan'&&<Button onClick={()=>navigate('/admin/system-settings')}>Kết nối robot ↗</Button>}
+        {stage==='scan'&&<Button onClick={()=>navigate('/admin/system-settings?tab=mqtt')}>Kết nối robot ↗</Button>}
         {stage==='zone'&&<Button onClick={()=>switchStage('endpoint')}>Tiếp tục: Điểm đích →</Button>}
       </div>
     </header>

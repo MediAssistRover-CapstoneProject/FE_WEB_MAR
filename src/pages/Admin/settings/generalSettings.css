@@ -1,0 +1,256 @@
+.sys-general {
+  --general-scale: clamp(14px, 1.45cqi, 20px);
+  --general-inset: clamp(16px, 2.17cqi, 29px);
+  --general-icon: clamp(42px, 4.85cqi, 64px);
+  font-size: var(--general-scale);
+}
+
+/* The illustration stays on the right while the live numbers and links can wrap. */
+.sys-summary {
+  position: relative;
+  display: flex;
+  align-items: center;
+  isolation: isolate;
+  min-height: clamp(223px, 22.3cqi, 342px);
+  border-radius: clamp(14px, 1.6cqi, 22px);
+  overflow: hidden;
+  background: radial-gradient(ellipse at top left, #fcfeff, transparent 58%),
+    linear-gradient(116deg, #dcf1ff, #d0efff 32%, #aecff5 72%);
+}
+.sys-summary .sys-art-hospital {
+  position: absolute;
+  z-index: -1;
+  width: max(69.3%, 692px);
+  height: auto;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%) scale(1.015);
+  mask-image: linear-gradient(90deg, transparent, #000 18%);
+}
+.sys-no-signal {
+  position: absolute;
+  left: 69.45%;
+  top: 20.6%;
+  transform: translate(-50%,-50%);
+  display: grid;
+  place-items: center;
+  width: 6.1%;
+  aspect-ratio: 1;
+  background: white;
+  color: var(--sys-amber);
+  border-radius: 50%;
+}
+.sys-no-signal svg { width: 56%; height: 56%; }
+.sys-summary-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 1.1em 0 1.32em 3.52%;
+  width: 48%;
+}
+.sys-general .sys-badge { font-size: max(.86em, 13px); }
+.sys-summary h3 {
+  font-size: clamp(29px, 3.17cqi, 42px);
+  letter-spacing: -.035em;
+  line-height: 1.22;
+  font-weight: 805;
+  margin-top: .31em;
+}
+.sys-stats { display: flex; gap: 2.3em; margin-top: .62em; }
+.sys-stats dt { font-size: .93em; letter-spacing: -.025em; }
+.sys-stats > div + div { padding-left: 2.4em; border-left: 1px solid #90b4df; }
+.sys-stats dd { display: flex; align-items: center; gap: .32em; line-height: 1.22; margin-top: .1em; font-size: 1.24em; font-weight: 730; }
+.sys-stats dd span { color: #3c5477; font-weight: 600; margin-left: -.22em; }
+.sys-stats dd .lucide { width: .9em; height: .9em; }
+.sys-stats .sys-positive svg { background: #00bf4c; border-radius: 50%; color: white; stroke-width: 2.5; padding: .13em; }
+.sys-summary-body .sys-error { margin-top: .75em; }
+.sys-summary-body .sys-button {
+  border-radius: .7em;
+  margin-top: 1.48em;
+  font-size: 1em;
+  min-height: 2.5em;
+  padding: .48em 1.45em;
+  gap: .72em;
+  font-weight: 680;
+}
+.sys-summary-body .sys-button svg { width: 1.4em; height: 1.4em; stroke-width: 2.2; }
+
+.sys-general-grid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1fr); gap: 1.7%; }
+.sys-general-grid > section { display: flex; flex-direction: column; padding: .85em var(--general-inset) 1.06em; }
+.sys-general-grid header { display: flex; align-items: center; gap: 1.1em; }
+.sys-general-grid h3, .sys-shortcuts h3 { font-size: 1.33em; font-weight: 760; line-height: 1.26; }
+.sys-general-grid header p { margin-top: .2em; font-size: .94em; line-height: 1.25; }
+.sys-icon {
+  display: grid; place-items: center; flex: none;
+  width: var(--general-icon); height: var(--general-icon); border-radius: 25%;
+  color: var(--sys-blue); background: #e4f1ff;
+}
+.sys-general .sys-icon svg { width: 60%; height: 60%; stroke-width: 1.65; }
+
+/* Signal timeout */
+.sys-threshold header { margin-left: -.25em; }
+.sys-timer { display: flex; flex-direction: column; flex: 1; }
+.sys-timer-controls { margin: 1.28em 0 1.43em; display: grid; gap: 1em; }
+.sys-timer-input { display: flex; align-items: center; gap: 1.42em; }
+.sys-timer-input p { display: flex; align-items: center; gap: .65em; font-size: max(.82em, 13px); white-space: nowrap; }
+.sys-timer-input p svg { width: 1.22em; height: 1.22em; }
+.sys-stepper {
+  display: flex; align-items: center; gap: .23em;
+  width: 56.6%; min-width: 0; padding: .32em .53em;
+  border: 1px solid #cddcf2; border-radius: .75em;
+  box-shadow: inset 0 1px 3px #1e4c9705;
+}
+.sys-stepper button {
+  flex: none; display: grid; place-items: center; width: 2.2em; height: 2.2em;
+  padding: 0; background: #ecf5ff; color: var(--sys-blue); border-radius: .56em;
+}
+.sys-stepper button:hover:not(:disabled) { background: #d6e9ff; }
+.sys-stepper button:first-child { margin-right: auto; }
+.sys-stepper button:last-child { margin-left: auto; }
+.sys-stepper button svg { width: 1.5em; height: 1.5em; }
+.sys-page .sys-stepper input[type=number] {
+  appearance: textfield; border: 0; min-height: 1.55em; min-width: 0;
+  width: 3em; font-size: 1.34em; line-height: 1.25; padding: 0;
+  font-weight: 760; text-align: right; letter-spacing: -.035em;
+}
+.sys-stepper span { color: #36496d; font-size: 1.11em; font-weight: 500; margin-right: 1.15em; }
+.sys-presets { display: grid; grid-template-columns: repeat(4, 1fr); width: 84%; gap: 1.1em; }
+.sys-presets button {
+  color: #142648; background: #fff; font-weight: 520;
+  border: 1px solid #d1dff1; border-radius: .65em; min-height: 2.53em;
+  padding: .42em .32em; font-size: .93em; white-space: nowrap;
+}
+.sys-presets button:hover { background: #f3f8ff; border-color: #86b7ff; }
+.sys-presets button[aria-pressed=true] { color: var(--sys-blue); background: #eef6ff; border-color: #377eff; font-weight: 635; }
+.sys-timer-footer { border-top: 1px solid var(--sys-line); padding-top: 1.02em; margin-top: auto; }
+.sys-timer-footer .sys-button { border-radius: .66em; font-size: 1em; min-height: 2.65em; font-weight: 660; padding: .49em .64em; }
+.sys-timer-footer .sys-primary { flex: 1; gap: .9em; }
+.sys-timer-footer .sys-primary:disabled { opacity: 1; }
+.sys-timer-footer svg { width: 1.4em; height: 1.4em; }
+
+/* SOS room */
+.sys-sos .sys-icon { color: #ff3046; background: #ffedef; }
+.sys-sos header { gap: .95em; }
+.sys-sos header h3 { font-size: 1.42em; }
+.sys-sos header .sys-badge { margin-left: auto; }
+.sys-room { isolation: isolate; position: relative; display: flex; flex: 1; align-items: center; min-height: 9.7em; }
+.sys-room .sys-art-reception { position: absolute; width: 52%; right: -1.5%; bottom: .12em; z-index: -1; mask-image: linear-gradient(90deg, transparent, black 13%); }
+.sys-room-copy { display: flex; align-items: center; gap: 1em; width: 51.5%; overflow-wrap: anywhere; padding: .85em 0 2em; }
+.sys-room-copy > svg { width: 3em; height: 3em; color: #4a6f9f; stroke-width: 1.4; }
+.sys-room-copy strong { display: block; font-size: 1.08em; font-weight: 720; letter-spacing: -.035em; line-height: 1.35; }
+.sys-room-copy p { margin-top: .45em; line-height: 1.35; font-size: .96em; white-space: pre-wrap; }
+.sys-sos footer { border-top: 1px solid var(--sys-line); padding-top: 1.08em; display: grid; grid-template-columns: repeat(2,1fr); }
+.sys-sos footer a, .sys-shortcuts a { display: flex; align-items: center; justify-content: center; color: var(--sys-blue); font-weight: 530; gap: 1em; }
+.sys-sos footer a { position: relative; font-size: 1.03em; min-height: 2em; }
+.sys-sos footer svg { width: 1.45em; height: 1.45em; }
+.sys-sos footer svg:last-child { margin-left: -.65em; width: 1.1em; height: 1.1em; }
+.sys-shortcuts { display: grid; align-items: center; grid-template-columns: .68fr 1fr 1.04fr 1.05fr; padding: 0 0 0 var(--general-inset); min-height: 4em; }
+.sys-shortcuts a { position: relative; min-height: 3.55em; color: #243754; font-size: 1.04em; font-weight: 500; }
+.sys-shortcuts a svg { color: var(--sys-blue); width: 1.65em; height: 1.65em; }
+.sys-shortcuts a + a::before, .sys-sos footer a + a::before {
+  content: ""; position: absolute; left: 0; height: 1.6em; width: 1px; background: #b9cce8;
+}
+.sys-shortcuts a:hover, .sys-sos footer a:hover { color: #0046c8; text-decoration: underline; text-underline-offset: .2em; }
+
+@container settings (max-width: 990px) {
+  .sys-summary .sys-art-hospital { top: 0; bottom: 0; height: 100%; width: 74%; transform: none; }
+  .sys-presets { width: 100%; gap: .58em; }
+  .sys-timer-input { gap: .75em; }
+  .sys-stepper { width: 58%; padding-inline: .3em; }
+  .sys-stepper span { margin-right: .5em; }
+  .sys-room-copy { gap: .52em; }
+  .sys-room-copy > svg { width: 2.25em; height: 2.25em; }
+  .sys-sos footer a, .sys-shortcuts a { gap: .6em; }
+  .sys-sos footer svg:last-child { margin-left: -.4em; }
+  .sys-general .sys-badge { font-size: 12px; }
+}
+@container settings (max-width: 850px) {
+  .sys-summary { min-height: 0; }
+  .sys-summary .sys-art-hospital { width: 680px; right: -7%; mask-image: linear-gradient(90deg,transparent 10%,#000 43%); }
+  .sys-summary-body { width: 52%; }
+  .sys-stats { gap: 1.35em; }
+  .sys-stats > div + div { padding-left: 1.35em; }
+  .sys-general-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sys-timer-input { flex-wrap: wrap; }
+  .sys-stepper { width: 100%; }
+  .sys-timer-input p { font-size: 12px; }
+  .sys-room-copy { width: 100%; padding: .85em 0; }
+  .sys-room { flex-direction: column; align-items: flex-start; justify-content: center; }
+  .sys-room .sys-art-reception { position: static; width: 63%; align-self: center; order: 1; }
+  .sys-room-copy p { margin-top: .1em; }
+  .sys-sos header { gap: .6em; }
+  .sys-sos header h3 { font-size: 1.16em; }
+  .sys-sos .sys-icon { width: 2.4em; height: 2.4em; }
+  .sys-sos footer a { font-size: 13px; gap: .5em; }
+  .sys-sos footer svg:last-child { display: none; }
+  .sys-shortcuts h3 { font-size: 1.17em; }
+  .sys-shortcuts a { font-size: .95em; }
+}
+@container settings (max-width: 710px) {
+  .sys-general { --general-scale: 15px; }
+  .sys-general-grid { grid-template-columns: 1fr; gap: var(--sys-gap); }
+  .sys-timer-input { flex-wrap: nowrap; }
+  .sys-stepper { width: min(60%, 268px); }
+  .sys-timer-controls { margin-block: 14px; gap: 12px; }
+  .sys-presets button, .sys-stepper button { min-height: 38px; }
+  .sys-stepper button { width: 38px; }
+  .sys-timer-footer { padding-top: 12px; }
+  .sys-timer-footer .sys-button { min-height: 43px; }
+  .sys-room { flex-direction: row; align-items: center; justify-content: flex-start; min-height: 8em; }
+  .sys-room-copy { width: 55%; padding: 12px 0; }
+  .sys-room .sys-art-reception { position: absolute; width: 45%; max-width: 215px; inset: 50% -1% auto auto; transform: translateY(-50%); }
+  .sys-sos header h3 { font-size: 1.24em; }
+  .sys-sos footer { padding-top: .75em; }
+  .sys-sos footer a { font-size: .96em; min-height: 34px; }
+  .sys-sos footer svg:last-child { display: block; }
+  .sys-shortcuts { grid-template-columns: repeat(3,1fr); padding: 14px; gap: 12px 0; }
+  .sys-shortcuts h3 { grid-column: 1 / -1; }
+  .sys-shortcuts a { flex-direction: column; text-align: center; font-size: 13px; padding-inline: .5em; gap: 6px; justify-content: flex-start; }
+  .sys-shortcuts a + a::before { height: 80%; top: 10%; }
+  .sys-summary-body { width: 60%; }
+  .sys-summary .sys-art-hospital { width: 595px; right: -15%; mask-image: linear-gradient(90deg,transparent 25%,#000 51%); }
+  .sys-summary { background: linear-gradient(120deg,#fafcff,#d6edff); }
+  .sys-summary h3 { font-size: 25px; }
+  .sys-summary-body .sys-button { margin-top: 1.05em; font-size: 14px; min-height: 41px; padding-inline: 1.2em; }
+  .sys-stats { gap: .85em; }
+  .sys-stats > div + div { padding-left: .85em; }
+  .sys-stats dt { font-size: 13px; }
+  .sys-stats dd { font-size: 16px; }
+}
+@container settings (max-width: 550px) {
+  .sys-summary { display: block; }
+  .sys-summary .sys-art-hospital { width: 125%; right: -30%; height: auto; bottom: auto; mask-image: linear-gradient(90deg,transparent 18%,#000 46%),linear-gradient(black 87%,transparent); mask-composite: intersect; }
+  .sys-summary-body { width: 100%; padding: 16px; }
+  .sys-summary-body .sys-button { width: 100%; margin-top: 14px; }
+  .sys-summary h3 { font-size: clamp(19px,5.5cqi,27px); margin-top: .5em; }
+  .sys-stats { width: 100%; margin-top: max(15px, 38cqi - 73px); align-items: center; }
+  .sys-stats > div { flex: 1; }
+  .sys-summary-body .sys-error { margin-top: max(20px, 38cqi - 73px); }
+  .sys-room-copy > svg { display: none; }
+  .sys-sos footer a { font-size: 13px; }
+  .sys-stepper { width: 61%; }
+  .sys-timer-input p { gap: 4px; }
+  .sys-timer-input { gap: 10px; }
+  .sys-general .sys-badge { font-size: 11px; }
+  .sys-presets button { font-size: 13px; }
+}
+@container settings (max-width: 365px) {
+  .sys-general .sys-timer-input { flex-wrap: wrap; }
+  .sys-stepper { width: 100%; }
+  .sys-general .sys-icon { width: 32px; height: 32px; }
+  .sys-general-grid header { gap: .55em; }
+  .sys-general-grid h3 { font-size: 17px; }
+  .sys-general-grid header p { font-size: 13px; }
+  .sys-room-copy strong { font-size: 14px; }
+  .sys-room-copy p { font-size: 12px; }
+  .sys-sos header { flex-wrap: wrap; }
+  .sys-sos header h3 { font-size: 15px; }
+  .sys-sos header .sys-badge { padding-inline: .55em; }
+  .sys-sos footer a { font-size: 12px; }
+  .sys-sos footer svg:last-child { display: none; }
+  .sys-shortcuts a { font-size: 12px; }
+  .sys-timer-footer .sys-button { gap: .45em; font-size: 14px; }
+  .sys-summary-body { padding: 12px; }
+  .sys-stats { margin-top: max(44px, 40cqi - 68px); }
+}

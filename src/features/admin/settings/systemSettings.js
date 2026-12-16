@@ -15,6 +15,16 @@ export const datasetLabels = {
 export const retentionModes = { DISABLED: 'Không xử lý', ARCHIVE: 'Lưu trữ', DELETE: 'Xóa hết hạn' };
 export const mqttModes = { LEGACY_COMPATIBLE: 'Tương thích hệ thống cũ', DRAINING: 'Hoàn tất công việc cũ', MQTT_ONLY: 'Chỉ dùng MQTT' };
 
+export function retentionReportMatches(policies, datasets) {
+  if (!policies.length || !Array.isArray(datasets) || datasets.length !== policies.length) return false;
+  const byDataset = new Map(datasets.map(row => [row?.dataset, row]));
+  return byDataset.size === policies.length && policies.every(({ dataset, mode }) => {
+    const result = byDataset.get(dataset);
+    return result?.mode === mode && Object.hasOwn(retentionModes, mode)
+      && Number.isSafeInteger(result.eligible) && result.eligible >= 0;
+  });
+}
+
 export function retentionSpec(dataset, field) {
   // AlertRecipient and Alert deliberately share the same backend policy keys.
   const base = dataset === 'alert_recipient' ? 'alert' : dataset;
@@ -54,4 +64,23 @@ export function mqttChange(status, mode, dispatchHalted, note) {
   if (mode === 'MQTT_ONLY' && current.mode !== mode && (status.legacyJobsBlockingCutover > 0 || !status.mqttEnabled || !status.robots?.length)) throw Error('Cần hoàn tất công việc cũ và cấu hình robot MQTT trước khi chuyển đổi.');
   if (!note.trim() || note.trim().length > 1000) throw Error('Nhập lý do thay đổi, tối đa 1.000 ký tự.');
   return { mode, dispatchHalted, expectedRevision: current.revision, note: note.trim() };
+}
+
+export function mqttOverview(status) {
+  const robots = status.robots ?? [];
+  const ready = robots.filter(robot => robot.dispatchReady).length;
+  const connected = !!(status.mqttEnabled && status.brokerConnected);
+  const halted = status.rollout.dispatchHalted;
+  const dispatch = halted ? 'Tạm ngừng' : status.dispatchEffective ? 'Sẵn sàng' : 'Chưa sẵn sàng';
+  const broker = !status.mqttEnabled ? 'Đã tắt' : connected ? 'Đã kết nối' : 'Mất kết nối';
+  let reason = '';
+  if (!status.mqttEnabled) reason = 'Dịch vụ MQTT đang tắt trên máy chủ.';
+  else if (!connected) reason = 'Máy chủ chưa kết nối được với MQTT. Kiểm tra mạng và dịch vụ MQTT.';
+  else if (halted) reason = 'Quản trị viên đã tạm ngừng phát lệnh mới. Xem phần điều khiển điều phối.';
+  else if (!status.dispatchConfigured) reason = 'Máy chủ chưa bật chức năng phát lệnh cho robot.';
+  else if (!robots.length) reason = 'Chưa có robot nào đăng ký MQTT.';
+  else if (!ready) reason = 'Chưa có robot sẵn sàng. Kiểm tra kết nối và tín hiệu gần nhất của từng robot.';
+  else if (status.enabledStepTypes?.length === 0) reason = 'Máy chủ chưa bật loại lệnh nào cho robot.';
+  else if (!status.dispatchEffective) reason = 'Chưa thể phát lệnh. Kiểm tra cấu hình điều phối trên máy chủ.';
+  return { broker, connected, dispatch, ready, total: robots.length, reason };
 }

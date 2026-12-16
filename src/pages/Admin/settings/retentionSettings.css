@@ -1,0 +1,196 @@
+/* The policy list and the preview tools share one scale as the workspace narrows. */
+.sys-retention-layout {
+  --policy-size: clamp(15px, 1.61cqi, 21px);
+  display: grid;
+  grid-template-columns: minmax(0, 1.645fr) minmax(0, 1fr);
+  gap: var(--sys-gap);
+  font-size: var(--policy-size);
+  line-height: 1.35;
+}
+.sys-retention-layout:has(.sys-policy-form, .sys-report) { align-items: start; }
+.sys-retention .sys-retention-layout h3 { font-size: 1.4em; line-height: 1.25; font-weight: 750; letter-spacing: -.025em; }
+.sys-retention-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--sys-blue);
+  background: #e5f2ff;
+  border-radius: .55em;
+  width: 2.6em;
+  height: 1.9em;
+}
+.sys-retention-icon[data-tone="red"] { color: #ef182a; background: #fff0f1; }
+.sys-retention-icon[data-tone="green"] { color: #04a14b; background: #e1fbed; }
+.sys-retention-icon[data-tone="violet"] { color: #5146ed; background: #efeaff; }
+.sys-retention-icon[data-tone="indigo"] { color: #3751ee; background: #e9edff; }
+.sys-retention-icon[data-tone="gray"] { color: #42577f; background: #eef2f8; }
+.sys-retention .sys-retention-icon .lucide { width: 1.35em; height: 1.35em; stroke-width: 1.8; }
+
+/* Policies */
+.sys-policy-card { padding: .85em .95em 1em; }
+.sys-retention-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5em;
+  margin-bottom: .85em;
+}
+.sys-retention .sys-retention-heading h3 { gap: .45em; }
+.sys-retention-heading .sys-retention-icon { width: 2em; height: 1.75em; border-radius: .4em; }
+.sys-retention-heading .sys-retention-icon .lucide { width: 1.25em; height: 1.25em; }
+.sys-retention-count {
+  font-size: .92em;
+  line-height: 1.4;
+  padding: .2em 1em;
+  white-space: nowrap;
+  font-weight: 600;
+  color: #008943;
+  background: #ddfbed;
+  border-radius: 99px;
+}
+.sys-retention .sys-table.sys-policies { table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.sys-retention .sys-policies :is(th, td) {
+  vertical-align: middle;
+  border: 0;
+  padding: 0;
+  text-align: center;
+  color: var(--sys-ink);
+  font-size: 1em;
+  font-weight: 500;
+  letter-spacing: -.015em;
+}
+.sys-retention .sys-policies th {
+  height: 2.55em;
+  font-weight: 600;
+  background: #e5f0fe;
+}
+.sys-retention .sys-policies th:first-child { width: 45%; padding-left: .9em; text-align: left; border-radius: .55em 0 0 .55em; }
+.sys-retention .sys-policies th:nth-child(2) { width: 22.5%; }
+.sys-retention .sys-policies th:nth-child(3) { width: 25%; }
+.sys-retention .sys-policies th:last-child { border-radius: 0 .55em .55em 0; }
+.sys-retention .sys-policy-row td { height: 2.665em; border-bottom: 1px solid #dee9f7; }
+.sys-retention .sys-policy-row td:first-child { text-align: left; padding-left: .55em; }
+.sys-retention .sys-policy-row td:last-child { padding-right: 0; }
+.sys-retention .sys-policy-row strong { display: flex; align-items: center; font-size: 1em; font-weight: 500; gap: .7em; }
+.sys-policy-row:hover, .sys-policy-row:has([aria-expanded="true"]) { background: #f6faff; }
+.sys-retention-days { display: inline-block; min-width: 4.8ch; margin-left: .9em; text-align: right; font-weight: 600; }
+.sys-retention-mode {
+  background: #eaedf4;
+  color: #33466d;
+  border-radius: 99px;
+  font-size: max(.9em, 14px);
+  display: inline-block;
+  padding: .24em .9em;
+  min-width: 5.75em;
+}
+.sys-retention-mode[data-mode="ARCHIVE"] { color: #0052d6; background: #d6ecff; font-weight: 600; }
+.sys-retention-mode[data-mode="DELETE"] { color: #bd1b31; background: #ffeaed; font-weight: 600; }
+.sys-retention .sys-policy-edit {
+  width: min(2.3em, 100%);
+  height: max(2.25em, 36px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sys-blue);
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  border-radius: .5em;
+}
+.sys-retention .sys-policy-edit .lucide { width: 1.15em; height: 1.15em; }
+.sys-retention .sys-policy-edit:is(:hover, :focus-visible, [aria-expanded="true"]) { background: #e0eeff; }
+.sys-retention .sys-policies .sys-policy-form td {
+  text-align: left;
+  background: #f5f9ff;
+  border-bottom: 1px solid var(--sys-line);
+  padding: 1em;
+  font-size: max(15px, .85em);
+}
+.sys-policy-form h4 { font-size: 1.1em; margin-bottom: .3em; }
+.sys-retention .sys-policy-form .sys-setting { margin-top: 1em; }
+
+/* Preview and retention modes */
+.sys-retention-side { display: flex; gap: var(--sys-gap); flex-direction: column; min-width: 0; }
+.sys-retention-side .sys-retention-run { padding: .35em 1.1em .85em; }
+.sys-retention-run .sys-art-database {
+  display: block;
+  margin-inline: -.75em;
+  width: calc(100% + 1.5em);
+  border-radius: .65em .65em 0 0;
+  overflow: hidden;
+  mask-image: linear-gradient(black 95%, transparent);
+}
+.sys-retention .sys-retention-run h3 { font-size: 1.55em; line-height: 1.3; }
+.sys-retention .sys-retention-run p { margin: .2em 0 .8em; font-size: 1em; line-height: 1.35; }
+.sys-retention .sys-retention-run .sys-error { margin: 12px 0 0; font-size: max(.82em, 14px); }
+.sys-retention-run .sys-button.sys-primary {
+  width: 100%;
+  min-height: max(2.4em, 42px);
+  padding: .35em .7em;
+  gap: .8em;
+  font-size: 1em;
+  font-weight: 650;
+  border-radius: .6em;
+}
+.sys-retention-run .sys-button .lucide { width: 1.4em; height: 1.4em; }
+.sys-retention-legend { padding: .55em 1.1em .85em; flex: 1; display: flex; flex-direction: column; }
+.sys-retention .sys-retention-legend h3 { margin-bottom: .25em; }
+.sys-retention-legend > div { flex: 1; display: flex; align-items: center; gap: 1em; min-height: 3.6em; padding-block: .4em; }
+.sys-retention-legend > div + div { border-top: 1px solid var(--sys-line); }
+.sys-retention-legend .sys-retention-icon { width: 3.4em; height: 2.6em; border-radius: .65em; }
+.sys-retention-legend .sys-retention-icon .lucide { width: 1.7em; height: 1.7em; }
+.sys-retention-legend > div strong { font-size: 1em; line-height: 1.3; font-weight: 700; }
+.sys-retention .sys-retention-legend p { font-size: max(.85em, 13px); line-height: 1.4; margin-top: .1em; }
+.sys-retention .sys-report { padding: var(--sys-pad); scroll-margin-block: 16px; font-size: max(.85em, 14px); }
+.sys-report > p { margin-top: 6px; }
+.sys-report dl { margin: 12px 0; }
+.sys-report dl > div { display: flex; flex-wrap: wrap; gap: 3px 10px; padding: 9px 0; border-top: 1px solid var(--sys-line); }
+.sys-retention .sys-report dt { flex-basis: 100%; font-size: 1em; font-weight: 600; color: var(--sys-ink); }
+.sys-report dd { font-size: .9em; overflow-wrap: anywhere; }
+.sys-retention .sys-report .sys-stack { gap: 12px; }
+
+@container settings (max-width: 880px) {
+  .sys-retention-layout { grid-template-columns: minmax(0, 1fr); --policy-size: clamp(15px, 2.1cqi, 18px); }
+  .sys-retention-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sys-retention-side .sys-report { grid-column: 1 / -1; grid-row: 2; }
+  .sys-retention-run { display: flex; flex-direction: column; }
+  .sys-retention-run .sys-button.sys-primary { margin-top: auto; }
+}
+@container settings (max-width: 710px) {
+  .sys-retention .sys-policies, .sys-retention .sys-policies tbody { display: block; }
+  .sys-retention .sys-policies thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .sys-retention .sys-policies .sys-policy-row {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 3px .6em;
+    padding: .55em 0;
+    border: 0;
+    border-top: 1px solid var(--sys-line);
+  }
+  .sys-retention .sys-policies .sys-policy-row td { display: block; height: auto; min-width: 0; padding: 0; text-align: left; border: 0; font-size: 1em; }
+  .sys-retention .sys-policy-row td:first-child { grid-column: 1 / 3; }
+  .sys-retention .sys-policy-row td:last-child { grid-column: 3; grid-row: 1 / 3; }
+  .sys-retention .sys-policy-row strong { gap: .5em; }
+  .sys-policy-row .sys-retention-icon { width: 2.2em; height: 1.8em; }
+  .sys-policy-row .sys-retention-days { min-width: 0; margin-left: 2.7em; }
+  .sys-policy-row .sys-retention-mode { font-size: 13px; padding: .2em .7em; text-align: center; }
+  .sys-retention .sys-policy-edit { width: 40px; height: 42px; }
+  .sys-retention .sys-policy-edit .lucide { width: 20px; height: 20px; }
+  .sys-retention .sys-policies .sys-policy-form { display: block; border: 0; padding: 0; }
+  .sys-retention .sys-policies .sys-policy-form td { display: block; padding: .8em; }
+}
+@container settings (max-width: 610px) {
+  .sys-retention-side { grid-template-columns: minmax(0, 1fr); }
+  .sys-retention-heading { flex-wrap: wrap; gap: .6em; }
+  .sys-retention .sys-retention-heading h3 { font-size: 1.2em; }
+  .sys-retention-count { font-size: 12px; padding-inline: .6em; }
+  .sys-retention-layout .sys-retention-run .sys-art-database { max-width: 380px; align-self: center; }
+  .sys-retention-legend > div { padding-block: .65em; }
+}
+@container settings (max-width: 360px) {
+  .sys-retention-count { margin-left: 4.4em; }
+  .sys-policy-row .sys-retention-days { margin-left: 0; }
+  .sys-retention .sys-policy-row .sys-retention-icon { width: 1.95em; }
+  .sys-retention .sys-policies .sys-policy-form td { padding: .75em .45em; }
+}

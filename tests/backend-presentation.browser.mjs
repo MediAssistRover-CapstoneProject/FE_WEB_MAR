@@ -54,7 +54,7 @@ try {
   assert.equal(await page.getByText(setting.description, { exact: true }).count(), 0);
   await screenshot('settings');
   await settingForm.getByRole('spinbutton').fill('60');
-  await settingForm.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await settingForm.getByRole('button', { name: 'Lưu thay đổi', exact: true }).click();
   await settingForm.getByText('Đã lưu cấu hình.', { exact: true }).waitFor();
   assert.equal(writes.at(-1).path, `/api/v1/admin/system-settings/${id(1)}`);
   assert.equal(writes.at(-1).body.dataType, 'NUMBER');

@@ -1,0 +1,87 @@
+/* Keep the larger navigation and page margins local to the settings workspace. */
+.app.workspace-frame:has(.sys-page) {
+  --sys-face: "Inter Variable", "Segoe UI", Arial, sans-serif;
+  --mar-accent: #0054ed;
+  --mar-selected: #d9eaff;
+  --mar-chrome: #dfedff;
+}
+.app.workspace-frame:has(.sys-page) .workspace {
+  background: linear-gradient(105deg, #f4f8ff 0%, #edf5ff 100%);
+  min-height: 100dvh;
+}
+.app.workspace-frame:has(.sys-page) .content {
+  padding: clamp(16px, 1.07vw, 20px) clamp(20px, 1.64vw, 34px) 26px;
+  max-width: 1640px;
+}
+.app:has(.sys-page) .sidebar.mediassist-sidebar {
+  font-family: var(--sys-face);
+  background: #fff;
+  border-right-color: #cdddf0;
+}
+
+@media (min-width: 1160px) {
+  .app.workspace-frame:has(.sys-page) {
+    --sys-nav-width: clamp(240px, 18.42vw, 306px);
+    --sys-nav-text: clamp(14px, 1.06vw, 17px);
+  }
+  .app.workspace-frame:has(.sys-page) .workspace { margin-left: var(--sys-nav-width); width: calc(100% - var(--sys-nav-width)); }
+  .app:has(.sys-page) .sidebar.mediassist-sidebar {
+    width: var(--sys-nav-width);
+    padding: clamp(17px, 1.2vw, 22px) 14px clamp(16px, 2.35vw, 38px);
+  }
+  .app:has(.sys-page) .mediassist-sidebar .brand { padding: 0 3px clamp(16px, 1.7vw, 28px); margin-inline: 0; }
+  .app:has(.sys-page) .mediassist-sidebar .sidebar-brand-mark { flex-basis: clamp(42px, 3.6vw, 58px); height: clamp(42px, 3.2vw, 52px); }
+  .app:has(.sys-page) .mediassist-sidebar .sidebar-brand-copy strong {
+    color: #071634; font-size: clamp(16px, 1.27vw, 21px); font-weight: 780; letter-spacing: -.65px;
+  }
+  .app:has(.sys-page) .mediassist-sidebar .sidebar-brand-copy span,
+  .app:has(.sys-page) .mediassist-sidebar .sidebar-account-copy small {
+    font-size: clamp(12px, .9vw, 14px); color: #566889;
+  }
+  .app:has(.sys-page) .mediassist-sidebar .sidebar-nav-caption {
+    margin: 21px 14px 10px; color: #61708f; font-size: clamp(11px, .76vw, 12px); font-weight: 730;
+  }
+  .app:has(.sys-page) .mediassist-sidebar .sidebar-icon { width: 23px; height: 23px; color: #4c6389; }
+  .app:has(.sys-page) .mediassist-sidebar .sidebar-group-toggle > .sidebar-icon { color: #4c6389; }
+  .app:has(.sys-page) .mediassist-sidebar nav section { margin-block: 5.7px; }
+  .app:has(.sys-page) .mediassist-sidebar .sidebar-group-toggle {
+    gap: clamp(10px, 3vw - 30px, 18px);
+    min-height: clamp(41px, 3vw, 48px);
+    padding: 8px clamp(10px, 2vw - 16px, 15px);
+    border-radius: 12px;
+    font-size: var(--sys-nav-text);
+    font-weight: 515;
+    letter-spacing: -.45px;
+    color: #0b1831;
+  }
+  .app:has(.sys-page) .mediassist-sidebar .current-group .sidebar-group-toggle {
+    font-weight: 695; color: var(--mar-accent); background: linear-gradient(105deg, #daebff, #eef6ff 57%, #dbeaff);
+  }
+  .app:has(.sys-page) .mediassist-sidebar .current-group .sidebar-group-toggle > .sidebar-icon { color: var(--mar-accent); }
+  .app:has(.sys-page) .mediassist-sidebar .sidebar-chevron { width: 8px; height: 8px; color: #425778; opacity: 1; }
+  .app:has(.sys-page) .mediassist-sidebar .current-group .sidebar-chevron { color: var(--mar-accent); }
+  .app:has(.sys-page) .mediassist-sidebar .sidebar-group-items { margin: 4px 0 8px 28px; padding-left: 14px; border-color: #cbdaef; }
+  .app:has(.sys-page) .mediassist-sidebar .nav-item { font-size: var(--sys-nav-text); color: #3a5074; padding: 9px 13px; border-radius: 11px; letter-spacing: -.4px; }
+  .app:has(.sys-page) .mediassist-sidebar .nav-item.active { font-weight: 680; color: var(--mar-accent); }
+  .app:has(.sys-page) .mediassist-sidebar .nav-item.active::before { left: -17px; width: 5px; height: 26px; background: currentColor; }
+  .app:has(.sys-page) .mediassist-sidebar .sidebar-footer { padding-top: 10px; gap: 10px; }
+  .app:has(.sys-page) .mediassist-sidebar .sidebar-account { border-radius: 14px; background-color: #fbfcff; padding: 10px 13px; }
+  .app:has(.sys-page) .mediassist-sidebar .sidebar-account:hover { background-color: var(--mar-chrome); }
+  .app:has(.sys-page) .mediassist-sidebar .sidebar-account-icon { width: 42px; height: 42px; flex-basis: 42px; border-radius: 12px; }
+  .app:has(.sys-page) .mediassist-sidebar .sidebar-account-copy strong { color: #0b1c38; font-size: clamp(13px, 1vw, 16px); font-weight: 690; }
+  .app:has(.sys-page) .sidebar.mediassist-sidebar .sidebar-footer .logout-button { color: #465a7d; font-size: var(--sys-nav-text); min-height: 40px; gap: 15px; }
+  .app:has(.sys-page) .sidebar.mediassist-sidebar .sidebar-footer .logout-button:hover { color: #b42318; }
+  .app:has(.sys-page) .mediassist-sidebar .sidebar-footer .logout-button .sidebar-icon { width: 21px; height: 21px; }
+}
+@media (min-width: 1160px) and (max-height: 805px) {
+  .app:has(.sys-page) .sidebar.mediassist-sidebar { padding-block: 14px; }
+  .app:has(.sys-page) .mediassist-sidebar .sidebar-nav-caption { margin-block: 12px 5px; }
+  .app:has(.sys-page) .mediassist-sidebar nav section { margin-block: 2px; }
+  .app:has(.sys-page) .mediassist-sidebar .brand { padding-bottom: 14px; }
+}
+@media (max-width: 900px) {
+  .app.workspace-frame:has(.sys-page) .content { padding: 12px 16px 26px; }
+}
+@media (max-width: 540px) {
+  .app.workspace-frame:has(.sys-page) .content { padding-inline: 12px; }
+}

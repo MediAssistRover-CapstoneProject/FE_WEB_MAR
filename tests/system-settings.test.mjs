@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mqttChange, retentionSpec, settingPayload, settingSpecs } from '../src/features/admin/settings/systemSettings.js';
+import { mqttChange, mqttOverview, retentionReportMatches, retentionSpec, settingPayload, settingSpecs } from '../src/features/admin/settings/systemSettings.js';
 import { createSystemSettingsApi } from '../src/features/admin/settings/systemSettingsApi.js';
 
 test('numeric overrides respect the bounds the backend actually reads', () => {
@@ -19,6 +19,28 @@ test('retention recipients share the Alert policy rather than creating an unused
   assert.throws(() => retentionSpec('unknown', 'days'));
   assert.throws(() => settingPayload(null, 'retention.default_mode', settingSpecs['retention.default_mode'], 'INVALID'));
   assert.throws(() => settingPayload(null, 'retention.execution_enabled', settingSpecs['retention.execution_enabled'], 'false'));
+});
+
+test('retention reports must account for every displayed policy and match its mode', () => {
+  const policies = [{ dataset: 'alert', mode: 'ARCHIVE' }, { dataset: 'job_event', mode: 'DISABLED' }];
+  const [first, second] = policies.map(policy => ({ ...policy, eligible: 0 }));
+  assert.equal(retentionReportMatches(policies, [second, first]), true);
+  for (const rows of [null, [], [first], [second, second], [first, null], [first, { ...second, mode: 'DELETE' }], [first, policies[1]]]) {
+    assert.equal(retentionReportMatches(policies, rows), false);
+  }
+});
+
+test('MQTT diagnosis separates robot sessions from the ability to issue new commands', () => {
+  const status = { rollout: { dispatchHalted: false }, mqttEnabled: true, brokerConnected: true, dispatchConfigured: true,
+    dispatchEffective: true, robots: [{ dispatchReady: true }, { dispatchReady: false }] };
+  assert.deepEqual(mqttOverview(status), { connected: true, broker: 'Đã kết nối', ready: 1, total: 2, dispatch: 'Sẵn sàng', reason: '' });
+  const stopped = overrides => mqttOverview({ ...status, dispatchEffective: false, ...overrides });
+  assert.match(stopped({ brokerConnected: false }).reason, /chưa kết nối/);
+  assert.match(stopped({ mqttEnabled: false }).reason, /đang tắt/);
+  assert.match(stopped({ rollout: { dispatchHalted: true } }).reason, /tạm ngừng/);
+  assert.match(stopped({ robots: [] }).reason, /đăng ký MQTT/);
+  assert.match(stopped({ robots: [{ dispatchReady: false }] }).reason, /tín hiệu/);
+  assert.match(stopped({ enabledStepTypes: [] }).reason, /loại lệnh/);
 });
 
 test('MQTT writes carry the current revision, require a reason and only move forward one stage', () => {

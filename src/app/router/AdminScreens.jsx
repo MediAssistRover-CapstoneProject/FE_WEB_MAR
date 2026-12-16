@@ -1,9 +1,9 @@
+import { lazy } from 'react';
 import { pathForScreen } from './screenRoutes.js';
 import ResourceWorkspace from '../../pages/Admin/resources/ResourceWorkspace.jsx';
 import DashboardPage from '../../pages/Admin/dashboard/DashboardPage.jsx';
 import StaffShiftsPage from '../../pages/Admin/shifts/StaffShiftsPage.jsx';
 import UsersRolesPage from '../../pages/Admin/usersRoles/UsersRolesPage.jsx';
-import SystemSettingsPage from '../../pages/Admin/settings/SystemSettingsPage.jsx';
 import HospitalInfoWorkspace from '../../pages/Admin/facility/HospitalInfoWorkspace.jsx';
 import MapStudioPage from '../../pages/Admin/mapStudio/MapStudioPage.jsx';
 import RobotStatusPage from '../../pages/Admin/robotOperations/RobotStatusPage.jsx';
@@ -15,6 +15,8 @@ import WorkflowDispatchPage from '../../pages/Admin/workflowDispatch/WorkflowDis
 import DeliveryTimeoutsPage from '../../pages/Admin/deliveryTimeouts/DeliveryTimeoutsPage.jsx';
 import VoiceScriptsPage from '../../pages/Admin/voiceScripts/VoiceScriptsPage.jsx';
 import MonitoringWorkspace, { monitoringPages } from '../../pages/Admin/monitoring/MonitoringWorkspace.jsx';
+
+const SystemSettingsPage = lazy(() => import('../../pages/Admin/settings/SystemSettingsPage.jsx'));
 
 const screens = {
   Dashboard: () => <DashboardPage pathForScreen={pathForScreen} />,
