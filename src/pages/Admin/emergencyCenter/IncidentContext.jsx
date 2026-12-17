@@ -7,7 +7,7 @@ import { imagePoint } from '../../../features/operations/monitorGeometry.js';
 import { matchingPresentation, pixelToLocal } from '../../../features/operations/monitorPresentation.js';
 import { contentBounds } from '../../../features/facility/mapPresentationView.js';
 import { INCIDENT_STATUSES, isFallIncident } from '../../../features/operations/emergencyCenter.js';
-import { getIncidentLocation, getIncidentResponseRoute, emergencyError } from '../../../features/operations/emergencyApi.js';
+import { getIncidentLocation, getIncidentResponseRoute, getSavedIncidentResponseRoute, emergencyError } from '../../../features/operations/emergencyApi.js';
 import { scopedIncidentLocation, routeReason } from '../../../features/operations/incidentLocation.js';
 import MapPresentationCanvas from '../mapStudio/MapPresentationCanvas.jsx';
 import './incidentMap.css';
@@ -44,13 +44,15 @@ function IncidentMapFrame({ name, canExpand, children }) {
   </section>;
 }
 
-export function IncidentMap({ incident, info }) {
+export function IncidentMap({ incident, info, floorName }) {
   const [saved, setSaved] = useState(null), [published, setPublished] = useState(null), [error, setError] = useState(''), [retry, setRetry] = useState(0);
   const [location, setLocation] = useState(null), [locationError, setLocationError] = useState('');
   const fall = isFallIncident(incident);
+  const savedFall = fall && ['RESOLVED', 'CLOSED', 'FALSE_ALARM'].includes(incident.status);
   useEffect(() => {
     const controller = new AbortController(); setLocation(null); setLocationError('');
     const read = incident.status === 'IN_PROGRESS' ? getIncidentResponseRoute
+      : savedFall && incident.mapId ? getSavedIncidentResponseRoute
       : fall && ['OPEN', 'ACKNOWLEDGED'].includes(incident.status) ? getIncidentLocation : null;
     if (read) read(incident.incidentId, controller.signal).then(value => {
       if (!controller.signal.aborted) {
@@ -58,9 +60,12 @@ export function IncidentMap({ incident, info }) {
           || value.mapId && value.mapId !== incident.mapId) throw Error('Thông tin vị trí không khớp sự cố.');
         setLocation(value);
       }
-    }).catch(cause => { if (!controller.signal.aborted) setLocationError(emergencyError(cause)); });
+    }).catch(cause => {
+      if (controller.signal.aborted || savedFall && cause.status === 404) return;
+      setLocationError(savedFall ? 'Chưa tải được vị trí đã lưu.' : emergencyError(cause));
+    });
     return () => controller.abort();
-  }, [incident.incidentId, incident.mapId, incident.status, fall, retry]);
+  }, [incident.incidentId, incident.mapId, incident.status, fall, savedFall, retry]);
   useEffect(() => {
     const controller = new AbortController(); let imageUrl;
     setSaved(null); setPublished(null); setError('');
@@ -81,8 +86,8 @@ export function IncidentMap({ incident, info }) {
   const patient = scoped?.patient || (!fall && [incident.xM, incident.yM].every(Number.isFinite) ? incident : null);
   const point = saved && imagePoint(patient, saved.metadata);
   const observation = scoped?.observation && imagePoint(scoped.observation, saved.metadata);
-  const target = scoped?.destination && imagePoint(scoped.destination, saved.metadata);
-  const routePoints = scoped?.points.map(value => imagePoint(value, saved.metadata)) || [];
+  const target = !savedFall && scoped?.destination && imagePoint(scoped.destination, saved.metadata);
+  const routePoints = savedFall ? [] : scoped?.points.map(value => imagePoint(value, saved.metadata)) || [];
   const routeVisible = routePoints.length > 1 && routePoints.every(Boolean);
   // Fit the published rooms and the entire recorded route together, even on
   // rotated maps whose scan contains large blank margins.
@@ -94,12 +99,12 @@ export function IncidentMap({ incident, info }) {
     : saved ? Math.max(saved.metadata.width_px, saved.metadata.height_px) : 0;
   const radius = spanPx / 36;
   const ongoing = ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS'].includes(incident.status);
-  const markerColor = ongoing ? '#dc303a' : incident.status === 'RESOLVED' ? '#25836c' : '#687b91';
+  const markerColor = ongoing || fall ? '#dc303a' : incident.status === 'RESOLVED' ? '#25836c' : '#687b91';
   const marker = point && <g className={`ec-sos-marker ${ongoing ? 'is-active' : ''}`} data-status={incident.status} transform={`translate(${point.x} ${point.y}) rotate(${-rotation})`}><title>Vị trí ghi nhận trong sự cố</title>
     <circle r={radius * 2} fill={markerColor} fillOpacity=".12" />
     {ongoing && <circle className="ec-sos-pulse" r={radius * 1.5} fill={markerColor} fillOpacity=".2" stroke={markerColor} strokeOpacity=".5" strokeWidth={radius * .15} />}
     <circle className="ec-sos-marker-core" r={radius} fill={markerColor} stroke="white" strokeWidth={radius * .25} />
-    {fall && ongoing ? <g transform={`scale(${radius / 10})`} fill="white">
+    {fall ? <g transform={`scale(${radius / 10})`} fill="white">
       <circle cy="-3.1" r="2.7" />
       <path d="M-5.5 5.1a5.5 4.5 0 0 1 11 0Z" />
     </g> : <text textAnchor="middle" dominantBaseline="central" fill="white" fontSize={radius * 1.35} fontWeight="800">{ongoing ? '!' : '✓'}</text>}
@@ -110,7 +115,7 @@ export function IncidentMap({ incident, info }) {
     {observation && <g className="ec-observation-marker" transform={`translate(${observation.x} ${observation.y}) rotate(${-rotation}) scale(.8)`}><rect x={-radius} y={-radius} width={radius * 2} height={radius * 2} rx={radius / 3} fill="#2864ed" stroke="white" strokeWidth={radius / 4} /><title>Vị trí robot lúc phát hiện, chưa phải vị trí người</title></g>}
     {marker}
   </>;
-  return <IncidentMapFrame name={info.map} canExpand={!!saved}>
+  return <IncidentMapFrame name={floorName || info.map} canExpand={!!saved}>
     <div className="ec-map-preview">
       {!saved ? <div className="ec-map-placeholder" role="status">
         <MapPinOff size={28} aria-hidden="true" />
@@ -129,7 +134,8 @@ export function IncidentMap({ incident, info }) {
       </span>}
       {observation && <span className="ec-map-location-status ec-observation-label"><i />Robot lúc phát hiện</span>}
       {target && !point && !observation && <span className="ec-map-location-status"><i />Điểm hỗ trợ</span>}
-      {!point && (saved || error || !incident.mapId) && <p>{observation ? 'Chưa xác định vị trí người cần hỗ trợ.' : info.coordinates
+      {!point && (saved || error || !incident.mapId) && <p>{observation ? 'Chưa xác định vị trí người cần hỗ trợ.'
+        : savedFall && saved && !location && !locationError ? 'Chưa có vị trí người và robot được lưu cho sự cố này.' : info.coordinates
         ? `Tọa độ ghi nhận ${info.coordinates}. Chưa thể đánh dấu trên bản đồ.` : 'Chưa có tọa độ ghi nhận trên bản đồ.'}</p>}
       {routeVisible && <p className="ec-route-summary">Đường đi bộ hỗ trợ từ phòng trực{Number.isFinite(scoped?.distanceM)
         ? ` · ${scoped.distanceM.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} m` : ''}.

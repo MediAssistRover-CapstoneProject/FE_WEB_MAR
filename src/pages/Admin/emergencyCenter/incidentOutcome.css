@@ -1,0 +1,52 @@
+.ec-outcome {
+  margin-top: 12px;
+  padding: 0 12px 10px;
+  border: 1px solid var(--ec-line);
+  border-radius: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ec-outcome header, .ec-outcome h4 { display: flex; align-items: center; gap: 10px; }
+.ec-outcome header { justify-content: space-between; flex-wrap: wrap; padding-block: 9px; }
+.ec-outcome header h4 { font-size: 16px; }
+.ec-outcome-check {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+.ec-outcome h4 .ec-outcome-check svg { color: white; stroke-width: 2.5; }
+.ec-outcome-duration {
+  background: var(--tint);
+  color: var(--tone);
+  padding: 4px 11px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.ec-outcome dl, .ec-outcome-note, .ec-outcome .ec-timeline { border-top: 1px solid var(--ec-line); padding-top: 10px; }
+.ec-outcome dl { display: grid; grid-template-columns: 1.2fr 1fr 1fr; padding-bottom: 11px; }
+.ec-outcome dl > div { min-width: 0; padding-inline: clamp(10px, 4cqw, 30px); }
+.ec-outcome dl > div + div { border-left: 1px solid var(--ec-line); }
+.ec-outcome dt { font-size: 13px; }
+.ec-outcome dl dd { font-size: 16px; font-weight: 650; margin-top: 3px; }
+.ec-outcome small { display: block; color: var(--ec-muted); font-size: 12px; font-weight: 400; }
+.ec-outcome-note p { padding: 4px 0 10px 29px; white-space: pre-wrap; }
+.ec-outcome .ec-timeline ol { padding-top: 10px; }
+.ec-outcome .ec-timeline .is-done .ec-timeline-dot { background: var(--tone); border-color: var(--tone); }
+.ec-outcome .ec-timeline li + li::before { background: var(--tone); }
+.ec-outcome .ec-timeline time { font-size: 13px; }
+
+@container incident (min-width: 601px) {
+  .ec-outcome .ec-timeline li + li::before { width: calc(100% - 24px); right: calc(50% + 12px); height: 2px; }
+}
+@container incident (max-width: 480px) {
+  .ec-outcome { padding-inline: 9px; }
+  .ec-outcome dl { grid-template-columns: 1fr 1fr; row-gap: 10px; }
+  .ec-outcome dl > div { padding-inline: 0 8px; }
+  .ec-outcome dl > div:first-child { grid-column: 1 / -1; }
+  .ec-outcome dl > div:nth-child(2) { border-left: none; }
+  .ec-outcome dl > div:last-child { padding-inline: 12px 0; }
+  .ec-outcome dl dd { font-size: 14px; }
+}

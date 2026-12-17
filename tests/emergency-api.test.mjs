@@ -1,12 +1,58 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { getIncident, actOnIncident, getIncidentLocation, getIncidentResponseRoute, getIncidentMediaSession, getIncidentRouting, retryIncidentRouting } from '../src/features/operations/emergencyApi.js';
+import { getIncident, actOnIncident, getIncidentLocation, getIncidentResponseRoute, getSavedIncidentResponseRoute, getIncidentMediaSession, getIncidentRouting, retryIncidentRouting, getIncidentSnapshot, hasIncidentSnapshot } from '../src/features/operations/emergencyApi.js';
 
 const storage = new Map();
 globalThis.localStorage = globalThis.sessionStorage = { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) };
 storage.set('mediassist-rover.session', JSON.stringify({ account: { accountId: 'actor', role: 'ADMIN' }, tokens: { accessToken: 'fixture-only' } }));
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
+
+const fall = { incidentType: 'AI_SUSPECTED_FALL', incidentId: 'fall-1', sourceEvidenceRef: '/api/v1/emergency-incidents/fall-1/snapshot' };
+const admin = { role: 'ADMIN', accountId: 'actor' };
+test('only the exact relative path of the selected fall can trigger a private snapshot request', async () => {
+  const requests = [];
+  globalThis.fetch = async url => { requests.push(url); return new Response(); };
+  assert.equal(hasIncidentSnapshot(fall, { ...admin, role: 'STAFF' }), false);
+  for (const incident of [
+    { ...fall, sourceEvidenceRef: null }, { ...fall, incidentType: 'SOS' }, { ...fall, incidentId: 'fall-2' },
+    { ...fall, sourceEvidenceRef: 'https://media.example.test' + fall.sourceEvidenceRef },
+    { ...fall, sourceEvidenceRef: fall.sourceEvidenceRef + '?size=large' },
+  ]) {
+    assert.equal(hasIncidentSnapshot(incident, admin), false);
+    assert.equal(await getIncidentSnapshot(incident), null);
+  }
+  assert.deepEqual(requests, []);
+});
+
+test('closed incidents load authenticated JPEG bytes and previously saved locations, including abort signal', async () => {
+  const signal = new AbortController().signal;
+  const jpeg = Uint8Array.of(255, 216, 255, 217);
+  const paths = [];
+  globalThis.fetch = async (url, options) => {
+    paths.push(new URL(url).pathname);
+    assert.equal(options.signal, signal);
+    assert.equal(options.method, 'GET');
+    assert.equal(options.headers.get('Authorization'), 'Bearer fixture-only');
+    return url.endsWith('/saved') ? Response.json({ status: 'FOUND' })
+      : new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } });
+  };
+  const image = await getIncidentSnapshot({ ...fall, status: 'CLOSED' }, signal);
+  assert.deepEqual(new Uint8Array(await image.arrayBuffer()), jpeg);
+  await getSavedIncidentResponseRoute(fall.incidentId, signal);
+  assert.deepEqual(paths, [fall.sourceEvidenceRef, '/api/v1/emergency-incidents/fall-1/response-route/saved']);
+});
+
+test('invalid and unavailable frames cannot be rendered as evidence', async () => {
+  for (const [type, size] of [['text/html', 100], ['image/jpeg', 0], ['image/jpeg', 256 * 1024 + 1]]) {
+    globalThis.fetch = async () => new Response(new Uint8Array(size), { headers: { 'Content-Type': type } });
+    await assert.rejects(getIncidentSnapshot(fall), /không hợp lệ/);
+  }
+  for (const status of [403, 404]) {
+    globalThis.fetch = async () => new Response('', { status });
+    await assert.rejects(getIncidentSnapshot(fall), { status });
+  }
+});
 
 test('routing preview is read-only and retry sends the incident version to the exact incident', async () => {
   const calls = [];

@@ -87,7 +87,7 @@ export default function IncidentCamera({ incident, account, robotName, onChange 
       </> : <div className="ec-camera-placeholder">
         <VideoOff size={29} strokeWidth={1.55} aria-hidden="true"/>
         <strong>{!active ? 'Sự cố đã kết thúc' : !allowed ? 'Phiên camera dành cho người có quyền xử lý' : enabled ? media?.message || 'Đang kết nối camera…' : fall ? 'Chưa mở camera xác minh' : 'Kết nối với robot để hỗ trợ người gọi'}</strong>
-        <p>{fall ? 'Ảnh và video lúc phát hiện nằm trong phần bằng chứng.' : 'Camera và âm thanh sẽ được kết nối khi bạn mở phiên hỗ trợ.'}</p>
+        <p>{fall ? 'Mở camera để kiểm tra tình hình hiện tại.' : 'Camera và âm thanh sẽ được kết nối khi bạn mở phiên hỗ trợ.'}</p>
       </div>}
       {(expanded || media?.track && document.fullscreenEnabled) && <button className="ec-camera-expand" onClick={toggleView} aria-label={expanded ? 'Thu nhỏ camera' : 'Phóng to camera'}>
         {expanded ? <Minimize size={19}/> : <Maximize size={19}/>}

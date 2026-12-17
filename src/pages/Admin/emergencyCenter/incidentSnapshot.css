@@ -1,0 +1,58 @@
+.ec-snapshot {
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--ec-line);
+  border-radius: 12px;
+}
+.ec-snapshot header, .ec-snapshot h4, .ec-snapshot time, .ec-snapshot footer {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+.ec-snapshot header { min-height: 44px; padding: 7px 0; flex-wrap: wrap; }
+.ec-snapshot time { margin-left: auto; color: var(--ec-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ec-snapshot .ec-snapshot-preview, .ec-snapshot-empty {
+  position: relative;
+  width: 100%;
+  height: var(--ec-media-height);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #122840;
+}
+.ec-snapshot-preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.ec-snapshot-preview:hover .ec-camera-expand { background: var(--ec-blue); }
+.ec-snapshot-empty {
+  align-content: center;
+  text-align: center;
+  padding: 16px;
+  gap: 7px;
+  background: #f4f8fd;
+  color: var(--ec-muted);
+  font-size: 13px;
+}
+.ec-snapshot footer { padding-block: 10px; }
+.ec-snapshot footer .ec-button { min-height: 36px; padding: 7px 11px; font-size: 13px; }
+.ec-snapshot .ec-snapshot-modal {
+  width: min(94vw, 1240px);
+  max-height: 94dvh;
+  margin: auto;
+  color: var(--ec-ink);
+  padding: 4px 16px 12px;
+  border: 1px solid var(--ec-line);
+  border-radius: 14px;
+  overscroll-behavior: contain;
+}
+.ec-snapshot-modal::backdrop { background: rgb(14 33 56 / 72%); }
+.ec-snapshot-modal header button { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 7px; }
+.ec-snapshot-modal header button:hover { background: #edf5ff; color: var(--ec-blue); }
+.ec-snapshot-modal img { display: block; width: 100%; max-height: min(76dvh, 900px); object-fit: contain; border-radius: 8px; background: #0d1e32; }
+.ec-snapshot .ec-snapshot-modal p { margin-top: 8px; font-size: 13px; color: var(--ec-muted); }
+@container incident (max-width: 710px) {
+  .ec-snapshot h4 { font-size: 14px; }
+}
+@container incident (max-width: 390px) {
+  .ec-snapshot { padding-inline: 9px; }
+  .ec-snapshot h4 { font-size: 13px; gap: 5px; }
+}

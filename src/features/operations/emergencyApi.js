@@ -1,7 +1,26 @@
 import { apiRequest } from '../../shared/api/client.js';
+import { getSession } from '../../shared/session/session.js';
+import { FALL_INCIDENT_TYPE } from './emergencyCenter.js';
 
 export const INCIDENT_ROOT = '/api/v1/emergency-incidents';
 const incidentPath = id => `${INCIDENT_ROOT}/${encodeURIComponent(id)}`;
+const snapshotPath = id => `${incidentPath(id)}/snapshot`;
+
+export function hasIncidentSnapshot(incident, account) {
+  return account?.role === 'ADMIN' && !!account.accountId && incident?.incidentType === FALL_INCIDENT_TYPE
+    && !!incident.incidentId && incident.sourceEvidenceRef === snapshotPath(incident.incidentId);
+}
+
+export async function getIncidentSnapshot(incident, signal) {
+  // Never forward a bearer token to a URL supplied by the incident.
+  if (!hasIncidentSnapshot(incident, getSession()?.account)) return null;
+  const image = await apiRequest(snapshotPath(incident.incidentId), { responseType: 'blob', signal });
+  if (image.type.split(';')[0] !== 'image/jpeg' || !image.size || image.size > 256 * 1024) {
+    throw Error('Ảnh lúc phát hiện không hợp lệ.');
+  }
+  return image;
+}
+
 export const getIncident = (id, signal) => apiRequest(incidentPath(id), { signal });
 export const getIncidentRouting = (id, signal) => apiRequest(`${incidentPath(id)}/routing`, { signal });
 export const retryIncidentRouting = (id, rowVersion, signal) => apiRequest(`${incidentPath(id)}/retry-routing`, {
@@ -14,6 +33,7 @@ export function actOnIncident(id, action, { note, signal } = {}) {
 }
 export const getIncidentLocation = (id, signal) => apiRequest(`${incidentPath(id)}/location`, { signal });
 export const getIncidentResponseRoute = (id, signal) => apiRequest(`${incidentPath(id)}/response-route`, { signal });
+export const getSavedIncidentResponseRoute = (id, signal) => apiRequest(`${incidentPath(id)}/response-route/saved`, { signal });
 export const getIncidentMediaSession = (id, signal) => apiRequest(`/api/v1/media-sessions/${encodeURIComponent(id)}`, { signal });
 
 export function emergencyError(error) {
