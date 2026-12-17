@@ -1,6 +1,6 @@
 # Cài đặt hệ thống
 
-Trang `/admin/system-settings` dành cho quản trị viên. Tài khoản nhân viên và tài khoản demo không gọi API cài đặt. Thanh tiêu đề có chuông thông báo và nút Tải lại cho tab hiện tại.
+Trang `/admin/system-settings` dành cho quản trị viên. Tài khoản nhân viên và tài khoản demo không gọi API cài đặt. Trang dùng chung thanh điều hướng và tiêu đề với Quản lý nhân viên. Nút Tải lại cập nhật tab hiện tại. Mở Tài khoản của tôi trong thanh điều hướng để xem hồ sơ.
 
 ## Vận hành chung
 
@@ -41,4 +41,4 @@ node tests/room-sos.browser.mjs
 npm.cmd run build
 ```
 
-Kiểm thử giao diện kiểm tra cả ba tab ở chiều rộng 320, 390, 768, 1.100, 1.366, 1.500 và 1.586 px. Ảnh nằm trong `.workstation-build/system-settings/`.
+Kiểm thử giao diện so sánh thanh điều hướng, lề trang, tiêu đề và nút thao tác của cả ba tab với trang Quản lý nhân viên ở chiều rộng 320, 390, 768, 1.100, 1.366, 1.500 và 1.586 px. Kiểm thử cũng kiểm tra căn chỉnh các trường trong mục Cấu hình xử lý. Ảnh nằm trong `.workstation-build/system-settings/`.

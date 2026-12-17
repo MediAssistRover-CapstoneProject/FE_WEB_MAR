@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, RefreshCw, ShieldCheck } from 'lucide-react';
-import AdminNotificationLink from '../../../app/layouts/AdminNotificationLink.jsx';
+import { Plus, ShieldCheck } from 'lucide-react';
+import WorkspaceHeader from '../../../app/layouts/WorkspaceHeader.jsx';
 import { toast } from '../../../shared/notifications/toast.js';
 import { getSession } from '../../../shared/session/session.js';
 import { callBackend, readCatalog } from '../../../shared/api/contractRequest.js';
@@ -20,7 +20,7 @@ function goToPanel(ref) {
 
 export default function UsersRolesPage() {
   const actor = getSession()?.account;
-  if (actor?.role !== 'ADMIN') return <section className="um-page">
+  if (actor?.role !== 'ADMIN') return <section className="workspace-page um-page">
     <div className="um-empty">
       <ShieldCheck /><h2>Chỉ quản trị viên được quản lý nhân viên</h2>
       <p>Liên hệ quản trị viên nếu cần điều chỉnh hồ sơ hoặc tài khoản.</p>
@@ -114,22 +114,12 @@ function StaffManagement({ actorId }) {
     refresh();
   };
   const canManage = !loading && !error && !!selected;
-  return <section className="um-page" aria-label="Quản lý nhân viên">
-    <header className="um-hero">
-      <div>
-        <h1>Quản lý nhân viên</h1>
-        <p>Quản lý hồ sơ và tài khoản của nhân viên bệnh viện.</p>
-      </div>
-      <div className="um-header-actions">
-        <button disabled={loading} aria-label="Tải lại" onClick={refresh}
-          title={loadedAt ? `Cập nhật lúc ${loadedAt}` : 'Tải lại'}>
-          <RefreshCw className={loading ? 'is-loading' : ''} /><span>{loading ? 'Đang tải…' : 'Tải lại'}</span>
-        </button>
-        <button className="um-primary" disabled={loading || !!error || members === null}
-          onClick={() => setDialog({ kind: 'create' })}><Plus />Thêm nhân viên</button>
-        <AdminNotificationLink />
-      </div>
-    </header>
+  return <section className="workspace-page um-page" aria-label="Quản lý nhân viên">
+    <WorkspaceHeader title="Quản lý nhân viên" description="Quản lý hồ sơ và tài khoản của nhân viên bệnh viện."
+      loading={loading} loadedAt={loadedAt} onRefresh={refresh}>
+      <button className="um-primary" disabled={loading || !!error || members === null}
+        onClick={() => setDialog({ kind: 'create' })}><Plus />Thêm nhân viên</button>
+    </WorkspaceHeader>
     {error && <div className="um-notice um-error" role="alert">
       <span>{error}{members !== null && ' Đang hiển thị dữ liệu lần tải trước. Hãy tải lại trước khi thao tác.'}</span>
       <button onClick={refresh}>Thử lại</button>

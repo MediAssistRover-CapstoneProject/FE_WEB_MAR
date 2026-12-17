@@ -1,6 +1,38 @@
 .app.workspace-frame .workspace { background: #f4f8fd; min-width: 0; }
 .app.workspace-frame .content { padding: 26px clamp(20px, 2vw, 38px) 36px; max-width: 1620px; margin: 0 auto; }
 
+/* Shared by the staff directory and system settings. */
+.workspace-page {
+  --workspace-ink: #102546;
+  --workspace-muted: #516784;
+  --workspace-line: #d9e4f2;
+  --workspace-blue: #1464dc;
+  --workspace-gap: clamp(14px, 1.25vw, 22px);
+  --workspace-pad: clamp(14px, 1.15vw, 22px);
+  --workspace-small: clamp(12px, .82vw, 14px);
+  --workspace-font: clamp(13px, .92vw, 16px);
+  --workspace-action: clamp(38px, 2.7vw, 46px);
+  --workspace-panel-title: clamp(17px, 1.24vw, 21px);
+  --workspace-panel-head: clamp(48px, 3.5vw, 62px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  color: var(--workspace-ink);
+  font: var(--workspace-font)/1.4 "Segoe UI", Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.workspace-heading, .workspace-heading-actions { display: flex; align-items: center; gap: 12px; }
+.workspace-heading { justify-content: space-between; }
+.workspace-page .workspace-heading h1 { font-size: clamp(26px, 1.9vw, 33px); font-weight: 650; line-height: 1.18; letter-spacing: -.7px; }
+.workspace-page .workspace-heading p { margin-top: 5px; color: var(--workspace-muted); font-size: inherit; }
+.workspace-heading-actions { flex-shrink: 0; }
+.workspace-page .workspace-heading-actions .lucide { width: 20px; height: 20px; }
+.workspace-page .workspace-heading-actions .admin-notification-link { width: var(--workspace-action); height: var(--workspace-action); padding: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-heading-actions .is-loading { animation: workspace-spin 1.3s linear infinite; }
+  @keyframes workspace-spin { to { transform: rotate(360deg); } }
+}
+
 /* Collapse the existing navigation without removing its keyboard or pointer access. */
 @media (min-width: 901px) and (max-width: 1159px) {
   .workspace-frame.app .workspace { width: calc(100% - 68px); margin-left: 68px; }
@@ -16,7 +48,24 @@
 @media (max-width: 900px) {
   .app.workspace-frame .content { padding: 12px 16px 28px; }
   .workspace-frame .sidebar-mobile-toggle { position: absolute; }
+  .workspace-page .workspace-heading h1 { margin-left: 46px; line-height: 40px; font-size: 23px; }
+  .workspace-page .workspace-heading p { margin-top: 3px; }
+  .workspace-heading-actions { align-self: start; gap: 8px; }
+}
+@media (max-width: 675px) {
+  .workspace-heading { position: relative; flex-direction: column; align-items: stretch; }
+  .workspace-page .workspace-heading h1 { margin-inline: 48px; font-size: clamp(20px, 5.2vw, 23px); }
+  .workspace-heading-actions { align-self: stretch; }
+  .workspace-heading-actions .admin-notification-link { position: absolute; top: 0; right: 0; }
+  /* When refresh is the only action, keep it beside the bell. */
+  .workspace-page .workspace-heading-compact h1 { margin-right: 92px; }
+  .workspace-heading-compact .workspace-heading-actions { position: absolute; inset: 0 0 auto auto; }
+  .workspace-heading-compact .workspace-heading-actions .workspace-refresh { width: var(--workspace-action); margin-right: 46px; padding: 0; }
+  .workspace-heading-compact .workspace-refresh span { display: none; }
 }
 @media (max-width: 540px) {
   .app.workspace-frame .content { padding-inline: 12px; }
+}
+@media (max-width: 365px) {
+  .workspace-page .workspace-heading h1 { font-size: 18px; }
 }

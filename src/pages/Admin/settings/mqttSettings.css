@@ -1,42 +1,13 @@
 .sys-mqtt {
   container: mqtt / inline-size;
-  --mqtt-green: #008c2f;
-  --mqtt-copy: #354768;
-  --mqtt-text: clamp(15px, 1.58cqi, 20px);
-  --mqtt-small: clamp(14px, 1.43cqi, 18px);
+  --mqtt-green: var(--sys-green);
+  --mqtt-copy: var(--sys-muted);
+  --mqtt-text: var(--workspace-font);
+  --mqtt-small: var(--workspace-small);
 }
 
-.sys-mqtt .sys-card h3 {
-  display: flex;
-  align-items: center;
-  gap: clamp(12px, 1.6cqi, 20px);
-  margin: 0;
-  color: var(--sys-ink);
-  font-size: clamp(21px, 2.2cqi, 28px);
-  line-height: 1.24;
-  letter-spacing: -.025em;
-  font-weight: 750;
-}
-
-.sys-mqtt .sys-card h3 > .lucide {
-  width: clamp(34px, 3.6cqi, 46px);
-  height: auto;
-  color: var(--sys-blue);
-}
-
-.sys-mqtt .sys-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: .55em;
-  font-size: inherit;
-  font-weight: 650;
-  line-height: 1.2;
-  padding: .35em .88em;
-  border-radius: 999px;
-}
-
-.sys-mqtt .sys-badge::before { width: .55em; height: .55em; flex: none; }
-.sys-mqtt .sys-card .sys-badge.sys-good { color: var(--mqtt-green); background: #dffbe7; }
+.sys-mqtt .sys-card h3 > .lucide { width: 1.12em; height: 1.12em; color: var(--sys-blue); }
+.sys-mqtt .sys-badge { font-size: inherit; line-height: 1.25; }
 
 /* Each link follows the space between the two adjacent illustrations. */
 .sys-mqtt .sys-mqtt-network {
@@ -69,17 +40,17 @@
 .sys-mqtt-network header .lucide { width: 1.4em; height: 1.4em; }
 
 .sys-mqtt-flow {
-  --illustration: min(20cqi, 250px);
+  --illustration: min(17cqi, 207px);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: clamp(6px, .8cqi, 10px) 8% 0 5%;
+  padding: 8px 8% 0;
   text-align: center;
 }
 
 .sys-mqtt .sys-mqtt-flow dt {
   color: var(--sys-ink);
-  font-size: clamp(16px, 1.78cqi, 22px);
-  font-weight: 730;
+  font-size: max(15px, 1.1em);
+  font-weight: 650;
   line-height: 1.25;
   letter-spacing: -.02em;
 }
@@ -126,12 +97,11 @@
 
 /* Robot sessions */
 .sys-mqtt .sys-mqtt-roster {
-  padding: 0 clamp(12px, 1.45cqi, 18px) clamp(12px, 1.3cqi, 16px);
+  padding: 0 var(--sys-pad) var(--sys-pad);
 }
 
 .sys-mqtt-roster h3,
-.sys-mqtt-queues h3 { min-height: clamp(54px, 5.1cqi, 64px); }
-.sys-mqtt .sys-mqtt-roster h3 { padding-left: .5cqi; }
+.sys-mqtt-queues h3 { min-height: var(--workspace-panel-head); }
 .sys-mqtt-roster .sys-error { margin: 0 0 12px; }
 
 .sys-mqtt .sys-mqtt-table {
@@ -141,13 +111,13 @@
   border-collapse: separate;
   border-spacing: 0;
   border: 1px solid var(--sys-line);
-  border-radius: 15px;
+  border-radius: 9px;
   overflow: hidden;
 }
 .sys-mqtt-table :is(th, td) {
   text-align: left;
   vertical-align: middle;
-  padding: 8px 6px 8px clamp(10px, 1.95cqi, 25px);
+  padding: 7px 6px 7px clamp(12px, 1.35vw, 23px);
   text-transform: none;
   line-height: 1.3;
   overflow-wrap: anywhere;
@@ -156,19 +126,20 @@
 .sys-mqtt-table th {
   font-size: var(--mqtt-small);
   font-weight: 600;
-  color: var(--mqtt-copy);
-  background: #e9edf6;
+  color: #374f6f;
+  height: clamp(36px, 2.8vw, 48px);
+  background: #eff5fc;
 }
 .sys-mqtt-table th:first-child { width: 27%; }
 .sys-mqtt-table th:nth-child(2) { width: 24.6%; }
 .sys-mqtt-table th:nth-child(3) { width: 25.4%; }
-.sys-mqtt-table td { font-size: var(--mqtt-text); font-weight: 500; color: var(--sys-ink); }
+.sys-mqtt-table td { font-size: var(--mqtt-text); font-weight: 400; color: var(--sys-ink); }
 .sys-mqtt-table tbody tr + tr td { border-top: 1px solid var(--sys-line); }
-.sys-mqtt-table td:last-child { font-size: var(--mqtt-small); }
+.sys-mqtt-table td:last-child { font-size: var(--workspace-small); }
 .sys-mqtt-table .sys-badge { padding-inline: .8em; }
 .sys-mqtt-device, .sys-mqtt-signal { display: flex; align-items: center; gap: clamp(8px, 1cqi, 13px); }
 .sys-mqtt-device { gap: clamp(10px, 1.6cqi, 20px); }
-.sys-mqtt-device img { width: clamp(46px, 5.9cqi, 74px); filter: drop-shadow(0 2px 2px #0a1c3a30); }
+.sys-mqtt-device img { width: clamp(46px, 4vw, 64px); filter: drop-shadow(0 2px 2px #0a1c3a30); }
 .sys-mqtt .sys-mqtt-device strong { font-weight: 700; }
 .sys-mqtt .sys-mqtt-device small { display: block; margin-top: 3px; color: var(--sys-amber); font-size: 13px; }
 .sys-mqtt-signal { color: var(--sys-amber); font-weight: 620; }
@@ -177,21 +148,21 @@
 
 /* Queue counts */
 .sys-mqtt .sys-mqtt-queues h3 { margin: 0 var(--sys-pad); }
-.sys-mqtt .sys-mqtt-queues h3 .lucide { height: clamp(28px, 3.15cqi, 40px); }
 .sys-mqtt-queues dl {
-  --tile: clamp(42px, 4.8cqi, 60px);
+  --tile: clamp(42px, 3.7vw, 64px);
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding-block: clamp(6px, .8cqi, 10px) clamp(18px, 2.5cqi, 31px);
+  padding-block: 4px var(--sys-pad);
 }
 .sys-mqtt-queues dl > div {
   position: relative;
-  padding: 0 4px 0 calc(5.8cqi + var(--tile));
+  padding: 0 4px 0 calc(3.5cqi + var(--tile));
+  min-height: var(--tile);
 }
-.sys-mqtt-queues dl > div + div { border-left: 2px solid #cedcef; }
+.sys-mqtt-queues dl > div + div { border-left: 1px solid var(--sys-line); }
 .sys-mqtt .sys-mqtt-queues dt {
   line-height: 1.25;
-  font-size: var(--mqtt-small);
+  font-size: var(--mqtt-text);
   font-weight: 500;
   color: var(--sys-ink);
 }
@@ -200,7 +171,7 @@
   display: grid;
   place-items: center;
   top: 0;
-  left: 3.55cqi;
+  left: 1.95cqi;
   width: var(--tile);
   height: var(--tile);
   color: var(--sys-blue);
@@ -212,9 +183,9 @@
 .sys-mqtt-queues dl > div:nth-child(3) span { color: var(--mqtt-green); background: #e3fbe9; }
 .sys-mqtt-queues dl > div:nth-child(4) span { color: #f02d43; background: #ffeaec; }
 .sys-mqtt .sys-mqtt-queues dd {
-  font-size: clamp(24px, 2.7cqi, 34px);
+  font-size: clamp(24px, 1.72vw, 30px);
   line-height: 1.1;
-  font-weight: 750;
+  font-weight: 700;
   margin-top: 4px;
   overflow-wrap: anywhere;
 }
@@ -243,8 +214,6 @@
   .sys-mqtt .sys-mqtt-flow dd { font-size: clamp(11px, 2.55cqi, 14px); }
   .sys-mqtt-flow .sys-badge { white-space: normal; padding: .45em .55em; gap: .35em; }
   .sys-mqtt-flow > div:last-child .sys-badge { min-width: 4.8em; }
-  .sys-mqtt .sys-card h3 { font-size: 18px; gap: 9px; }
-  .sys-mqtt .sys-card h3 > .lucide { width: 30px; height: 30px; }
   .sys-mqtt .sys-mqtt-queues dt { font-size: 13px; }
 }
 

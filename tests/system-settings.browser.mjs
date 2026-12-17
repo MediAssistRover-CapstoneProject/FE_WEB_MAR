@@ -79,6 +79,20 @@ await page.route('**/api/v1/**', async route => {
 });
 const button = name => page.getByRole('button', { name, exact: true });
 const form = name => page.getByRole('form', { name, exact: true });
+const workspaceStyle = () => page.evaluate(() => {
+  const read = (selector, ...properties) => {
+    const style = getComputedStyle(document.querySelector(selector));
+    return properties.map(property => style[property]);
+  };
+  return {
+    sidebar: read('.mediassist-sidebar', 'width', 'backgroundColor', 'padding', 'fontFamily'),
+    navigation: read('.sidebar-group-toggle', 'fontSize', 'minHeight', 'padding'),
+    content: read('.workspace .content', 'padding', 'maxWidth'),
+    heading: read('.workspace-heading h1', 'fontFamily', 'fontWeight', 'fontSize', 'lineHeight'),
+    refresh: read('.workspace-refresh', 'height', 'fontSize', 'borderRadius', 'borderColor'),
+    bell: read('.admin-notification-link', 'width', 'height', 'color'),
+  };
+});
 const snapshot = async name => {
   await page.evaluate(async () => {
     const assets = Array.from(document.querySelectorAll('.sys-art'), node => getComputedStyle(node).backgroundImage);
@@ -100,11 +114,15 @@ try {
   // Capture the same loaded state at each width before any test creates a toast or changes settings.
   for (const width of [1586, 390, 1366, 320, 768, 1100, 1500]) {
     await page.setViewportSize({ width, height: width === 1586 ? 992 : width === 1500 ? 1050 : 900 });
+    await page.goto(`${base}/admin/users-roles`);
+    await expect(reload).toBeEnabled();
+    const staffStyle = await workspaceStyle();
     for (const [tab, name] of tabs) {
       await page.goto(`${base}/admin/system-settings?tab=${tab}`);
       await expect(page.locator('.sys-panel-heading h2')).toBeVisible();
       await expect(reload).toBeEnabled();
       await expect(page.getByText('Đang tải cấu hình…', { exact: true })).toHaveCount(0);
+      assert.deepEqual(await workspaceStyle(), staffStyle, `${name} must match the staff workspace at ${width}px`);
       if (tab === 'settings') {
         await expect(sos).toContainText(room.roomName);
         await expect(sos).toContainText(room.roomCode);
@@ -131,7 +149,9 @@ try {
   await expect(offline.getByRole('spinbutton')).toHaveValue('30');
   await expect(button('Lưu thay đổi')).toBeDisabled();
   await expect(page.getByRole('heading', { name: 'Ngưỡng mất kết nối' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Tài khoản quản trị viên' })).toHaveAttribute('href', '/admin/my-account');
+  await expect(button('Tài khoản của tôi')).toBeVisible();
+  await expect(button('Thông báo')).toHaveCount(1);
+  await expect(page.locator('.workspace-heading')).not.toContainText('QT');
   await expect(page.locator('code').getByText('custom.technical-setting', { exact: true })).not.toBeVisible();
   await button('Tăng 1 giây').click();
   await expect(button('Lưu thay đổi')).toBeEnabled();
@@ -207,6 +227,16 @@ try {
   await expect(page.getByRole('row')).toHaveCount(11);
   await expect(page.getByText('10 nhóm dữ liệu', { exact: true })).toBeVisible();
   await expect(button('Thực hiện xử lý')).toHaveCount(0);
+  const advanced = page.locator('.sys-retention .sys-details');
+  await advanced.locator('summary').click();
+  const fields = await advanced.locator('.sys-setting-edit :is(input, select)').evaluateAll(nodes =>
+    nodes.map(node => {
+      const { left, right, height } = node.getBoundingClientRect();
+      return [left, right, height];
+    }));
+  assert.equal(fields.length, 4);
+  for (const field of fields) assert.deepEqual(field, fields[0], 'Advanced number and select controls must line up');
+  await advanced.locator('summary').click();
   const recipient = page.getByRole('row').filter({ hasText: 'Người nhận cảnh báo', hasNot: page.getByRole('form') });
   await recipient.getByRole('button').click();
   const days = form('Thời hạn lưu');

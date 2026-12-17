@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { Database, Radio, RefreshCw, SlidersHorizontal } from 'lucide-react';
-import AdminNotificationLink from '../../../app/layouts/AdminNotificationLink.jsx';
+import { useSearchParams } from 'react-router-dom';
+import { Database, Radio, SlidersHorizontal } from 'lucide-react';
+import WorkspaceHeader from '../../../app/layouts/WorkspaceHeader.jsx';
 import { getSession } from '../../../shared/session/session.js';
 import { systemSettingsApi as api } from '../../../features/admin/settings/systemSettingsApi.js';
-import '@fontsource-variable/inter/wght.css';
 import './systemSettings.css';
-import './settingsFrame.css';
 import GeneralSettings from './GeneralSettings.jsx';
 import MqttSettings from './MqttSettings.jsx';
 import RetentionSettings from './RetentionSettings.jsx';
@@ -21,9 +19,9 @@ const tabs = [
 export default function SystemSettingsPage() {
   const session = getSession();
   if (session?.account?.role !== 'ADMIN' || session.mode === 'demo') {
-    return <section className="sys-page"><Feedback error="Đăng nhập tài khoản quản trị viên để xem và thay đổi cài đặt hệ thống." /></section>;
+    return <section className="workspace-page sys-page"><Feedback error="Đăng nhập tài khoản quản trị viên để xem và thay đổi cài đặt hệ thống." /></section>;
   }
-  return <SettingsWorkspace account={session.account} />;
+  return <SettingsWorkspace />;
 }
 
 // A refresh invalidates the previous snapshot immediately, even before the next effect runs.
@@ -46,7 +44,7 @@ function useResource(loader, revision) {
   return state?.revision === revision ? state : { loading: true, data: state?.data };
 }
 
-function SettingsWorkspace({ account }) {
+function SettingsWorkspace() {
   const [params, setParams] = useSearchParams();
   const tab = tabs.find(item => item.id === params.get('tab')) || tabs[0];
   const Page = tab.page;
@@ -78,18 +76,9 @@ function SettingsWorkspace({ account }) {
     }, { replace: true });
   }
 
-  return <section className="sys-page" aria-label="Cài đặt hệ thống">
-    <header className="sys-heading">
-      <div><h1>Cài đặt hệ thống</h1><p>Quản lý kết nối robot, tiếp nhận SOS và dữ liệu vận hành.</p></div>
-      <div className="sys-actions">
-        <button type="button" className="sys-button sys-refresh" disabled={loading || busy} onClick={reload} aria-label="Tải lại" title="Tải lại">
-          <RefreshCw className={loading ? 'sys-spinning' : ''} /><span>Tải lại</span>
-        </button>
-        <AdminNotificationLink />
-        <Link to="/admin/my-account" className="sys-account" aria-label="Tài khoản quản trị viên"
-          title={account.fullName || account.username || 'Quản trị viên'}>QT</Link>
-      </div>
-    </header>
+  return <section className="workspace-page sys-page" aria-label="Cài đặt hệ thống">
+    <WorkspaceHeader title="Cài đặt hệ thống" description="Quản lý kết nối robot, tiếp nhận SOS và dữ liệu vận hành."
+      loading={loading} busy={busy} onRefresh={reload} />
     <nav className="sys-tabs" aria-label="Danh mục chức năng">
       {tabs.map(({ id, title, icon: Icon }) => <button type="button" key={id} onClick={() => switchTab(id)}
         aria-current={id === tab.id ? 'page' : undefined} disabled={busy}>

@@ -1,21 +1,15 @@
 .um-page {
-  --um-text: #102546;
-  --um-muted: #516784;
-  --um-line: #d9e4f2;
-  --um-blue: #1464dc;
-  --um-gap: clamp(14px, 1.25vw, 22px);
-  --um-pad: clamp(14px, 1.15vw, 22px);
-  --um-small: clamp(12px, .82vw, 14px);
-  --um-font: clamp(13px, .92vw, 16px);
-  --um-action: clamp(38px, 2.7vw, 46px);
+  --um-text: var(--workspace-ink);
+  --um-muted: var(--workspace-muted);
+  --um-line: var(--workspace-line);
+  --um-blue: var(--workspace-blue);
+  --um-gap: var(--workspace-gap);
+  --um-pad: var(--workspace-pad);
+  --um-small: var(--workspace-small);
+  --um-font: var(--workspace-font);
+  --um-action: var(--workspace-action);
   --um-row: clamp(55px, 4.08vw, 74px);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
   gap: var(--um-gap);
-  color: var(--um-text);
-  font: var(--um-font)/1.4 "Segoe UI", Arial, sans-serif;
-  font-variant-numeric: tabular-nums;
-  min-width: 0;
 }
 .um-page :is(h1, h2, h3, h4, p, dl, dd) { margin: 0; }
 .um-page :is(h1, h2, h3, h4, strong) { font-weight: 650; }
@@ -61,19 +55,9 @@
 .um-page input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--um-blue); flex-shrink: 0; margin: 0; }
 
 /* Workspace and staff totals */
-.um-hero, .um-header-actions, .um-panel-head, .um-panel-head h3, .um-metric {
+.um-panel-head, .um-panel-head h3, .um-metric {
   display: flex;
   align-items: center;
-}
-.um-hero { justify-content: space-between; gap: 12px; }
-.um-hero h1 { font-size: clamp(26px, 1.9vw, 33px); line-height: 1.18; letter-spacing: -.7px; }
-.um-hero p { margin-top: 5px; color: var(--um-muted); }
-.um-header-actions { gap: 12px; flex-shrink: 0; }
-.um-header-actions .lucide { width: 20px; height: 20px; }
-.um-header-actions .admin-notification-link { width: var(--um-action); height: var(--um-action); padding: 0; }
-@media (prefers-reduced-motion: no-preference) {
-  .um-header-actions .is-loading { animation: um-spin 1.3s linear infinite; }
-  @keyframes um-spin { to { transform: rotate(360deg); } }
 }
 .um-metrics, .um-panel {
   min-width: 0;
@@ -104,8 +88,8 @@
 .um-layout { display: grid; grid-template-columns: minmax(0, 1fr) max(305px, 34%); gap: var(--um-gap); }
 .um-panel { display: flex; flex-direction: column; scroll-margin-top: 14px; }
 .um-panel:focus { outline: none; }
-.um-panel-head { padding: 0 var(--um-pad); min-height: clamp(48px, 3.5vw, 62px); gap: 8px; }
-.um-panel-head h3 { margin-right: auto; gap: 10px; font-size: clamp(17px, 1.24vw, 21px); letter-spacing: -.25px; }
+.um-panel-head { padding: 0 var(--um-pad); min-height: var(--workspace-panel-head); gap: 8px; }
+.um-panel-head h3 { margin-right: auto; gap: 10px; font-size: var(--workspace-panel-title); letter-spacing: -.25px; }
 .um-panel-head h3 .lucide { width: 1.12em; height: 1.12em; color: var(--um-blue); }
 
 /* Directory */
@@ -339,11 +323,6 @@
   .um-profile-cover { background-size: auto 100%, cover; }
   .um-face-review-heading { padding: 9px 10px; }
 }
-@media (max-width: 900px) {
-  .um-hero h1 { margin-left: 46px; line-height: 40px; font-size: 23px; }
-  .um-hero p { margin-top: 3px; }
-  .um-header-actions { align-self: start; gap: 8px; }
-}
 @media (max-width: 790px) {
   .um-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-block: 0; }
   .um-metric { padding: 12px 14px; }
@@ -351,11 +330,7 @@
   .um-metric:nth-child(n+3) { border-top: 1px solid var(--um-line); }
 }
 @media (max-width: 675px) {
-  .um-hero { position: relative; flex-direction: column; align-items: stretch; }
-  .um-hero h1 { margin-inline: 48px; font-size: clamp(20px, 5.2vw, 23px); }
-  .um-header-actions { align-self: stretch; }
-  .um-header-actions .admin-notification-link { position: absolute; top: 0; right: 0; }
-  .um-header-actions button.um-primary { flex: 1; }
+  .workspace-heading-actions button.um-primary { flex: 1; }
   .um-metric { gap: 9px; padding: 10px; }
   .um-metric > span { width: 36px; }
   .um-metric p { font-size: 12px; }
@@ -417,7 +392,6 @@
   .um-page .um-pagination button { padding: 0 3px; min-width: 29px; }
 }
 @media (max-width: 365px) {
-  .um-hero h1 { font-size: 18px; }
   .um-metric { padding-inline: 7px; gap: 6px; }
   .um-metric > span { width: 28px; }
   .um-metric p { font-size: 11px; }
