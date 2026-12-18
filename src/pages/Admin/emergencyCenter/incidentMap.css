@@ -99,6 +99,7 @@
 }
 
 .ec-observation-label > i { border-radius: 2px; }
+.ec-estimate-label > i { background: #fff7e6; border: 2px dashed #a44d04; }
 .ec-map-card .ec-map-modal {
   width: min(94vw, 1320px);
   max-height: 94dvh;

@@ -1,6 +1,6 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { getIncident, actOnIncident, getIncidentLocation, getIncidentResponseRoute, getSavedIncidentResponseRoute, getIncidentMediaSession, getIncidentRouting, retryIncidentRouting, getIncidentSnapshot, hasIncidentSnapshot } from '../src/features/operations/emergencyApi.js';
+import { getIncident, actOnIncident, getIncidentLocation, getIncidentResponseRoute, getSavedIncidentResponseRoute, getHistoricalFallLocation, getIncidentMediaSession, getIncidentRouting, retryIncidentRouting, getIncidentSnapshot, hasIncidentSnapshot } from '../src/features/operations/emergencyApi.js';
 
 const storage = new Map();
 globalThis.localStorage = globalThis.sessionStorage = { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) };
@@ -41,6 +41,24 @@ test('closed incidents load authenticated JPEG bytes and previously saved locati
   assert.deepEqual(new Uint8Array(await image.arrayBuffer()), jpeg);
   await getSavedIncidentResponseRoute(fall.incidentId, signal);
   assert.deepEqual(paths, [fall.sourceEvidenceRef, '/api/v1/emergency-incidents/fall-1/response-route/saved']);
+});
+
+test('historical falls use the observation first and fall back to saved routes only on older servers', async () => {
+  const base = '/api/v1/emergency-incidents/fall-1';
+  const signal = new AbortController().signal;
+  for (const status of [200, 403, 404, 422, 503]) {
+    const paths = [];
+    globalThis.fetch = async (url, options) => {
+      paths.push(new URL(url).pathname);
+      assert.equal(options.signal, signal);
+      assert.equal(options.method, 'GET');
+      return url.endsWith('/saved') ? Response.json({ status: 'FOUND' }) : Response.json({ status: 'PREVIEW' }, { status });
+    };
+    const request = getHistoricalFallLocation(fall.incidentId, signal);
+    if (status === 200 || status === 422) assert.equal((await request).status, status === 200 ? 'PREVIEW' : 'FOUND');
+    else await assert.rejects(request, { status });
+    assert.deepEqual(paths, status === 422 ? [base + '/location', base + '/response-route/saved'] : [base + '/location']);
+  }
 });
 
 test('invalid and unavailable frames cannot be rendered as evidence', async () => {

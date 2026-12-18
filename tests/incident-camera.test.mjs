@@ -104,6 +104,14 @@ test('response locations convert cm to m and reject the wrong map revision', () 
   assert.deepEqual(fall.points, []);
   assert.equal(fall.destination, null);
   assert.deepEqual(fall.observation, { xM: 2, yM: 0 });
+  const estimate = { xCm: 0, yCm: -130 };
+  const estimated = scopedIncidentLocation({ ...oldResponse, estimatedPatientLocation: estimate }, incident, metadata);
+  assert.deepEqual(estimated.estimate, { xM: 0, yM: -1.3 });
+  assert.equal(estimated.patient, null);
+  assert.equal(estimated.destination, null);
+  assert.deepEqual(estimated.points, []);
+  assert.equal(scopedIncidentLocation({ ...value, estimatedPatientLocation: estimate }, incident, metadata).estimate, null);
+  assert.equal(scopedIncidentLocation({ ...value, mapAssetHash: null }, incident, { ...metadata, asset_hash: null }), null);
   assert.equal(scopedIncidentLocation(oldResponse, { ...incident, incidentType: 'SOS' }, metadata).points.length, 2);
   assert.deepEqual(scopedIncidentLocation({ ...value, points: [{ xCm: 0, yCm: 0 }, { xCm: 'bad', yCm: 0 }, { xCm: 0, yCm: 250 }] }, incident, metadata).points, []);
   assert.equal(centimetrePoint({ xCm: '0', yCm: 0 }), null);

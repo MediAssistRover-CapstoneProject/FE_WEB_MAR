@@ -109,6 +109,7 @@ async function fixture(role = 'ADMIN', actorId = id(50)) {
         const noPatient = row.incidentId === id(4);
         if (path.endsWith('/response-route/saved') && noPatient) return json({ message: 'No saved route' }, 404);
         return json({ status: path.endsWith('/location') ? 'PREVIEW' : 'FOUND', mapId: row.mapId, mapAssetHash: source.assetHash, unit: 'cm',
+          estimatedPatientLocation: noPatient && state.estimate ? { xCm: -75, yCm: 30 } : null,
           destinationBasis: noPatient ? 'ROBOT_VIEWPOINT' : 'PATIENT_RGBD', patientLocation: noPatient ? null : { xCm: 0, yCm: 0 }, robotObservationLocation: { xCm: 120, yCm: 100 },
           destination: noPatient ? { xCm: 120, yCm: 100 } : { xCm: 0, yCm: 0 }, points: [{ xCm: -100, yCm: -100 }, { xCm: 0, yCm: -100 }, { xCm: 0, yCm: 0 }], distanceCm: 200 });
       }
@@ -287,7 +288,8 @@ try {
   await expect(f.page.locator('.ec-camera, .ec-next-step')).toHaveCount(0);
   await expect(f.page.locator('.ec-observation-marker')).toBeVisible();
   await expect(f.page.locator('.ec-sos-marker')).toBeVisible();
-  assert.ok(f.reads.includes(`/api/v1/emergency-incidents/${id(2)}/response-route/saved`));
+  await expect(f.page.locator('.ec-response-route')).toHaveCount(0);
+  assert.ok(!f.reads.some(path => path.endsWith('/response-route/saved')));
   await checkSnapshotLayout(f.page, true);
   const day = f.page.getByLabel('Lọc lịch sử theo ngày');
   await day.fill('2026-12-17');
@@ -360,6 +362,30 @@ try {
   await expect(photo).toHaveCount(0);
   assert.ok(!f.reads.includes(snapshotPath(1)));
   assert.deepEqual(f.errors, []); await f.context.close();
+
+  const past = await fixture();
+  const row = past.state.rows[3];
+  Object.assign(row, { status: 'CLOSED', closedAt: new Date().toISOString(), sourceEvidenceRef: snapshotPath(4) });
+  await past.open(4);
+  await past.page.locator('.ec-tabs').getByRole('button', { name: 'Lịch sử', exact: true }).click();
+  await expect(past.page.locator('.ec-observation-marker')).toBeVisible();
+  await expect(past.page.locator('.ec-map-legend')).toContainText('Chưa xác định vị trí người');
+  await expect(past.page.locator('.ec-sos-marker, .ec-estimate-marker, .ec-response-route')).toHaveCount(0);
+  await past.page.getByRole('button', { name: 'Phóng to bản đồ sự cố' }).click();
+  await expect(past.page.locator('.ec-map-modal .ec-observation-marker')).toBeVisible();
+  await past.page.keyboard.press('Escape');
+  assert.ok(past.reads.includes(`/api/v1/emergency-incidents/${id(4)}/location`));
+  assert.ok(!past.reads.some(path => path.includes('/response-route')), 'history does not require a walking route');
+  row.status = 'OPEN'; row.closedAt = null;
+  await past.page.locator('.ec-tabs').getByRole('button', { name: /^Đang diễn ra/ }).click();
+  await past.page.locator(`[data-incident-id="${id(4)}"]`).click();
+  await expect(past.page.locator('.ec-observation-marker')).toBeVisible();
+  past.state.estimate = true; row.rowVersion++;
+  await past.page.getByRole('button', { name: 'Tải lại', exact: true }).click();
+  await expect(past.page.locator('.ec-estimate-marker')).toBeVisible();
+  await expect(past.page.locator('.ec-map-legend')).toContainText('Vị trí người ước tính');
+  await expect(past.page.locator('.ec-sos-marker, .ec-response-route')).toHaveCount(0);
+  assert.equal(past.writes.length, 0); assert.deepEqual(past.errors, []); await past.context.close();
 
   const other = await fixture('STAFF', id(99));
   other.state.rows[1].sourceEvidenceRef = snapshotPath(2);

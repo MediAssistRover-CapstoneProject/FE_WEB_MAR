@@ -22,9 +22,9 @@ nhận diện khi hiển thị. Bộ lọc lịch sử gửi mã loại sự c�
 | Xử lý xong | `POST /api/v1/emergency-incidents/{id}/resolve`, body `{ resolutionNote }` |
 | Đóng hồ sơ | `POST /api/v1/emergency-incidents/{id}/close` |
 | Báo động nhầm | `POST /api/v1/emergency-incidents/{id}/false-alarm`, body `{ resolutionNote }` |
-| Vị trí té ngã trước xác nhận | `GET /api/v1/emergency-incidents/{id}/location` |
+| Vị trí ghi nhận khi nghi té ngã, kể cả hồ sơ đã xử lý | `GET /api/v1/emergency-incidents/{id}/location` |
 | Đường đi bộ hỗ trợ khi `IN_PROGRESS` | `GET /api/v1/emergency-incidents/{id}/response-route` |
-| Vị trí đã lưu khi hoàn tất hoặc đóng sự cố té ngã | `GET /api/v1/emergency-incidents/{id}/response-route/saved` |
+| Dự phòng khi máy chủ cũ trả 422 cho vị trí trong lịch sử | `GET /api/v1/emergency-incidents/{id}/response-route/saved` |
 
 Frontend đọc lại chi tiết trước khi gửi thao tác, kiểm tra ID, loại sự cố,
 robot, người phụ trách, trạng thái và phiên bản bản ghi. Chỉ hiển thị thành công
@@ -54,11 +54,12 @@ kiện xác minh cuối cùng. Mất camera không tự đóng hoặc tự đán
 
 ## Vị trí và bằng chứng
 
-API vị trí/đường trả đơn vị `cm`; frontend đổi sang mét trước khi vẽ.
-Chỉ dùng dữ liệu khi map ID và hash khớp bản đồ đang hiển thị. Dấu đỏ là vị trí
-người; dấu xanh vuông là vị trí robot lúc phát hiện. Khi chỉ có vị trí robot,
-hiển thị rõ chưa xác định được vị trí người. Đường hiển thị là đường đi bộ hỗ trợ,
-không phải lệnh điều khiển robot.
+API trả tọa độ theo cm. Trang đổi sang mét và kiểm tra mã bản đồ cùng mã băm
+trước khi vẽ. Dấu đỏ chỉ vị trí người đã xác minh. Dấu hỏi màu cam chỉ vị trí
+người ước tính và không được dùng để chỉ đường. Ô vuông xanh chỉ vị trí robot
+lúc phát hiện. Khi chỉ có vị trí robot, trang báo rõ chưa xác định được vị trí
+người. Khi phiên bản sự cố đang diễn ra thay đổi, trang đọc lại vị trí để nhận
+kết quả đo bổ sung từ robot.
 
 Pi gửi ảnh sau khi tạo cảnh báo. Biểu tượng ảnh trong danh sách dựa trên
 `sourceEvidenceRef`. Khi chi tiết của sự cố `AI_SUSPECTED_FALL` đang chọn có
@@ -70,8 +71,9 @@ Trang thu hồi URL khi ẩn, đổi sự cố, mất quyền hoặc rời trang
 7 ngày từ khi nhận sự kiện. Hết hạn ảnh vẫn xem được kết quả xử lý.
 
 Tab Đang diễn ra đặt ảnh cạnh camera xác minh. Ảnh tĩnh không mở khóa thao tác
-xác nhận cần hỗ trợ. Tab Lịch sử đặt ảnh cạnh bản đồ và đọc các vị trí đã lưu
-nếu có. Nếu chưa lưu đường hỗ trợ, trang giữ bản đồ và thông báo thiếu vị trí.
+xác nhận cần hỗ trợ. Tab Lịch sử đặt ảnh cạnh bản đồ và đọc vị trí từ sự kiện
+phát hiện, kể cả khi chưa từng tìm được đường hỗ trợ. Trang không vẽ đường
+trong lịch sử. Nếu lỗi tải vị trí, người xem có thể thử lại.
 Tiến trình hiển thị những mốc có thời gian trong dữ liệu sự cố. Thời lượng tính
 từ lúc ghi nhận đến khi xử lý xong, hoặc đến lúc đóng nếu thiếu thời điểm xử lý.
 Các bằng chứng ảnh và video đính kèm khác vẫn được đọc riêng từ

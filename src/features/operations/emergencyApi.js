@@ -34,6 +34,15 @@ export function actOnIncident(id, action, { note, signal } = {}) {
 export const getIncidentLocation = (id, signal) => apiRequest(`${incidentPath(id)}/location`, { signal });
 export const getIncidentResponseRoute = (id, signal) => apiRequest(`${incidentPath(id)}/response-route`, { signal });
 export const getSavedIncidentResponseRoute = (id, signal) => apiRequest(`${incidentPath(id)}/response-route/saved`, { signal });
+export async function getHistoricalFallLocation(id, signal) {
+  try {
+    return await getIncidentLocation(id, signal);
+  } catch (error) {
+    // Older servers restrict /location to active falls. Only successful routes were archived.
+    if (signal?.aborted || error.status !== 422) throw error;
+    return getSavedIncidentResponseRoute(id, signal);
+  }
+}
 export const getIncidentMediaSession = (id, signal) => apiRequest(`/api/v1/media-sessions/${encodeURIComponent(id)}`, { signal });
 
 export function emergencyError(error) {

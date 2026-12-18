@@ -5,12 +5,14 @@ export const centimetrePoint = point => point && [point.xCm, point.yCm].every(Nu
 
 export function scopedIncidentLocation(value, incident, metadata) {
   if (!value || value.unit !== 'cm' || value.mapId !== incident.mapId
-    || metadata && (metadata.map_id !== value.mapId || metadata.asset_hash !== value.mapAssetHash)) return null;
+    || metadata && (metadata.map_id !== value.mapId || !metadata.asset_hash || metadata.asset_hash !== value.mapAssetHash)) return null;
   const patient = centimetrePoint(value.patientLocation);
-  const routeAllowed = !isFallIncident(incident) ||
+  const fall = isFallIncident(incident);
+  const estimate = fall && !patient ? centimetrePoint(value.estimatedPatientLocation) : null;
+  const routeAllowed = !fall ||
     patient !== null && ['PATIENT_RGBD', 'PATIENT_RGBD_NEARBY_WALKABLE'].includes(value.destinationBasis);
   const points = routeAllowed && value.status === 'FOUND' && Array.isArray(value.points) ? value.points.map(centimetrePoint) : [];
-  return { patient, observation: centimetrePoint(value.robotObservationLocation),
+  return { patient, estimate, observation: centimetrePoint(value.robotObservationLocation),
     destination: routeAllowed ? centimetrePoint(value.destination) : null,
     origin: routeAllowed ? centimetrePoint(value.origin) : null,
     points: points.every(Boolean) ? points : [],
