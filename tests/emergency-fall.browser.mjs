@@ -108,9 +108,11 @@ async function fixture(role = 'ADMIN', actorId = id(50)) {
         if (state.failLocation) return json({ message: 'Vị trí đang gián đoạn' }, 503);
         const noPatient = row.incidentId === id(4);
         if (path.endsWith('/response-route/saved') && noPatient) return json({ message: 'No saved route' }, 404);
-        return json({ status: path.endsWith('/location') ? 'PREVIEW' : 'FOUND', mapId: row.mapId, mapAssetHash: source.assetHash, unit: 'cm',
+        return json({ status: path.endsWith('/location') ? 'PREVIEW' : 'FOUND', mapId: row.mapId,
+          mapAssetHash: state.mismatchedMap ? 'b'.repeat(64) : source.assetHash, unit: 'cm',
           estimatedPatientLocation: noPatient && state.estimate ? { xCm: -75, yCm: 30 } : null,
-          destinationBasis: noPatient ? 'ROBOT_VIEWPOINT' : 'PATIENT_RGBD', patientLocation: noPatient ? null : { xCm: 0, yCm: 0 }, robotObservationLocation: { xCm: 120, yCm: 100 },
+          destinationBasis: noPatient ? 'ROBOT_VIEWPOINT' : 'PATIENT_RGBD', patientLocation: noPatient ? null : { xCm: 0, yCm: 0 },
+          robotObservationLocation: row.incidentId === id(3) ? null : { xCm: 120, yCm: 100 },
           destination: noPatient ? { xCm: 120, yCm: 100 } : { xCm: 0, yCm: 0 }, points: [{ xCm: -100, yCm: -100 }, { xCm: 0, yCm: -100 }, { xCm: 0, yCm: 0 }], distanceCm: 200 });
       }
       if (!post) return state.detailError ? json({ message: 'Incident unavailable' }, state.detailError) : json(row);
@@ -147,6 +149,33 @@ async function submitDialog(page, note) {
   return dialog;
 }
 
+async function checkFallDetails(scope, mode = 'verified') {
+  const details = scope.locator('.ec-fall-details');
+  const person = details.locator('.ec-person-detail');
+  const robot = details.locator('.ec-robot-detail');
+  await expect(person).toBeVisible();
+  await expect(robot).toBeVisible();
+  if (mode === 'robot-only') {
+    await expect(person).toContainText('Chưa xác định vị trí người');
+    await expect(person).not.toContainText('X ');
+  } else {
+    await expect(person).toContainText(mode === 'estimated' ? 'Vị trí người ước tính' : 'Vị trí người');
+    await expect(person).toContainText(mode === 'estimated' ? 'X -0,75 m · Y 0,30 m' : 'X 0,00 m · Y 0,00 m');
+  }
+  await expect(robot).toContainText('Robot lúc phát hiện');
+  if (mode === 'person-only') {
+    await expect(robot).not.toContainText('X ');
+  } else {
+    await expect(robot).toContainText('X 1,20 m · Y 1,00 m');
+  }
+  const distance = scope.locator('.ec-fall-distance');
+  if (mode === 'person-only' || mode === 'robot-only') {
+    await expect(distance).toHaveCount(0);
+  } else {
+    await expect(distance).toContainText(mode === 'estimated' ? '2,07 m' : '1,56 m');
+  }
+}
+
 async function checkSnapshotLayout(page, history) {
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -170,11 +199,15 @@ try {
   await expect(f.page.locator('.ec-detail-header h3')).toHaveText('AI nghi té ngã');
   await expect(f.page.locator('.ec-source-tabs')).toContainText('SOS bấm nút');
   await expect(f.page.locator('.ec-observation-marker')).toHaveCount(1);
+  const map = f.page.locator('.ec-map-card');
+  await expect(map.locator('.ec-sos-marker')).toBeVisible();
+  await checkFallDetails(map);
   const expandMap = f.page.getByRole('button', { name: 'Phóng to bản đồ sự cố' });
   const expandedMap = f.page.getByRole('dialog', { name: 'Bản đồ sự cố' });
   await expandMap.click();
   await expect(expandedMap.locator('.ec-sos-marker')).toBeVisible();
   await expect(expandedMap.locator('.ec-observation-marker')).toBeVisible();
+  await checkFallDetails(expandedMap);
   await f.page.keyboard.press('Escape');
   await expect(expandedMap).toBeHidden();
   await expect(expandMap).toBeFocused();
@@ -194,7 +227,6 @@ try {
   await expect(confirm).toBeEnabled();
   await expect(f.page.locator('.ec-next-step')).toContainText('Chưa xác nhận té ngã');
   const camera = f.page.locator('.ec-camera');
-  const map = f.page.locator('.ec-map-card');
   const cameraBox = await camera.boundingBox(), mapBox = await map.boundingBox();
   assert.ok(cameraBox.x + cameraBox.width <= mapBox.x && Math.abs(cameraBox.y - mapBox.y) < 5,
     'desktop shows the camera to the left of the incident map');
@@ -272,6 +304,7 @@ try {
   await dialog.waitFor({ state: 'hidden' });
   await expect(f.page.getByRole('button', { name: 'Xác nhận xử lý xong', exact: true })).toBeVisible();
   await expect(f.page.locator('.ec-response-route')).toHaveCount(1);
+  await checkFallDetails(map);
   assert.equal(f.reads.some(r => r.endsWith(`/${id(2)}/response-route`)), true);
   await f.page.getByRole('button', { name: 'Xác nhận xử lý xong', exact: true }).click();
   await (await submitDialog(f.page, 'Đã kiểm tra trực tiếp và hoàn thành hỗ trợ người cần trợ giúp.')).waitFor({ state: 'hidden' });
@@ -289,6 +322,7 @@ try {
   await expect(f.page.locator('.ec-observation-marker')).toBeVisible();
   await expect(f.page.locator('.ec-sos-marker')).toBeVisible();
   await expect(f.page.locator('.ec-response-route')).toHaveCount(0);
+  await checkFallDetails(map);
   assert.ok(!f.reads.some(path => path.endsWith('/response-route/saved')));
   await checkSnapshotLayout(f.page, true);
   const day = f.page.getByLabel('Lọc lịch sử theo ngày');
@@ -323,7 +357,7 @@ try {
   await f.page.locator(`[data-incident-id="${id(4)}"]`).click();
   await expect(f.page.locator('.ec-observation-marker')).toHaveCount(1);
   await expect(f.page.locator('.ec-sos-marker')).toHaveCount(0);
-  await expect(f.page.locator('.ec-map-card')).toContainText('Chưa xác định vị trí người cần hỗ trợ');
+  await checkFallDetails(map, 'robot-only');
   await expect(photo).toHaveCount(0);
   assert.equal(photoReads(), beforeSwitch);
   f.state.enabled = false;
@@ -335,6 +369,9 @@ try {
   await expect(f.page.locator('.ec-outcome')).toContainText('Lý do báo động nhầm');
   await expect(f.page.locator('.ec-camera, .ec-response-route')).toHaveCount(0);
   await f.page.locator(`[data-incident-id="${id(3)}"]`).click();
+  await expect(map.locator('.ec-sos-marker')).toBeVisible();
+  await expect(map.locator('.ec-observation-marker, .ec-estimate-marker')).toHaveCount(0);
+  await checkFallDetails(map, 'person-only');
   await expect(f.page.getByRole('button', { name: 'Tiếp nhận sự cố', exact: true })).toBeVisible();
   await expect(f.page.getByRole('button', { name: 'Mở camera xác minh', exact: true })).toBeVisible();
   const unassigned = f.page.locator('.ec-routing-check');
@@ -358,6 +395,7 @@ try {
   f.state.rows[0].sourceEvidenceRef = snapshotPath(1);
   await f.page.locator(`[data-incident-id="${id(1)}"]`).click();
   await expect(f.page.locator('.ec-detail-header h3')).toHaveText('SOS bấm nút');
+  await expect(map.locator('.ec-fall-details, .ec-fall-distance')).toHaveCount(0);
   await expect(f.page.locator('.ec-next-step button')).toHaveCount(0);
   await expect(photo).toHaveCount(0);
   assert.ok(!f.reads.includes(snapshotPath(1)));
@@ -369,10 +407,12 @@ try {
   await past.open(4);
   await past.page.locator('.ec-tabs').getByRole('button', { name: 'Lịch sử', exact: true }).click();
   await expect(past.page.locator('.ec-observation-marker')).toBeVisible();
-  await expect(past.page.locator('.ec-map-legend')).toContainText('Chưa xác định vị trí người');
+  const pastMap = past.page.locator('.ec-map-card');
+  await checkFallDetails(pastMap, 'robot-only');
   await expect(past.page.locator('.ec-sos-marker, .ec-estimate-marker, .ec-response-route')).toHaveCount(0);
   await past.page.getByRole('button', { name: 'Phóng to bản đồ sự cố' }).click();
   await expect(past.page.locator('.ec-map-modal .ec-observation-marker')).toBeVisible();
+  await checkFallDetails(past.page.locator('.ec-map-modal'), 'robot-only');
   await past.page.keyboard.press('Escape');
   assert.ok(past.reads.includes(`/api/v1/emergency-incidents/${id(4)}/location`));
   assert.ok(!past.reads.some(path => path.includes('/response-route')), 'history does not require a walking route');
@@ -383,8 +423,12 @@ try {
   past.state.estimate = true; row.rowVersion++;
   await past.page.getByRole('button', { name: 'Tải lại', exact: true }).click();
   await expect(past.page.locator('.ec-estimate-marker')).toBeVisible();
-  await expect(past.page.locator('.ec-map-legend')).toContainText('Vị trí người ước tính');
+  await checkFallDetails(pastMap, 'estimated');
   await expect(past.page.locator('.ec-sos-marker, .ec-response-route')).toHaveCount(0);
+  past.state.mismatchedMap = true; row.rowVersion++;
+  await past.page.getByRole('button', { name: 'Tải lại', exact: true }).click();
+  await expect(pastMap).toContainText('chưa khớp phiên bản bản đồ');
+  await expect(pastMap.locator('.ec-sos-marker, .ec-estimate-marker, .ec-observation-marker, .ec-fall-distance')).toHaveCount(0);
   assert.equal(past.writes.length, 0); assert.deepEqual(past.errors, []); await past.context.close();
 
   const other = await fixture('STAFF', id(99));

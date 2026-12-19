@@ -24,7 +24,7 @@ nhận diện khi hiển thị. Bộ lọc lịch sử gửi mã loại sự c�
 | Báo động nhầm | `POST /api/v1/emergency-incidents/{id}/false-alarm`, body `{ resolutionNote }` |
 | Vị trí ghi nhận khi nghi té ngã, kể cả hồ sơ đã xử lý | `GET /api/v1/emergency-incidents/{id}/location` |
 | Đường đi bộ hỗ trợ khi `IN_PROGRESS` | `GET /api/v1/emergency-incidents/{id}/response-route` |
-| Dự phòng khi máy chủ cũ trả 422 cho vị trí trong lịch sử | `GET /api/v1/emergency-incidents/{id}/response-route/saved` |
+| Đối chiếu cặp vị trí đã ghi khi hồ sơ thiếu điểm hoặc máy chủ cũ trả 422 | `GET /api/v1/emergency-incidents/{id}/response-route/saved` |
 
 Frontend đọc lại chi tiết trước khi gửi thao tác, kiểm tra ID, loại sự cố,
 robot, người phụ trách, trạng thái và phiên bản bản ghi. Chỉ hiển thị thành công
@@ -55,11 +55,19 @@ kiện xác minh cuối cùng. Mất camera không tự đóng hoặc tự đán
 ## Vị trí và bằng chứng
 
 API trả tọa độ theo cm. Trang đổi sang mét và kiểm tra mã bản đồ cùng mã băm
-trước khi vẽ. Dấu đỏ chỉ vị trí người đã xác minh. Dấu hỏi màu cam chỉ vị trí
-người ước tính và không được dùng để chỉ đường. Ô vuông xanh chỉ vị trí robot
-lúc phát hiện. Khi chỉ có vị trí robot, trang báo rõ chưa xác định được vị trí
-người. Khi phiên bản sự cố đang diễn ra thay đổi, trang đọc lại vị trí để nhận
-kết quả đo bổ sung từ robot.
+trước khi vẽ. Chấm tròn đỏ chỉ vị trí người đã đo bằng RGB-D. Vòng tròn cam
+nét đứt chỉ vị trí người ước tính và không được dùng để chỉ đường. Ô vuông
+xanh chỉ vị trí robot khi quan sát. Hai mục dưới bản đồ ghi tọa độ X, Y theo
+mét và báo riêng vị trí nào còn thiếu. Khi có cả hai điểm, khoảng cách là
+đoạn thẳng giữa hai tọa độ trên mặt phẳng bản đồ. Khoảng cách cũng mang nhãn
+ước tính nếu vị trí người là ước tính. Độ sâu camera và độ dài đường đi bộ
+là các số đo riêng.
+
+Khi phiên bản sự cố đang diễn ra thay đổi, trang đọc lại vị trí để nhận kết
+quả đo bổ sung. Nếu hồ sơ đã xử lý có tọa độ nhưng phản hồi vị trí thiếu một
+trong hai điểm, trang có thể tra tuyến đã lưu của chính sự cố đó. Chỉ sử dụng
+nguyên cặp điểm RGB-D có bản đồ, thời điểm và tọa độ khớp với dữ liệu sẵn có.
+Vị trí robot hiện tại không được dùng để bổ sung cho lịch sử.
 
 Pi gửi ảnh sau khi tạo cảnh báo. Biểu tượng ảnh trong danh sách dựa trên
 `sourceEvidenceRef`. Khi chi tiết của sự cố `AI_SUSPECTED_FALL` đang chọn có

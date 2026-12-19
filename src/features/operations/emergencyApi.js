@@ -1,6 +1,6 @@
 import { apiRequest } from '../../shared/api/client.js';
 import { getSession } from '../../shared/session/session.js';
-import { FALL_INCIDENT_TYPE } from './emergencyCenter.js';
+import { FALL_INCIDENT_TYPE, isFallIncident } from './emergencyCenter.js';
 
 export const INCIDENT_ROOT = '/api/v1/emergency-incidents';
 const incidentPath = id => `${INCIDENT_ROOT}/${encodeURIComponent(id)}`;
@@ -34,14 +34,60 @@ export function actOnIncident(id, action, { note, signal } = {}) {
 export const getIncidentLocation = (id, signal) => apiRequest(`${incidentPath(id)}/location`, { signal });
 export const getIncidentResponseRoute = (id, signal) => apiRequest(`${incidentPath(id)}/response-route`, { signal });
 export const getSavedIncidentResponseRoute = (id, signal) => apiRequest(`${incidentPath(id)}/response-route/saved`, { signal });
-export async function getHistoricalFallLocation(id, signal) {
+
+const sameIncidentMap = (value, incident) => value?.unit === 'cm' && value.mapId === incident.mapId
+  && (value.incidentId == null || value.incidentId === incident.incidentId);
+const matchesIncidentPoint = (point, incident) => point?.xCm === incident.xM * 100 && point?.yCm === incident.yM * 100;
+
+function needsSavedPair(id, incident, location) {
+  return id && isFallIncident(incident) && incident.incidentId === id && ['RESOLVED', 'CLOSED', 'FALSE_ALARM'].includes(incident.status)
+    && [incident.xM, incident.yM].every(Number.isFinite) && incident.mapId && sameIncidentMap(location, incident)
+    && typeof location.mapAssetHash === 'string' && location.mapAssetHash.trim()
+    && (incident.mapAssetHash == null || incident.mapAssetHash === location.mapAssetHash)
+    && ['PREVIEW', 'UNAVAILABLE'].includes(location.status) && location.estimatedPatientLocation == null && location.estimatedCapturedAt == null
+    && (location.patientLocation == null || location.robotObservationLocation == null)
+    && (location.patientLocation == null || matchesIncidentPoint(location.patientLocation, incident));
+}
+
+function recordedPair(saved, incident, location) {
+  if (!sameIncidentMap(saved, incident) || saved.mapAssetHash !== location.mapAssetHash || saved.status !== 'FOUND'
+    || !['PATIENT_RGBD', 'PATIENT_RGBD_NEARBY_WALKABLE'].includes(saved.destinationBasis)
+    || saved.estimatedPatientLocation != null || !matchesIncidentPoint(saved.patientLocation, incident)) return location;
+  const { patientLocation, robotObservationLocation: robot, destinationCapturedAt } = saved;
+  const previous = location.robotObservationLocation;
+  if (![robot?.xCm, robot?.yCm].every(Number.isFinite)
+    || previous != null && (previous.xCm !== robot.xCm || previous.yCm !== robot.yCm)) return location;
+  // Pi may refine a detection for up to 12 seconds. Never combine different samples.
+  const captured = Date.parse(destinationCapturedAt);
+  const elapsed = captured - Date.parse(incident.occurredAt);
+  if (typeof destinationCapturedAt !== 'string' || !Number.isFinite(captured)
+    || (location.destinationCapturedAt != null && location.destinationCapturedAt !== destinationCapturedAt)
+    || (incident.occurredAt != null && !(elapsed >= 0 && elapsed <= 12000))
+    || (location.destinationCapturedAt == null && incident.occurredAt == null)) return location;
+  return { status: 'PREVIEW', unit: 'cm', mapId: saved.mapId, mapAssetHash: saved.mapAssetHash,
+    patientLocation, robotObservationLocation: robot, destinationCapturedAt, destinationBasis: 'PATIENT_RGBD' };
+}
+
+export async function getHistoricalFallLocation(id, signal, incident) {
+  let location;
   try {
-    return await getIncidentLocation(id, signal);
+    location = await getIncidentLocation(id, signal);
   } catch (error) {
     // Older servers restrict /location to active falls. Only successful routes were archived.
     if (signal?.aborted || error.status !== 422) throw error;
     return getSavedIncidentResponseRoute(id, signal);
   }
+  signal?.throwIfAborted();
+  if (!needsSavedPair(id, incident, location)) return location;
+  let saved;
+  try {
+    saved = await getSavedIncidentResponseRoute(id, signal);
+  } catch (error) {
+    if (signal?.aborted || error.name === 'AbortError' || [401, 403].includes(error.status)) throw error;
+    return location;
+  }
+  signal?.throwIfAborted();
+  return recordedPair(saved, incident, location);
 }
 export const getIncidentMediaSession = (id, signal) => apiRequest(`/api/v1/media-sessions/${encodeURIComponent(id)}`, { signal });
 

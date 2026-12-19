@@ -43,7 +43,7 @@ test('closed incidents load authenticated JPEG bytes and previously saved locati
   assert.deepEqual(paths, [fall.sourceEvidenceRef, '/api/v1/emergency-incidents/fall-1/response-route/saved']);
 });
 
-test('historical falls use the observation first and fall back to saved routes only on older servers', async () => {
+test('historical falls use the observation first and still work on older servers', async () => {
   const base = '/api/v1/emergency-incidents/fall-1';
   const signal = new AbortController().signal;
   for (const status of [200, 403, 404, 422, 503]) {
@@ -59,6 +59,87 @@ test('historical falls use the observation first and fall back to saved routes o
     else await assert.rejects(request, { status });
     assert.deepEqual(paths, status === 422 ? [base + '/location', base + '/response-route/saved'] : [base + '/location']);
   }
+});
+
+const history = { ...fall, status: 'CLOSED', mapId: 'map-1', occurredAt: '2026-12-18T03:40:15Z', xM: 0, yM: -1.25 };
+const preview = { status: 'PREVIEW', unit: 'cm', mapId: history.mapId, mapAssetHash: 'asset-1',
+  destinationCapturedAt: '2026-12-18T03:40:18Z', patientLocation: { xCm: 0, yCm: -125 } };
+const savedPair = { ...preview, status: 'FOUND', destinationBasis: 'PATIENT_RGBD_NEARBY_WALKABLE',
+  robotObservationLocation: { xCm: -50, yCm: 0 }, destination: { xCm: 10, yCm: -126 }, distanceCm: 125,
+  points: [{ xCm: 0, yCm: 0 }, { xCm: 10, yCm: -126 }] };
+
+test('history recovers a whole matching RGB-D observation without the saved walking route', async () => {
+  const signal = new AbortController().signal;
+  for (const location of [preview, { ...preview, patientLocation: null, robotObservationLocation: savedPair.robotObservationLocation },
+    { ...preview, status: 'UNAVAILABLE', patientLocation: null, destinationCapturedAt: null }]) {
+    const paths = [];
+    globalThis.fetch = async (url, options) => {
+      assert.equal(options.signal, signal);
+      paths.push(new URL(url).pathname);
+      return Response.json(url.endsWith('/saved') ? savedPair : location);
+    };
+    const result = await getHistoricalFallLocation(history.incidentId, signal, history);
+    assert.deepEqual(result, { ...preview, destinationBasis: 'PATIENT_RGBD', robotObservationLocation: savedPair.robotObservationLocation });
+    assert.deepEqual(paths, ['/api/v1/emergency-incidents/fall-1/location', '/api/v1/emergency-incidents/fall-1/response-route/saved']);
+  }
+});
+
+test('no extra lookup for complete, estimated, out-of-scope or unsupported observations', async () => {
+  for (const [incident, location] of [
+    [{ ...history, incidentId: 'other' }, preview], [{ ...history, incidentType: 'SOS' }, preview],
+    [{ ...history, status: 'IN_PROGRESS' }, preview], [{ ...history, xM: null }, preview], [{ ...history, yM: '0' }, preview],
+    [history, { ...preview, mapId: 'other' }], [history, { ...preview, unit: 'm' }], [history, { ...preview, mapAssetHash: '' }],
+    [history, { ...preview, robotObservationLocation: savedPair.robotObservationLocation }],
+    [history, { ...preview, estimatedPatientLocation: preview.patientLocation, patientLocation: null }],
+    [history, { ...preview, patientLocation: { xCm: 1, yCm: -125 } }],
+  ]) {
+    const calls = [];
+    globalThis.fetch = async url => { calls.push(new URL(url).pathname); return Response.json(location); };
+    assert.deepEqual(await getHistoricalFallLocation(history.incidentId, undefined, incident), location);
+    assert.deepEqual(calls, ['/api/v1/emergency-incidents/fall-1/location']);
+  }
+});
+
+test('history rejects incomplete or conflicting saved samples', async () => {
+  for (const change of [
+    { incidentId: 'other' }, { mapId: 'other' }, { mapAssetHash: 'changed' }, { unit: 'm' }, { status: 'UNAVAILABLE' },
+    { destinationBasis: 'ROBOT_VIEWPOINT' }, { patientLocation: null }, { patientLocation: { xCm: 0, yCm: -124.999 } },
+    { robotObservationLocation: { xCm: 1, yCm: null } }, { destinationCapturedAt: '2026-12-18T03:40:17Z' },
+    { destinationCapturedAt: null },
+  ]) {
+    globalThis.fetch = async url => Response.json(url.endsWith('/saved') ? { ...savedPair, ...change } : preview);
+    assert.deepEqual(await getHistoricalFallLocation(history.incidentId, undefined, history), preview);
+  }
+  const robotOnly = { ...preview, patientLocation: null, robotObservationLocation: { xCm: -49, yCm: 0 } };
+  globalThis.fetch = async url => Response.json(url.endsWith('/saved') ? savedPair : robotOnly);
+  assert.deepEqual(await getHistoricalFallLocation(history.incidentId, undefined, history), robotOnly);
+  const empty = { ...preview, status: 'UNAVAILABLE', patientLocation: null, destinationCapturedAt: null };
+  globalThis.fetch = async url => Response.json(url.endsWith('/saved') ? savedPair : empty);
+  for (const occurredAt of ['2026-12-18T03:40:05Z', '2026-12-18T03:40:19Z', null]) {
+    assert.deepEqual(await getHistoricalFallLocation(history.incidentId, undefined, { ...history, occurredAt }), empty);
+  }
+});
+
+test('missing optional route preserves a partial observation, access errors and cancellation propagate', async () => {
+  const session = storage.get('mediassist-rover.session');
+  try {
+    for (const status of [404, 503, 403, 401]) {
+      globalThis.fetch = async url => url.endsWith('/saved') ? new Response('', { status }) : Response.json(preview);
+      const request = getHistoricalFallLocation(history.incidentId, undefined, history);
+      if (status === 401 || status === 403) await assert.rejects(request, { status });
+      else assert.deepEqual(await request, preview);
+    }
+  } finally { storage.set('mediassist-rover.session', session); }
+  globalThis.fetch = async url => {
+    if (url.endsWith('/saved')) throw new DOMException('Cancelled', 'AbortError');
+    return Response.json(preview);
+  };
+  await assert.rejects(getHistoricalFallLocation(history.incidentId, undefined, history), { name: 'AbortError' });
+  const controller = new AbortController();
+  const calls = [];
+  globalThis.fetch = async url => { calls.push(url); controller.abort(); return Response.json(preview); };
+  await assert.rejects(getHistoricalFallLocation(history.incidentId, controller.signal, history), { name: 'AbortError' });
+  assert.equal(calls.length, 1);
 });
 
 test('invalid and unavailable frames cannot be rendered as evidence', async () => {

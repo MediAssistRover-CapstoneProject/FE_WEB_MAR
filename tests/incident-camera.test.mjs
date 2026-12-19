@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { IncidentCameraConnection, activeFallReview } from '../src/features/media/incidentCamera.js';
-import { scopedIncidentLocation, centimetrePoint } from '../src/features/operations/incidentLocation.js';
+import { scopedIncidentLocation, centimetrePoint, incidentPinPosition } from '../src/features/operations/incidentLocation.js';
 
 const id = n => `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`;
 const incident = { incidentId: id(1), robotId: id(2), incidentType: 'AI_SUSPECTED_FALL', mapId: id(3) };
@@ -96,6 +96,7 @@ test('response locations convert cm to m and reject the wrong map revision', () 
   const metadata = { map_id: incident.mapId, asset_hash: 'hash' };
   const result = scopedIncidentLocation(value, incident, metadata);
   assert.deepEqual(result.patient, { xM: 0, yM: 2.5 });
+  assert.equal(result.separationM, Math.hypot(2, 2.5));
   assert.deepEqual(result.observation, { xM: 2, yM: 0 }); assert.equal(result.distanceM, 2.5);
   assert.equal(scopedIncidentLocation(value, incident, { ...metadata, asset_hash: 'other' }), null);
   assert.equal(scopedIncidentLocation({ ...value, unit: 'm' }, incident, metadata), null);
@@ -104,9 +105,11 @@ test('response locations convert cm to m and reject the wrong map revision', () 
   assert.deepEqual(fall.points, []);
   assert.equal(fall.destination, null);
   assert.deepEqual(fall.observation, { xM: 2, yM: 0 });
+  assert.equal(fall.separationM, null);
   const estimate = { xCm: 0, yCm: -130 };
   const estimated = scopedIncidentLocation({ ...oldResponse, estimatedPatientLocation: estimate }, incident, metadata);
   assert.deepEqual(estimated.estimate, { xM: 0, yM: -1.3 });
+  assert.equal(estimated.separationM, Math.hypot(2, 1.3));
   assert.equal(estimated.patient, null);
   assert.equal(estimated.destination, null);
   assert.deepEqual(estimated.points, []);
@@ -115,4 +118,18 @@ test('response locations convert cm to m and reject the wrong map revision', () 
   assert.equal(scopedIncidentLocation(oldResponse, { ...incident, incidentType: 'SOS' }, metadata).points.length, 2);
   assert.deepEqual(scopedIncidentLocation({ ...value, points: [{ xCm: 0, yCm: 0 }, { xCm: 'bad', yCm: 0 }, { xCm: 0, yCm: 250 }] }, incident, metadata).points, []);
   assert.equal(centimetrePoint({ xCm: '0', yCm: 0 }), null);
+});
+
+test('fall pins follow the map through rotation, viewport cropping and resizing', () => {
+  const point = { x: 25, y: 50 };
+  const raw = { x: 0, y: 0, width: 200, height: 100 };
+  assert.deepEqual(incidentPinPosition(point, null, raw, { width: 600, height: 200 }), { x: 150, y: 100 });
+  const published = {
+    source: { widthPx: 200, heightPx: 100, widthM: 10, heightM: 5 },
+    document: { rotationDegrees: 90 },
+  };
+  const view = { x: 3, y: -2, width: 4, height: 8 };
+  assert.deepEqual(incidentPinPosition(point, published, view, { width: 400, height: 320 }), { x: 200, y: 30 });
+  assert.deepEqual(incidentPinPosition(point, published, view, { width: 100, height: 300 }), { x: 50, y: 68.75 });
+  assert.equal(incidentPinPosition(point, published, view, { width: 0, height: 0 }), null);
 });

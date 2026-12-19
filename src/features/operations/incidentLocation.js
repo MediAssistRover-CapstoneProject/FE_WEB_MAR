@@ -1,4 +1,6 @@
 import { isFallIncident } from './emergencyCenter.js';
+import { toView } from '../facility/mapPresentationView.js';
+import { pixelToLocal } from './monitorPresentation.js';
 
 export const centimetrePoint = point => point && [point.xCm, point.yCm].every(Number.isFinite)
   ? { xM: point.xCm / 100, yM: point.yCm / 100 } : null;
@@ -9,14 +11,31 @@ export function scopedIncidentLocation(value, incident, metadata) {
   const patient = centimetrePoint(value.patientLocation);
   const fall = isFallIncident(incident);
   const estimate = fall && !patient ? centimetrePoint(value.estimatedPatientLocation) : null;
+  const observation = centimetrePoint(value.robotObservationLocation);
+  const person = patient || estimate;
   const routeAllowed = !fall ||
     patient !== null && ['PATIENT_RGBD', 'PATIENT_RGBD_NEARBY_WALKABLE'].includes(value.destinationBasis);
   const points = routeAllowed && value.status === 'FOUND' && Array.isArray(value.points) ? value.points.map(centimetrePoint) : [];
-  return { patient, estimate, observation: centimetrePoint(value.robotObservationLocation),
+  return { patient, estimate, observation,
+    // Planar separation only. Camera depth and the route from the SOS room are different measurements.
+    separationM: fall && person && observation ? Math.hypot(person.xM - observation.xM, person.yM - observation.yM) : null,
     destination: routeAllowed ? centimetrePoint(value.destination) : null,
     origin: routeAllowed ? centimetrePoint(value.origin) : null,
     points: points.every(Boolean) ? points : [],
     distanceM: routeAllowed && Number.isFinite(value.distanceCm) ? value.distanceCm / 100 : null };
+}
+
+// Match SVG's xMidYMid meet, including the margins on wide or tall screens.
+export function incidentPinPosition(point, published, view, size) {
+  if (!point || !size.width || !size.height) return null;
+  const position = published
+    ? toView(pixelToLocal(point, published.source), published.source, published.document.rotationDegrees ?? 0)
+    : point;
+  const scale = Math.min(size.width / view.width, size.height / view.height);
+  return {
+    x: size.width / 2 + (position.x - view.x - view.width / 2) * scale,
+    y: size.height / 2 + (position.y - view.y - view.height / 2) * scale,
+  };
 }
 
 export const routeReason = reason => ({

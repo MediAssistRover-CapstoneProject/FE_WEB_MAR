@@ -53,6 +53,7 @@
 .ec-map-heading button:hover:enabled { background: #edf5ff; color: var(--ec-blue); }
 
 .ec-map-preview {
+  position: relative;
   height: var(--ec-media-height, 250px);
   overflow: hidden;
   border-radius: 7px;
@@ -98,8 +99,47 @@
   background: var(--ec-marker-color, #2864ed);
 }
 
-.ec-observation-label > i { border-radius: 2px; }
-.ec-estimate-label > i { background: #fff7e6; border: 2px dashed #a44d04; }
+.ec-fall-pins {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.ec-fall-pins .ec-sos-marker, .ec-person-detail strong { color: #c42338; }
+.ec-fall-pins .ec-estimate-marker, .ec-person-detail.is-estimate strong { color: #a44d04; }
+.ec-fall-pins .ec-observation-marker, .ec-robot-detail strong { color: #165cc7; }
+.ec-map-legend:has(.ec-fall-details) { container-type: inline-size; }
+.ec-fall-details {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+.ec-fall-details strong, .ec-fall-distance {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ec-fall-details strong { font-weight: 650; margin-bottom: 3px; }
+.ec-fall-details .is-missing strong { color: var(--ec-muted); }
+.ec-fall-details span { display: block; }
+.ec-fall-details .ec-robot-detail {
+  padding-left: 12px;
+  border-left: 1px solid var(--ec-line);
+}
+.ec-fall-distance {
+  grid-column: 1 / -1;
+  justify-content: center;
+  background: #f2f7fc;
+  padding: 5px 8px;
+  border-radius: 6px;
+}
+.ec-fall-distance b { color: var(--ec-ink); }
+@container (max-width: 321px) {
+  .ec-fall-details { grid-template-columns: minmax(0, 1fr); }
+  .ec-fall-details .ec-robot-detail { padding-left: 0; border-left: 0; }
+}
 .ec-map-card .ec-map-modal {
   width: min(94vw, 1320px);
   max-height: 94dvh;
@@ -113,8 +153,13 @@
 }
 .ec-map-modal::backdrop { background: rgb(14 33 56 / 58%); }
 .ec-map-modal .ec-map-preview { height: min(72dvh, 860px); }
+.ec-map-modal:has(.ec-fall-details) .ec-map-preview { height: clamp(180px, 94dvh - 216px, 820px); }
+.ec-map-modal .ec-fall-details { max-width: 580px; margin-inline: auto; font-size: 14px; }
+.ec-map-modal .ec-fall-details > div { text-align: center; }
+.ec-map-modal .ec-fall-details strong { justify-content: center; }
 .ec-map-modal .ec-map-heading { min-height: 52px; }
 .ec-map-modal .ec-map-note { margin: 0 0 12px; color: var(--ec-muted); font-size: 13px; }
+.ec-map-modal:has(.ec-fall-details) .ec-map-note { text-align: center; }
 
 @media (prefers-reduced-motion: no-preference) {
   .ec-map-preview .ec-sos-pulse {
