@@ -20,6 +20,16 @@ test('inactive profile takes precedence over account status', () => {
   assert.equal(staffStatus(member({ account: { status: 'LOCKED' } })).key, 'LOCKED');
   assert.equal(staffStatus({}).key, 'UNKNOWN');
 });
+test('the default directory hides locked staff even when search and department match', () => {
+  const locked = member({ staffProfileId: 'locked', account: { ...member().account, username: 'staff03', status: 'LOCKED' } });
+  const unlocked = [member(), member({ active: false, staffProfileId: 'inactive' })];
+  const rows = [locked, ...unlocked];
+  assert.deepEqual(filterStaff(rows, {}), unlocked);
+  const filters = { search: 'staff03', department: 'NOI', status: '' };
+  assert.deepEqual(filterStaff(rows, filters), []);
+  assert.deepEqual(filterStaff(rows, { ...filters, status: 'LOCKED' }), [locked]);
+  assert.deepEqual(filterStaff([locked, { ...locked, active: false }], {}), []);
+});
 test('search matches Vietnamese names without accents, and combines with department/status', () => {
   const rows = [member(), member({ staffProfileId: 'other', departmentCode: 'NGOAI', account: { ...member().account, username: 'nurse', fullName: 'Trần Minh', status: 'LOCKED' } })];
   assert.equal(filterStaff(rows, { search: 'dang thi anh' }).length, 1);

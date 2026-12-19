@@ -4,7 +4,7 @@ import WorkspaceHeader from '../../../app/layouts/WorkspaceHeader.jsx';
 import { toast } from '../../../shared/notifications/toast.js';
 import { getSession } from '../../../shared/session/session.js';
 import { callBackend, readCatalog } from '../../../shared/api/contractRequest.js';
-import { filterStaff, sortStaff, staffError } from '../../../features/admin/staff/staffManagement.js';
+import { filterStaff, sortStaff, staffError, staffStatus } from '../../../features/admin/staff/staffManagement.js';
 import { StaffActionDialog, StaffForm } from './StaffDialogs.jsx';
 import StaffDirectory, { PAGE_SIZE, StaffSummary } from './StaffDirectory.jsx';
 import StaffProfile from './StaffProfile.jsx';
@@ -104,14 +104,20 @@ function StaffManagement({ actorId }) {
     toast.success(message, created ? 'Nhân viên cần đổi mật khẩu trong lần đăng nhập đầu tiên.' : undefined);
     const next = sortStaff([...(members || []).filter(row => row.staffProfileId !== member.staffProfileId), member]);
     setMembers(next);
+    refresh();
+    const locked = staffStatus(member).key === 'LOCKED';
+    // Locking hides the row without clearing the current search, department or page.
+    if (locked && filters.status !== 'LOCKED') {
+      setSelection(null);
+      return;
+    }
     setSelection(member.staffProfileId);
-    // Keep the updated profile visible even if its new state no longer matches the filter.
-    const remainingFilters = { ...filters, status: '' };
-    const nextFilters = created || !filterStaff([member], remainingFilters).length ? EMPTY_FILTERS : remainingFilters;
+    const status = locked ? 'LOCKED' : '';
+    const remainingFilters = { ...filters, status };
+    const nextFilters = created || !filterStaff([member], remainingFilters).length ? { ...EMPTY_FILTERS, status } : remainingFilters;
     const nextFiltered = filterStaff(next, nextFilters);
     setFilters(nextFilters);
     setPage(Math.max(0, Math.floor(nextFiltered.findIndex(row => row.staffProfileId === member.staffProfileId) / PAGE_SIZE)));
-    refresh();
   };
   const canManage = !loading && !error && !!selected;
   return <section className="workspace-page um-page" aria-label="Quản lý nhân viên">

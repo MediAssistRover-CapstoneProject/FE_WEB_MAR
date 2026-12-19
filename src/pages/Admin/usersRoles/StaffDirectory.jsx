@@ -74,10 +74,11 @@ export default function StaffDirectory({
   members, visible, total, page, selectedId, error, filters, departments,
   onFilter, onClear, onPage, onSelect, directoryRef,
 }) {
+  const hasFilters = Object.values(filters).some(Boolean);
   return <section ref={directoryRef} tabIndex={-1} className="um-panel um-directory" aria-label="Danh sách nhân viên">
     <header className="um-panel-head">
       <h3><UsersRound aria-hidden="true" />Danh sách nhân viên</h3>
-      {Object.values(filters).some(Boolean) && <button className="um-text-button" onClick={onClear}>Xóa bộ lọc</button>}
+      {hasFilters && <button className="um-text-button" onClick={onClear}>Xóa bộ lọc</button>}
     </header>
     <div className="um-filters">
       <label className="um-search">
@@ -94,7 +95,7 @@ export default function StaffDirectory({
       </label>
       <label>
         <select aria-label="Trạng thái" value={filters.status} onChange={e => onFilter('status', e.target.value)}>
-          <option value="">Tất cả trạng thái</option>
+          <option value="">Chưa khóa</option>
           <option value="ACTIVE">Đang hoạt động</option>
           <option value="LOCKED">Đã khóa tài khoản</option>
           <option value="INACTIVE">Ngừng hoạt động</option>
@@ -107,7 +108,9 @@ export default function StaffDirectory({
     </div> : !total ? <div className="um-empty" role="status">
       <Search />
       <h4>{members.length ? 'Không có nhân viên phù hợp' : 'Chưa có nhân viên'}</h4>
-      <p>{members.length ? 'Thử thay đổi từ khóa, khoa hoặc trạng thái.' : 'Thêm nhân viên đầu tiên để bắt đầu phân ca.'}</p>
+      <p>{!members.length ? 'Thêm nhân viên đầu tiên để bắt đầu phân ca.'
+        : hasFilters ? 'Thử thay đổi từ khóa, khoa hoặc trạng thái.'
+        : 'Chọn “Đã khóa tài khoản” trong bộ lọc trạng thái để xem và mở khóa.'}</p>
     </div> : <>
       <table className="um-table">
         <thead><tr>

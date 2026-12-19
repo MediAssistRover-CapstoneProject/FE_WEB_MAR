@@ -25,8 +25,11 @@ export function staffActions(member, actorId) {
 
 export function filterStaff(members, { search = '', status = '', department = '' }) {
   const needle = normalizeStaffText(search);
-  return members.filter(member => (!status || staffStatus(member).key === status) && (!department || member.departmentCode === department)
-    && (!needle || normalizeStaffText([member.staffCode, member.departmentCode, member.jobTitle, member.account?.fullName, member.account?.username, member.account?.email, member.account?.phone].join(' ')).includes(needle)));
+  return members.filter(member => {
+    if (status ? staffStatus(member).key !== status : member.account?.status === 'LOCKED') return false;
+    if (department && member.departmentCode !== department) return false;
+    return !needle || normalizeStaffText([member.staffCode, member.departmentCode, member.jobTitle, member.account?.fullName, member.account?.username, member.account?.email, member.account?.phone].join(' ')).includes(needle);
+  });
 }
 
 export function staffFingerprint(member) {
