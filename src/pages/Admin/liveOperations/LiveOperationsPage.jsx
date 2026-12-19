@@ -10,7 +10,7 @@ import { getSession } from '../../../shared/session/session.js';
 import { toast } from '../../../shared/notifications/toast.js';
 import { readOpenJobs } from '../../../features/operations/liveOperationsData.js';
 import { resources } from '../../../features/admin/workspace/workspaceCatalog.js';
-import { ACTIVE_STATUSES, CANCEL_RECOVER, JOB_GROUPS, TERMINAL_STATUSES, allowedJobActions, assertJobAction, cancelRecoveryLabel, confirmationBlock, dataFreshness, filterJobs, groupForJob, jobPresentation, jobProblem, newerJob, operationSummary, requiresCargoCheck, selectedStep, statusInfo, stepTitle as stepTypeTitle } from '../../../features/operations/liveOperations.js';
+import { ACTIVE_STATUSES, CANCEL_RECOVER, JOB_GROUPS, TERMINAL_STATUSES, allowedJobActions, assertJobAction, cancelRecoveryLabel, confirmationBlock, dataFreshness, filterJobs, groupForJob, jobPresentation, jobProblem, newerJob, operationSummary, orderedJobSteps, requiresCargoCheck, selectedStep, statusInfo, stepTitle as stepTypeTitle } from '../../../features/operations/liveOperations.js';
 import { OperationDialog } from '../resources/OperationDialog.jsx';
 import RecordDetails from '../resources/RecordDetails.jsx';
 import { EventDetails, StepDetails } from './OperationDetails.jsx';
@@ -334,14 +334,15 @@ export function JobDetail({ job: listJob, catalogs, role, auto, fullPage = false
   const refreshTick = useRefreshTick(auto && (!isTerminal || job.stopStatus === 'PENDING' || allowedJobActions(job, role, selectedStep(detail)).recover), manualRevision);
   const now = useNow();
   useEffect(() => { if (detail) integrate(detail); }, [detail, integrate]);
-  const info = jobPresentation(job, catalogs), step = selectedStep(detail), permissions = allowedJobActions(job, role, step, now), problem = jobProblem(detail && { ...detail, job });
+  const jobDetail = detail && { ...detail, job };
+  const info = jobPresentation(job, catalogs), step = selectedStep(detail), permissions = allowedJobActions(job, role, step, now), problem = jobProblem(jobDetail);
   const summary = operationSummary(job, step, now);
   const stopAction = cancelRecoveryLabel(job, role);
   const cargoCheck = requiresCargoCheck(job);
   const confirmationIssue = job.status === 'RUNNING' && step?.status === 'RUNNING' && ['AUTHENTICATE', 'HANDLE_PAYLOAD', 'INTERACT'].includes(step.stepTypeSnapshot) && step.resolvedInputsJson?.action !== 'SPEAK' ? confirmationBlock(job, role, step, now) : '';
   const activeTab = tab === 'recovery' && !permissions.recover ? 'progress' : tab;
   useEffect(() => { if (tab === 'recovery' && !permissions.recover) setTab('progress'); }, [tab, permissions.recover]);
-  const steps = [...(detail?.steps || [])].sort((a, b) => (a.executionSequenceNo || 0) - (b.executionSequenceNo || 0));
+  const steps = orderedJobSteps(jobDetail);
   const completed = steps.filter(item => item.status === 'SUCCEEDED').length;
   const readActionDetail = async signal => {
     const fresh = await callBackend('GET /api/v1/jobs/{id}', { path: { id: job.jobId } }, { signal });
@@ -477,10 +478,10 @@ export function JobDetail({ job: listJob, catalogs, role, auto, fullPage = false
           ['Lỗi / quá hạn', steps.filter(item => ['FAILED', 'TIMED_OUT', 'RECOVERY_REQUIRED'].includes(item.status)).length],
         ].map(([title, count]) => <div key={title}><strong>{count}</strong><span>{title}</span></div>)}</div>
         <p className="lo-progress-caption">Số lượt bước đã ghi nhận, gồm cả lần thử lại; không biểu thị phần trăm hoàn thành quy trình.</p>
-        {Array.isArray(job.inputJson?.checkpoints) ? <PatrolCheckpointProgress detail={{ ...detail, job }} catalog={catalogs} /> : (<ol className="lo-steps">{steps.map((item, index) => <li id={`lo-step-${job.jobId}-${item.jobStepId}`} key={item.jobStepId || index} className={`lo-step lo-step-${statusInfo(item.status).tone} ${item.jobStepId === job.selectedJobStepId && !isTerminal ? 'is-current' : ''}`}><span className="lo-step-number">{item.status === 'SUCCEEDED' ? <Icon name="check" /> : index + 1}</span><div><div className="lo-step-heading"><strong>{stepTitle(item)}</strong><Badge status={item.status} /></div><small>{[item.attemptNo > 1 ? `Lần thử ${item.attemptNo}` : null, item.startedAt ? stamp(item.startedAt) : null].filter(Boolean).join(' · ')}</small><details><summary>Thông tin bước</summary><StepDetails step={item} catalogs={catalogs} /></details></div></li>)}</ol>)}</>}</section>}
+        {Array.isArray(job.inputJson?.checkpoints) ? <PatrolCheckpointProgress detail={{ ...detail, job }} catalog={catalogs} /> : (<ol className="lo-steps">{steps.map((item, index) => <li id={`lo-step-${job.jobId}-${item.jobStepId}`} key={item.jobStepId || index} className={`lo-step lo-step-${statusInfo(item.status).tone} ${item.jobStepId === job.selectedJobStepId && !isTerminal ? 'is-current' : ''}`}><span className="lo-step-number">{index + 1}</span><div><div className="lo-step-heading"><strong>{stepTitle(item)}</strong><Badge status={item.status} /></div><small>{[item.attemptNo > 1 ? `Lần thử ${item.attemptNo}` : null, item.startedAt ? stamp(item.startedAt) : null].filter(Boolean).join(' · ')}</small><details><summary>Thông tin bước</summary><StepDetails step={item} catalogs={catalogs} /></details></div></li>)}</ol>)}</>}</section>}
       {activeTab === 'events' && <JobEvents jobId={job.jobId} steps={steps} revision={isTerminal ? manualRevision : refreshTick} />}
       {activeTab === 'recovery' && permissions.recover && <RecoveryPanel detail={{ ...detail, job }} refreshTick={refreshTick} onDetail={accept} getLatestDetail={() => current.current} onSaved={onSaved} role={role} disabled={!!error} />}
-      {activeTab === 'technical' && <JobTechnicalPanel detail={{ ...detail, job }} catalogs={catalogs} />}
+      {activeTab === 'technical' && <JobTechnicalPanel detail={jobDetail} catalogs={catalogs} />}
         </div>
       </div>
     </>}

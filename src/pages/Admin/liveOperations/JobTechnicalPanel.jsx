@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { jobPresentation, jobProblem, statusInfo, durationLabel, stepTitle } from '../../../features/operations/liveOperations.js';
+import { jobPresentation, jobProblem, orderedJobSteps, statusInfo, durationLabel, stepTitle } from '../../../features/operations/liveOperations.js';
 import { toast } from '../../../shared/notifications/toast.js';
 import './jobTechnicalPanel.css';
 
@@ -41,7 +41,7 @@ function JsonBlock({ title, value }) {
 export default function JobTechnicalPanel({ detail, catalogs }) {
   const job = detail.job;
   const info = jobPresentation(job, catalogs), problem = jobProblem(detail);
-  const steps = [...(detail.steps || [])].sort((a, b) => (a.executionSequenceNo || 0) - (b.executionSequenceNo || 0));
+  const steps = orderedJobSteps(detail);
   const [scope, setScope] = useState('job');
   const scopeId = useId();
   const selected = scope === 'job' ? null : steps.find(step => step.jobStepId === scope);

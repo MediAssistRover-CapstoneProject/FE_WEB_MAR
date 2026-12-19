@@ -1,9 +1,9 @@
-import { operationSummary, selectedStep, statusInfo, stepSummary, stepTitle } from './liveOperations.js';
+import { operationSummary, orderedJobSteps, selectedStep, statusInfo, stepSummary, stepTitle } from './liveOperations.js';
 
 export function missionProgress(detail, catalogs = {}) {
   const job = detail?.job;
   if (!job) return null;
-  const steps = [...(detail.steps || [])].sort((a, b) => (a.executionSequenceNo || 0) - (b.executionSequenceNo || 0));
+  const steps = orderedJobSteps(detail);
   // Selection belongs to BE. A completed step never starts its successor in FE.
   const step = selectedStep(detail);
   const index = steps.findIndex(item => item.jobStepId === step?.jobStepId);

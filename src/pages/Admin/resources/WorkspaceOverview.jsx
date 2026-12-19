@@ -1,5 +1,6 @@
 import { API_BASE_URL } from '../../../shared/api/client.js';
 import { recordStatus, statusTone } from '../../../features/admin/workspace/workspaceCatalog.js';
+import { orderedJobSteps } from '../../../features/operations/liveOperations.js';
 import { displayValue } from './RecordDetails.jsx';
 
 export const enhancedSection = section => ['Live Operations', 'Facility Management', 'Public Catalog'].includes(section);
@@ -70,7 +71,7 @@ export function RecordSummary({ row, resource }) {
 
 export function JobSteps({ detail }) {
   if (!Array.isArray(detail?.steps) || !detail.steps.length) return null;
-  const steps = [...detail.steps].sort((a, b) => (a.executionSequenceNo ?? 0) - (b.executionSequenceNo ?? 0));
+  const steps = orderedJobSteps(detail);
   return <section className="be-job-progress"><h4>Các bước thực thi · {steps.length}</h4><p>Trạng thái do máy chủ trả về; các lần thử lại được giữ trong lịch sử.</p><ol>{steps.map((step, index) => <li key={step.jobStepId || index}><span className="be-step-index">{index + 1}</span><div><strong>{step.stepCodeSnapshot || displayValue(step.stepTypeSnapshot)}</strong><small>{displayValue(step.stepTypeSnapshot)}{step.attemptNo != null ? ` · Lần thử ${step.attemptNo}` : ''}</small>{step.errorCode && <small className="be-step-error">{step.errorCode}</small>}</div><span className={'be-badge be-tone-' + statusTone(step.status)}>{displayValue(step.status)}</span></li>)}</ol></section>;
 }
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CANCEL_RECOVER, cancelRecoveryLabel, requiresCargoCheck } from '../src/features/operations/liveOperations.js';
+import { CANCEL_RECOVER, cancelRecoveryLabel, orderedJobSteps, requiresCargoCheck } from '../src/features/operations/liveOperations.js';
 import { allowedJobActions, assertJobAction, confirmationBlock, dataFreshness, mergeJobDetail, newerJob, operationSummary, recoveryPlan, recoveryIdentity, selectedStep, jobPresentation, jobProblem, filterJobs, stepSummary, durationLabel } from '../src/features/operations/liveOperations.js';
 
 test('finished jobs never offer mutations, including recovery or step confirmation', () => {
@@ -69,8 +69,27 @@ test('history does not mix terminal failures with jobs awaiting recovery', () =>
   assert.deepEqual(filterJobs(jobs, { group: 'history', status: 'FAILED' }).map(row => row.jobId), ['failed']);
 });
 
+test('selected visits precede untouched branches, including after cancellation', () => {
+  const untouched = { jobStepId: 'unused', executionSequenceNo: 12, status: 'CANCELLED', endedAt: '2026-12-19T08:44:33Z' };
+  const move = { jobStepId: 'first', stepId: 'move', executionSequenceNo: 36, status: 'SUCCEEDED' };
+  const again = { jobStepId: 'second', stepId: 'move', executionSequenceNo: 37, status: 'CANCELLED', startedAt: '2026-12-19T08:40:52Z' };
+  const steps = Object.freeze([untouched, again, move]);
+  assert.deepEqual(orderedJobSteps({ steps }), [move, again, untouched]);
+});
+
+test('a selected pending step stays after earlier visits and before the remaining plan', () => {
+  const planned = { jobStepId: 'later', executionSequenceNo: 3, status: 'PENDING' };
+  const first = { jobStepId: 'first', executionSequenceNo: 4, status: 'SUCCEEDED' };
+  const current = { jobStepId: 'current', executionSequenceNo: 5, status: 'PENDING' };
+  const steps = [planned, first, current];
+  assert.deepEqual(orderedJobSteps({ steps, job: { selectedJobStepId: 'current' } }), [first, current, planned]);
+  const selected = { ...current, selectedAt: '2026-12-19T08:40:52Z' };
+  assert.deepEqual(orderedJobSteps({ steps: [planned, first, selected] }), [first, selected, planned]);
+});
+
 test('the latest failed attempt supplies a useful error even if the job has no error code', () => {
   const problem = jobProblem({ job: { status: 'FAILED' }, steps: [
+    { status: 'PENDING', executionSequenceNo: 2 },
     { status: 'FAILED', executionSequenceNo: 1, errorCode: 'OLD_ERROR' },
     { status: 'FAILED', jobStepId: 'failed-step', stepTypeSnapshot: 'MOVE', executionSequenceNo: 3, stepCodeSnapshot: 'MOVE_03', errorCode: 'ENDPOINT_DRIFT_DURING_ALIGNMENT' },
   ] });

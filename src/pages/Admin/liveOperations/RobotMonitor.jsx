@@ -17,7 +17,7 @@ import { mapZoneShapes, zoneColors } from '../../../features/facility/mapZones.j
 import { cameraZoneStatus } from '../../../features/media/cameraZones.js';
 import MapZonePolygons from '../../../features/maps/components/MapZonePolygons.jsx';
 import MapChargingStation, { ChargingStationGlyph } from '../../../features/maps/components/MapChargingStation.jsx';
-import { allowedJobActions, dataFreshness, jobPresentation, newerJob, selectedStep, statusInfo, stepTitle } from '../../../features/operations/liveOperations.js';
+import { allowedJobActions, dataFreshness, jobPresentation, newerJob, orderedJobSteps, selectedStep, statusInfo, stepTitle } from '../../../features/operations/liveOperations.js';
 import RobotCamera from '../robotOperations/RobotCamera.jsx';
 import { useJobFeed } from '../../../features/operations/useJobFeed.js';
 import { useRobotRealtime } from '../../../features/operations/useRobotRealtime.js';
@@ -456,7 +456,7 @@ const CurrentMission = memo(function CurrentMission({ current, catalogs, detail,
       <header><div className="rm-card-title"><span className="rm-card-icon"><OperationsIcon name="activity" /></span><h3>Nhiệm vụ hiện tại</h3></div>{current && <span className={`rm-pill is-${statusInfo(current.status).tone}`}>{statusInfo(current.status).label}</span>}</header>
       <div className="rm-mission-body" role="region" aria-label="Nội dung nhiệm vụ hiện tại" tabIndex={current ? 0 : undefined}>
       {current ? <><strong className="rm-mission-title">{info.title}</strong><p>{info.target || 'Chưa có điểm đến'}</p><small>{current.jobCode}</small>
-        {Array.isArray(detail?.job?.inputJson?.checkpoints) ? <PatrolCheckpointProgress detail={detail} catalog={catalogs} /> : (<ol>{(detail?.steps || []).slice().sort((a, b) => a.executionSequenceNo - b.executionSequenceNo).map(item => <li key={item.jobStepId} className={item.status === 'SUCCEEDED' ? 'is-done' : item.jobStepId === step?.jobStepId ? 'is-current' : ''}><strong>{stepTitle(item.stepTypeSnapshot)}</strong><small>{statusInfo(item.status).label}</small></li>)}</ol>)}
+        {Array.isArray(detail?.job?.inputJson?.checkpoints) ? <PatrolCheckpointProgress detail={detail} catalog={catalogs} /> : (<ol>{orderedJobSteps(detail).map(item => <li key={item.jobStepId} className={item.status === 'SUCCEEDED' ? 'is-done' : item.jobStepId === step?.jobStepId ? 'is-current' : ''}><strong>{stepTitle(item.stepTypeSnapshot)}</strong><small>{statusInfo(item.status).label}</small></li>)}</ol>)}
         {detailError && <p className="rm-caption" role="status">Chưa cập nhật được tiến trình mới; đang giữ lần ghi nhận gần nhất.</p>}{!detail && <p className="rm-caption">Đang tải tiến trình chi tiết…</p>}
       </> : <div className="rm-placeholder rm-mission-empty"><span><OperationsIcon name="robot" /></span><strong>Chưa có nhiệm vụ đang thực hiện.</strong><p>Theo dõi công việc mới của robot tại đây.</p></div>}
       </div>

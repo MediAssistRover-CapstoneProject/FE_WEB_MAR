@@ -21,7 +21,11 @@ const recovery = { ...template, jobId: id(3), jobCode: 'JOB-RECOVERY', status: '
 const history = Array.from({ length: 14 }, (_, index) => ({ ...template, jobId: id(index + 10), jobCode: `JOB-HISTORY-${index}`, status: index ? 'SUCCEEDED' : 'FAILED', queuedAt: `2026-11-02T${String(20 - index).padStart(2, '0')}:00:00Z`, endedAt: '2026-11-02T21:00:00Z' }));
 let jobs = [running, queued, recovery, ...history], failList = false, failEvents = false, eventDelay = 0, slowDetail = false, streamed = null;
 const step = { jobStepId: id(500), stepCodeSnapshot: 'LOAD_MEDICINE', stepTypeSnapshot: 'HANDLE_PAYLOAD', status: 'RUNNING', attemptNo: 1, executionSequenceNo: 1, timeoutSecSnapshot: 180, startedAt: new Date().toISOString(), resolvedInputsJson: { endpoint_id: id(400), diagnostic: { token: 'PRIVATE_FIXTURE_TOKEN' }, items: [{ itemCode: 'MED01', quantity: 2 }] }, errorDetailsJson: { debug: 'INTERNAL_DIAGNOSTIC_ONLY' } };
-const detailFor = job => ({ job, steps: job.status === 'FAILED' ? [{ ...step, startedAt: '2026-11-03T03:01:00Z', endedAt: '2026-11-03T03:01:22Z', stepCodeSnapshot: 'MOVE_03', stepTypeSnapshot: 'MOVE', status: 'FAILED', errorCode: 'ENDPOINT_DRIFT_DURING_ALIGNMENT' }] : [{ ...step, ...(job.status === 'SUCCEEDED' ? { startedAt: '2026-11-03T03:01:00Z', endedAt: '2026-11-03T03:01:22Z', resultJson: { data: { reached: true, internal: 'INTERNAL_DIAGNOSTIC_ONLY' } } } : {}), status: job.status === 'SUCCEEDED' ? 'SUCCEEDED' : 'RUNNING' }] });
+const detailFor = job => job.status === 'RUNNING' ? { job, steps: [
+  { jobStepId: id(502), stepTypeSnapshot: 'INTERACT', status: 'PENDING', executionSequenceNo: 3 },
+  { jobStepId: id(501), stepTypeSnapshot: 'MOVE', status: 'SUCCEEDED', executionSequenceNo: 4 },
+  { ...step, executionSequenceNo: 5 },
+] } : ({ job, steps: job.status === 'FAILED' ? [{ ...step, startedAt: '2026-11-03T03:01:00Z', endedAt: '2026-11-03T03:01:22Z', stepCodeSnapshot: 'MOVE_03', stepTypeSnapshot: 'MOVE', status: 'FAILED', errorCode: 'ENDPOINT_DRIFT_DURING_ALIGNMENT' }] : [{ ...step, ...(job.status === 'SUCCEEDED' ? { startedAt: '2026-11-03T03:01:00Z', endedAt: '2026-11-03T03:01:22Z', resultJson: { data: { reached: true, internal: 'INTERNAL_DIAGNOSTIC_ONLY' } } } : {}), status: job.status === 'SUCCEEDED' ? 'SUCCEEDED' : 'RUNNING' }] });
 const paged = (rows, url) => { const size = Number(url.searchParams.get('size') || 100), index = Number(url.searchParams.get('page') || 0); return { content: rows.slice(index * size, (index + 1) * size), totalElements: rows.length, totalPages: Math.ceil(rows.length / size), number: index, last: (index + 1) * size >= rows.length }; };
 await page.route('**/api/v1/**', async route => {
   const request = route.request(), url = new URL(request.url()), path = url.pathname;
@@ -75,6 +79,11 @@ try {
   assert.equal(await screen.getByLabel('Tự cập nhật', { exact: true }).isChecked(), true);
   await page.waitForFunction(() => document.querySelector('.lo-live-status')?.textContent?.includes('theo dõi') || document.querySelector('.lo-live-status')?.textContent?.includes('gián đoạn'));
   assert.ok(reads.some(path => path.endsWith('/stream')));
+  await screen.locator('.lo-step.is-current').waitFor();
+  assert.deepEqual(await screen.locator('.lo-step-number').allTextContents(), ['1', '2', '3']);
+  assert.equal(await screen.locator('.lo-step-success .lo-step-number').innerText(), '1');
+  assert.equal(await screen.locator('.lo-step.is-current .lo-step-number').innerText(), '2');
+  assert.equal(await screen.locator('.lo-step-neutral .lo-step-number').innerText(), '3');
   await page.screenshot({ path: `${output}/desktop-active.png`, fullPage: true });
 
   // Mutations are explicit, typed and remain unchecked until a human confirms.

@@ -8,7 +8,7 @@ const receive = { jobStepId: 'receive', executionSequenceNo: 2, stepTypeSnapshot
 const detail = (overrides = {}, steps = [receive, move]) => ({ job: { ...job, ...overrides }, steps });
 
 test('uses BE selection and execution order, resolves the current target without fetching', () => {
-  const model = missionProgress(detail(), { endpoints: [{ endpointId: 'room', endpointName: 'Phòng 03' }] });
+  const model = missionProgress(detail({}, [receive, { ...move, executionSequenceNo: 3 }]), { endpoints: [{ endpointId: 'room', endpointName: 'Phòng 03' }] });
   assert.equal(model.index, 0);
   assert.equal(model.target, 'Phòng 03');
   assert.equal(model.status.tone, 'running');

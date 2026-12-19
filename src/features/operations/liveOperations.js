@@ -222,6 +222,17 @@ export function selectedStep(detail) {
   return detail?.steps?.find(step => step.jobStepId === detail.job?.selectedJobStepId);
 }
 
+export function orderedJobSteps(detail) {
+  const selectedId = detail?.job?.selectedJobStepId;
+  // Selection assigns a new sequence above the preallocated workflow steps.
+  // Cancelling the job also stamps endedAt on steps that were never selected.
+  const unvisited = step => (step.status === 'PENDING' || step.status === 'CANCELLED')
+    && !step.selectedAt && !step.startedAt && (!selectedId || step.jobStepId !== selectedId);
+  return [...(detail?.steps || [])].sort((a, b) =>
+    Number(unvisited(a)) - Number(unvisited(b))
+    || (a.executionSequenceNo ?? Number.MAX_SAFE_INTEGER) - (b.executionSequenceNo ?? Number.MAX_SAFE_INTEGER));
+}
+
 export function durationLabel(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return null;
   const total = Math.round(seconds);
@@ -291,7 +302,7 @@ export function jobProblem(detail) {
   if (!detail?.job) return null;
   const job = detail.job;
   if (!['FAILED', 'RECOVERY_REQUIRED'].includes(job.status)) return null;
-  const orderedSteps = [...(detail.steps || [])].sort((a, b) => (a.executionSequenceNo || 0) - (b.executionSequenceNo || 0));
+  const orderedSteps = orderedJobSteps(detail);
   const failedStep = [...orderedSteps].reverse().find(step => ['FAILED', 'RECOVERY_REQUIRED'].includes(step.status));
   const code = job.errorCode || failedStep?.errorCode;
   const reason = job.failureReason === 'Pi does not enable mapping'

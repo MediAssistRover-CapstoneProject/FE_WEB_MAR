@@ -10,7 +10,7 @@ const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
 const reads = new Map(), writes = [], errors = [];
 let failSnapshot = false, snapshotDelay = 0, detailDelay = 0, mqttConnected = true;
 let job = { jobId, jobCode: 'JOB-STREAM', robotId, status: 'RUNNING', rowVersion: 1, selectedJobStepId: stepId, schemaVersion: 3, beOrchestrated: true, queuedAt: new Date().toISOString() };
-let steps = [{ jobStepId: stepId, rowVersion: 1, stepTypeSnapshot: 'MOVE', stepCodeSnapshot: 'MOVE_A', status: 'RUNNING', executionSequenceNo: 1 }];
+let steps = [{ jobStepId: stepId, rowVersion: 1, stepTypeSnapshot: 'MOVE', stepCodeSnapshot: 'MOVE_A', status: 'RUNNING', executionSequenceNo: 3 }];
 const robot = { robotId, currentMapId: mapId, mapAssetHash: hash, robotCode: 'MAR-01', status: 'BUSY' };
 const snapshot = () => ({ observedAt: new Date().toISOString(), robot, mqttConnected, heartbeatFresh: mqttConnected, heartbeatAgeSeconds: 1, activeJobId: jobId, selectedJobStepId: job.selectedJobStepId,
   navigationSession: { robotId, sessionId, mapId, mapAssetHash: hash, state: 'READY', expiresAt: new Date(Date.now() + 60000).toISOString(), initialization: { revision: 1 } }, latestPose: null });
@@ -180,11 +180,11 @@ try {
   assert.ok(stripBox.height < 90 && stripBox.y + stripBox.height <= mapBox.y + 1, 'horizontal row stays compact and never covers the map');
   await expect(progress.locator('ol, .rm-progress-next')).toHaveCount(0);
   job = { ...job, rowVersion: 3, selectedJobStepId: nextId };
-  steps[1] = { ...steps[1], rowVersion: 2, status: 'RUNNING', resolvedInputsJson: { message: 'Chờ nhân viên nhận hàng tại Phòng 03.' } };
+  steps[1] = { ...steps[1], rowVersion: 2, executionSequenceNo: 4, status: 'RUNNING', resolvedInputsJson: { message: 'Chờ nhân viên nhận hàng tại Phòng 03.' } };
   await emit('job-state', detail(), true);
   await expect(progress).toContainText('Bước 2');
   await expect(progress.locator('.rm-step-status')).toHaveText('Chờ xác nhận bước');
-  await expect(progress.locator('.rm-progress-title')).toHaveText('Xử lý hàng hóa');
+  await expect(progress.locator('.rm-progress-title')).toHaveText('Xử lý hàng');
   assert.equal(await page.evaluate(() => window.monitorStreams.filter(stream => stream.path.includes('/jobs/') && !stream.closed).length), 1, 'progress row shares the existing job subscription');
   await mkdir('.workstation-build/mission-progress', { recursive: true });
   await page.locator('.rm-map').screenshot({ path: '.workstation-build/mission-progress/running.png' });
@@ -192,7 +192,7 @@ try {
   steps[1] = { ...steps[1], rowVersion: 3, status: 'FAILED', errorCode: 'ROBOT_OFFLINE' };
   await emit('job-state', detail(), true);
   await expect(progress.locator('.rm-step-status')).toHaveText('Cần xử lý');
-  await expect(progress.locator('.rm-progress-title')).toHaveText('Xử lý hàng hóa');
+  await expect(progress.locator('.rm-progress-title')).toHaveText('Xử lý hàng');
   await expect(progress.locator('.rm-progress-next')).toHaveCount(0);
   // Another server fixture: success remains visible after the active list refresh.
   job = { ...job, rowVersion: 5, status: 'SUCCEEDED', selectedJobStepId: null };
