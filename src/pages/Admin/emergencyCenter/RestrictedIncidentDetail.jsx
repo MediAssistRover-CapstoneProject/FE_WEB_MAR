@@ -125,21 +125,18 @@ export default function RestrictedIncidentDetail({ id, account, catalogs, tick, 
         <Severity value={incident.severity}/>
       </div>
     </header>
+    <RestrictedMedia alert={alert} account={account} catalogs={catalogs} history={past}/>
     {past ? <section className="ec-next-step">
       <span><strong>Kết quả xử lý</strong>{incident.status === 'FALSE_ALARM'
         ? incident.resolutionNote || 'Đã xác nhận báo nhầm.' : finished ? `Đã xử lý cảnh báo tại ${incident.zoneName}.` : 'Cảnh báo đang được xử lý.'}</span>
-      <RestrictedMedia alert={alert} account={account} catalogs={catalogs} history/>
-    </section> : <>
-      <RestrictedMedia alert={alert} account={account} catalogs={catalogs} history={false}/>
-      <section className="ec-next-step">
-        <span><strong>{waiting ? 'Chờ nhân viên tiếp nhận' : 'Đang xử lý'}</strong>{guidance}</span>
-        <div className="ec-step-actions">
-          {actions.includes('false-alarm') && <button className="ec-button ec-false-alarm" onClick={() => open('false-alarm')}>Báo nhầm</button>}
-          {['acknowledge','resolve'].filter(action => actions.includes(action)).map(action =>
-            <button className="ec-button ec-primary" key={action} onClick={() => open(action)}><Check size={17}/>{actionLabels[action]}</button>)}
-        </div>
-      </section>
-    </>}
+    </section> : <section className="ec-next-step">
+      <span><strong>{waiting ? 'Chờ nhân viên tiếp nhận' : 'Đang xử lý'}</strong>{guidance}</span>
+      <div className="ec-step-actions">
+        {actions.includes('false-alarm') && <button className="ec-button ec-false-alarm" onClick={() => open('false-alarm')}>Báo nhầm</button>}
+        {['acknowledge','resolve'].filter(action => actions.includes(action)).map(action =>
+          <button className="ec-button ec-primary" key={action} onClick={() => open(action)}><Check size={17}/>{actionLabels[action]}</button>)}
+      </div>
+    </section>}
     <ReviewDetails incident={incident} account={account} info={info} finished={finished}/>
     {intent && <div className="mw-page"><AlertAction intent={intent} onClose={() => setIntent(null)}
       onFresh={detail.accept} onRefresh={onRefresh} onSaved={save}/></div>}

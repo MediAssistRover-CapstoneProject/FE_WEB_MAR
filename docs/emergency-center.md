@@ -24,7 +24,8 @@ qua màn hình cảnh báo hiện có. Các thao tác đọc lại cảnh báo v
 
 Khi mở chi tiết đang diễn ra, Admin xem video qua quyền quan sát của robot.
 Nếu chưa có phiên, màn hình tạo phiên `MONITOR` theo `robotId`. Giao diện không chụp,
-lưu hay truy vấn ảnh phát hiện cho vùng cấm. Lịch sử chỉ có thông tin xử lý và nút xem bản đồ.
+lưu hay truy vấn ảnh phát hiện cho vùng cấm. Khi mở lịch sử, bản đồ hiện ngay phía trên
+kết quả xử lý. Người xem có thể phóng to bản đồ. Lịch sử không mở camera.
 Vị trí người tại thời điểm phát hiện yêu cầu đúng mã và phiên bản bản đồ.
 Vị trí robot là vị trí hiện tại và chỉ hiển thị khi có tín hiệu mới trên bản đồ tương ứng.
 

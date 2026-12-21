@@ -13,7 +13,7 @@ import MapPresentationCanvas from '../mapStudio/MapPresentationCanvas.jsx';
 import { FallLocationDetails, FallMapPins } from './FallLocations.jsx';
 import './incidentMap.css';
 
-export function IncidentMapFrame({ name, canExpand, children, compact = false, onOpen,
+export function IncidentMapFrame({ name, canExpand, children,
   note = 'Bản đồ thể hiện vị trí ghi nhận tại thời điểm xảy ra sự cố.' }) {
   const dialog = useRef(null);
   const [expanded, setExpanded] = useState(false);
@@ -24,20 +24,15 @@ export function IncidentMapFrame({ name, canExpand, children, compact = false, o
     <h4><MapIcon size={18} aria-hidden="true" />Vị trí ghi nhận</h4>
     <span title={name}>{name}</span>
   </>;
-  return <section className={compact ? 'ec-map-card ec-map-compact' : 'ec-map-card'}>
-    {compact ? <button type="button" className="ec-button" aria-haspopup="dialog"
-      onClick={() => { onOpen?.(); setExpanded(true); }}>
-      <MapIcon size={17} aria-hidden="true" />Vị trí ghi nhận
-    </button> : <>
-      <header className="ec-map-heading">
-        {title}
-        <button type="button" aria-label="Phóng to bản đồ sự cố" title="Phóng to bản đồ sự cố" aria-haspopup="dialog"
-          disabled={!canExpand} onClick={() => setExpanded(true)}>
-          <Maximize2 size={16} aria-hidden="true" />
-        </button>
-      </header>
-      {children}
-    </>}
+  return <section className="ec-map-card">
+    <header className="ec-map-heading">
+      {title}
+      <button type="button" aria-label="Phóng to bản đồ sự cố" title="Phóng to bản đồ sự cố" aria-haspopup="dialog"
+        disabled={!canExpand} onClick={() => setExpanded(true)}>
+        <Maximize2 size={16} aria-hidden="true" />
+      </button>
+    </header>
+    {children}
     {expanded && <dialog className="ec-map-modal" ref={dialog} aria-label="Bản đồ sự cố" onClose={() => setExpanded(false)}>
       <header className="ec-map-heading">
         {title}

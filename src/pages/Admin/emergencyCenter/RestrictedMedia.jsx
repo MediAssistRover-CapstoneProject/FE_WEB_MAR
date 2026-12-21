@@ -121,20 +121,19 @@ function PositionPin({ point, radius, angle, robot = false }) {
 
 function RestrictedLocation({ incident, name, history }) {
   const { zoneId, mapId, robotId, alert } = incident;
-  const [opened, setOpened] = useState(!history);
   const [retry, setRetry] = useState(0);
   const [zone, setZone] = useState(null);
-  const { saved, published, error } = useIncidentMap(opened ? mapId : null, retry);
+  const { saved, published, error } = useIncidentMap(mapId, retry);
   const metadata = saved?.metadata;
   const robot = useLiveRobotPoint(history ? null : robotId, metadata);
   useEffect(() => {
-    if (!opened || !mapId || !zoneId) return;
+    if (!mapId || !zoneId) return;
     const controller = new AbortController();
     callBackend('GET /api/v1/zones/{id}', { path: { id: zoneId } }, { signal: controller.signal })
       .then(value => { if (!controller.signal.aborted) setZone(value); })
       .catch(() => { if (!controller.signal.aborted) setZone(null); });
     return () => controller.abort();
-  }, [opened, mapId, zoneId, retry]);
+  }, [mapId, zoneId, retry]);
 
   const data = alert.dataJson;
   const position = data.person_location;
@@ -152,7 +151,7 @@ function RestrictedLocation({ incident, name, history }) {
     : metadata ? Math.max(metadata.width_px, metadata.height_px) : 0;
   const radius = span / 28;
   const newerZone = Date.parse(zone?.updatedAt) > Date.parse(incident.occurredAt);
-  return <IncidentMapFrame name={name} canExpand={!!saved} compact={history} onOpen={() => setOpened(true)}
+  return <IncidentMapFrame name={name} canExpand={!!saved}
     note={robot && person ? 'Điểm đỏ thể hiện vị trí người lúc phát hiện. Điểm xanh là vị trí hiện tại của robot.' : null}>
     <div className="ec-map-preview ec-zone-map">
       <IncidentMapCanvas saved={saved} published={published} view={view} mapId={mapId} error={error}

@@ -1,8 +1,4 @@
-.ec-map-card.ec-map-compact {
-  border: 0;
-  padding: 0;
-  background: transparent;
-}
+.ec-zone-detail > .ec-map-card { --ec-media-height: clamp(185px, 46cqw, 330px); }
 .ec-media-grid.ec-zone-media { --ec-media-height: clamp(158px, calc(28.125cqw - 18px), 350px); }
 .ec-zone-camera .rc-video {
   aspect-ratio: auto;
