@@ -3,6 +3,8 @@ const INFLATION_RADIUS_M = .45;
 const COST_SCALING_PER_M = 3;
 const DEFAULT_FREE_THRESHOLD = .196;
 const SMOOTHING_TOLERANCE_M = .12;
+const MAX_BEND_LOOKBACK = 8;
+const MAX_PIVOT_SAMPLES = 16;
 
 const MOVES = [
   [1, 0, 1], [0, 1, 1], [-1, 0, 1], [0, -1, 1],
@@ -179,12 +181,8 @@ function clearShortcut(start, end, width, weights, maxWeight) {
 
 function smoothPath(cells, width, weights, resolution) {
   const toleranceSquared = (SMOOTHING_TOLERANCE_M / resolution) ** 2;
-  const keep = new Uint8Array(cells.length);
-  keep[0] = keep[cells.length - 1] = 1;
-  const spans = [[0, cells.length - 1]];
-  while (spans.length) {
-    const [first, last] = spans.pop();
-    if (last - first <= 1) continue;
+  function requiredBend(first, last) {
+    if (last - first <= 1) return null;
     const start = cells[first], end = cells[last];
     const x = start % width, y = Math.floor(start / width);
     const dx = end % width - x, dy = Math.floor(end / width) - y;
@@ -201,11 +199,40 @@ function smoothPath(cells, width, weights, resolution) {
     // Allow longer shortcuts in open space. Close to walls, keep the bend and
     // clearance preference unless the shortcut is within the smoothing tolerance.
     const limit = maxDeviation <= toleranceSquared ? maxWeight + .03 : 1.08;
-    if (weights[start] <= limit && clearShortcut(start, end, width, weights, limit)) continue;
-    keep[split] = 1;
-    spans.push([first, split], [split, last]);
+    return weights[start] <= limit && clearShortcut(start, end, width, weights, limit) ? null : split;
   }
-  return cells.filter((_, index) => keep[index]);
+
+  // A straight corridor can straddle several splits. Join across them only
+  // when the same deviation, clearance and corner checks pass on the raw path.
+  const bends = [0];
+  function appendBend(last) {
+    let anchor = Math.max(0, bends.length - MAX_BEND_LOOKBACK);
+    while (anchor < bends.length - 1 && requiredBend(bends[anchor], last) !== null) anchor++;
+    bends.length = anchor + 1;
+
+    // A short zigzag at a turn may need one bend instead of two. Only try
+    // points on the original path and bound the work for long corridors.
+    if (bends.length >= 3) {
+      const first = bends.at(-3);
+      const step = Math.ceil((last - first) / MAX_PIVOT_SAMPLES);
+      for (let mid = first + step; mid < last; mid += step) {
+        if (requiredBend(first, mid) === null && requiredBend(mid, last) === null) {
+          bends.splice(-2, 2, mid);
+          break;
+        }
+      }
+    }
+    bends.push(last);
+  }
+
+  const pending = [cells.length - 1];
+  while (pending.length) {
+    const last = pending.pop();
+    const split = requiredBend(bends.at(-1), last);
+    if (split === null) appendBend(last);
+    else pending.push(last, split);
+  }
+  return bends.map(index => cells[index]);
 }
 
 function worldPath(start, goal, previous, width, weights, resolution, toWorld, from, to) {

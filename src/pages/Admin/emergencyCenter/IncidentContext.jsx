@@ -111,7 +111,11 @@ export function IncidentMap({ incident, info, floorName }) {
     <text textAnchor="middle" dominantBaseline="central" fill="white" fontSize={radius * 1.35} fontWeight="800">{ongoing ? '!' : '✓'}</text>
   </g>;
   const overlays = <>
-    {routeVisible && <polyline className="ec-response-route" points={routePoints.map(p => `${p.x},${p.y}`).join(' ')} fill="none" stroke="#2864ed" strokeWidth={3} vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round"><title>Đường đi bộ hỗ trợ từ phòng trực</title></polyline>}
+    {routeVisible && <polyline className="ec-response-route" points={routePoints.map(p => `${p.x},${p.y}`).join(' ')}
+      fill="none" stroke="#2864ed" strokeWidth={3} strokeDasharray={fall ? '6 7' : undefined}
+      vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round">
+      <title>Đường đi bộ hỗ trợ từ phòng trực</title>
+    </polyline>}
     {target && !point && !observation && <g transform={`translate(${target.x} ${target.y})`}><circle r={radius} fill="#2864ed" stroke="white" strokeWidth={radius / 4} /><title>Điểm hỗ trợ do máy chủ ghi nhận</title></g>}
     {marker}
   </>;

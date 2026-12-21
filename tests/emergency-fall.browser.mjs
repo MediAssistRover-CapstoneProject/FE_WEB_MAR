@@ -303,8 +303,13 @@ try {
   await dialog.getByRole('button', { name: 'Xác nhận', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
   await expect(f.page.getByRole('button', { name: 'Xác nhận xử lý xong', exact: true })).toBeVisible();
-  await expect(f.page.locator('.ec-response-route')).toHaveCount(1);
+  const route = map.locator('.ec-response-route');
+  await expect(route).toHaveCSS('stroke-dasharray', '6px, 7px');
   await checkFallDetails(map);
+  await expandMap.click();
+  await expect(expandedMap.locator('.ec-response-route')).toHaveCSS('stroke-dasharray', '6px, 7px');
+  await f.page.keyboard.press('Escape');
+  await expect(expandedMap).toBeHidden();
   assert.equal(f.reads.some(r => r.endsWith(`/${id(2)}/response-route`)), true);
   await f.page.getByRole('button', { name: 'Xác nhận xử lý xong', exact: true }).click();
   await (await submitDialog(f.page, 'Đã kiểm tra trực tiếp và hoàn thành hỗ trợ người cần trợ giúp.')).waitFor({ state: 'hidden' });

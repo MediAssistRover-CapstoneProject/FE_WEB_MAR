@@ -80,6 +80,19 @@ test('open space uses one straight segment instead of stair steps from the searc
   assert.deepEqual(planPatrolPaths(image, map, {}, stops, []), [stops]);
 });
 
+test('a narrow diagonal corridor keeps a straight run between the entry and exit turns', () => {
+  const rows = Array.from({ length: 32 }, (_, y) =>
+    Array.from({ length: 32 }, (_, x) => Math.abs(y - 8 - x / 2) <= 4 ? '.' : '#').join(''));
+  const { image, map } = scan(rows, .05);
+  const stops = [[.275, 1.025], [1.375, .475]];
+  const [path] = planPatrolPaths(image, map, {}, stops, []);
+  assert.deepEqual([path[0], path.at(-1)], stops);
+  assert.ok(path.length <= 4, 'no extra zigzags along the corridor');
+  for (const [x, y] of path) {
+    assert.ok(Math.abs(y + x / 2 - 1.1875) <= .05, 'stay within one cell of the centre line');
+  }
+});
+
 test('straightening cannot graze the corner of an occupied cell', () => {
   const { image, map } = scan(['.....', '..#..', '.....', '.....', '.....']);
   const stops = [[.5, 4.5], [4.5, .5]];
