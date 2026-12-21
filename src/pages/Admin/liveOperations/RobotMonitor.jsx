@@ -189,7 +189,7 @@ function MonitorWorkspace({ robotId, snapshot, livePose, job, endpoints, charger
   const zoneStatus = cameraZoneStatus({
     auto, robotId, snapshot, meta, view, mapError: catalogError || error, currentZones, now: clientNow,
   });
-  const zoneSource = { zones: groundZones, pose: zoneStatus ? null : pose, status: zoneStatus };
+  const zoneSource = zoneStatus ? null : { zones: groundZones, pose };
   const displayPose = view.pose;
   const position = pose && imagePoint(pose, meta);
   const displayPosition = displayPose && imagePoint(displayPose, meta);

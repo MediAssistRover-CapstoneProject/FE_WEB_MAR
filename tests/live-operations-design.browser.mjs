@@ -109,8 +109,17 @@ async function checkCameraZones() {
   const keepOut = projected('KEEP_OUT'), speed = projected('SPEED');
   const checkbox = name => card.getByRole('checkbox', { name, exact: true });
   const button = name => card.getByRole('button', { name, exact: true });
-  const height = card.getByLabel('Độ cao (cm)', { exact: true });
-  const saved = () => cameraPage.evaluate(key => JSON.parse(localStorage.getItem(key)), 'mar.cameraZones.v1.' + robotId);
+  const calibrationKey = 'mar.cameraZones.v1.' + robotId;
+  const saved = () => cameraPage.evaluate(key => JSON.parse(localStorage.getItem(key)), calibrationKey);
+  const checkCameraControls = async () => {
+    await expect(card.locator('.rc-zones, .rc-calibration')).toHaveCount(0);
+    await expect(card).not.toContainText('Vùng trên sàn');
+    await expect(card).not.toContainText('Đang chờ hình ảnh trực tiếp.');
+    await expect(button('Hiệu chỉnh')).toHaveCount(0);
+    for (const name of ['Vùng cấm', 'Giới hạn tốc độ', 'Không dừng']) await expect(checkbox(name)).toHaveCount(0);
+    for (const name of ['Kết nối lại', 'Ngừng xem']) await expect(button(name)).toBeVisible();
+    for (const name of ['Khung nhận diện người', 'Khớp và đường nối']) await expect(checkbox(name)).toBeVisible();
+  };
   const refresh = () => cameraPage.getByRole('button', { name: 'Làm mới', exact: true }).click();
   // The far edge is 1.2 m ahead. Measure it against the contained 4:3 picture, excluding black bars.
   const checkProjection = async heightM => {
@@ -129,7 +138,7 @@ async function checkCameraZones() {
     await checkProjection(.18);
     await expect(speed).toBeVisible();
     await expect(projected('NO_STOP')).toHaveCount(0);
-    for (const name of ['Vùng cấm', 'Giới hạn tốc độ', 'Không dừng']) await expect(checkbox(name)).toBeChecked();
+    await checkCameraControls();
     await cameraPage.screenshot({ path: `${output}/zones-desktop.png`, fullPage: true });
     await card.screenshot({ path: `${output}/zones-camera.png` });
 
@@ -152,36 +161,22 @@ async function checkCameraZones() {
     await checkProjection(.18);
 
     const ai = checkbox('Khung nhận diện người');
-    await checkbox('Vùng cấm').uncheck();
-    await expect(keepOut).toHaveCount(0);
-    await expect(speed).toBeVisible();
     await expect(ai).toBeChecked();
     await ai.uncheck();
-    await checkbox('Vùng cấm').check();
     await expect(keepOut).toBeVisible();
+    await expect(speed).toBeVisible();
     await expect(card.locator('.rc-ai-overlay')).toBeHidden();
     await ai.check();
 
-    await button('Hiệu chỉnh').click();
-    await expect(height).toHaveValue('18');
-    const initial = await saved();
-    await height.fill('30');
-    await checkProjection(.30);
-    assert.deepEqual(await saved(), initial, 'preview does not persist calibration');
-    await card.screenshot({ path: `${output}/zones-calibration.png` });
-    await button('Hủy').click();
-    await checkProjection(.18);
-    await button('Hiệu chỉnh').click();
-    await height.fill('30');
-    await button('Lưu hiệu chỉnh').click();
-    await expect.poll(async () => (await saved())?.heightCm).toBe(30);
+    // Existing robot-specific calibration remains readable without an editor.
+    assert.equal(await saved(), null);
+    const previous = { heightCm: 30, hfovDeg: 70, pitchDeg: 0, yawDeg: 0, forwardCm: 0, rightCm: 0 };
+    await cameraPage.evaluate(({ key, value }) => localStorage.setItem(key, JSON.stringify(value)),
+      { key: calibrationKey, value: previous });
     await cameraPage.reload();
     await expect(keepOut).toBeVisible();
-    await button('Hiệu chỉnh').click();
-    await expect(height).toHaveValue('30');
-    await button('Mặc định').click();
-    await checkProjection(.18);
-    await button('Hủy').click();
+    await checkProjection(.30);
+    assert.deepEqual(await saved(), previous);
 
     await button('Phóng lớn camera').click();
     await expect(cameraPage.locator('.rc-camera-card:fullscreen')).toBeVisible();
@@ -191,11 +186,9 @@ async function checkCameraZones() {
     await cameraPage.setViewportSize({ width: 390, height: 844 });
     await checkProjection(.30);
     await card.screenshot({ path: `${output}/zones-mobile.png` });
-    await button('Hiệu chỉnh').click();
-    await expect(height).toBeVisible();
+    await checkCameraControls();
     assert.ok(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1),
-      'camera and calibration fit a 390px viewport');
-    await button('Hủy').click();
+      'camera and controls fit a 390px viewport');
 
     // The stream stays live even if the pose becomes unusable.
     for (const invalid of [{ fresh: false, capturedAt: new Date(Date.now() - 60000).toISOString() }, { mapId: id(41) }]) {
@@ -209,7 +202,7 @@ async function checkCameraZones() {
     }
     assert.deepEqual(writes, []);
     assert.deepEqual(errors, []);
-    console.log('PASS: Live Operations camera projects only visible, matching map zones, supports independent AI controls and local calibration, and clears stale or mismatched projections.');
+    console.log('PASS: camera has no floor controls, respects saved calibration, retains AI and playback controls and clears stale or mismatched projections.');
   } catch (error) {
     await cameraPage.screenshot({ path: `${output}/zones-failed.png`, fullPage: true }).catch(() => {});
     throw error;

@@ -7,7 +7,6 @@ import './robotCamera.css';
 
 export default function RobotCamera({ robotId, variant = 'monitor', fallback = null, placeholderIcon = null, zoneSource = null, children }) {
   const container = useRef(null), video = useRef(null), canvas = useRef(null), lease = useRef(null);
-  const [zoneLayer, setZoneLayer] = useState(null);
   const [paused, setPaused] = useState(false), [playing, setPlaying] = useState(false), [stale, setStale] = useState(false), [playBlocked, setPlayBlocked] = useState(false);
   const [overlayEnabled, setOverlayEnabled] = useState(true);
   const [jointsEnabled, setJointsEnabled] = useState(variant !== 'inline');
@@ -79,7 +78,7 @@ export default function RobotCamera({ robotId, variant = 'monitor', fallback = n
     : current.phase === 'live' && !playing ? 'Đang chờ khung hình đầu tiên từ camera…' : current.message;
   const viewport = <div className="rc-video">
     <video ref={video} autoPlay muted playsInline aria-label="Camera trực tiếp của robot" hidden={!current.track || paused || showFallback} />
-    {zoneSource && <div ref={setZoneLayer} className="rc-zone-layer" aria-hidden="true" />}
+    {live && zoneSource && <CameraZones key={robotId} robotId={robotId} source={zoneSource} video={video} />}
     <canvas ref={canvas} className="rc-ai-overlay" aria-hidden="true" hidden={!live || !overlayEnabled} />
     {showFallback ? <div className="rc-fallback">{fallback}</div> : !live && <div className="rc-placeholder" role="status">
       <span aria-hidden="true">{placeholderIcon || '▣'}</span><p>{message}</p>
@@ -99,8 +98,6 @@ export default function RobotCamera({ robotId, variant = 'monitor', fallback = n
       </div>
       <small>{overlayStatus}</small>
     </div>}
-    {robotId && authorized && !paused && zoneSource && zoneLayer &&
-      <CameraZones key={robotId} robotId={robotId} source={zoneSource} live={live} video={video} layer={zoneLayer} />}
     <footer><small>{live ? 'Camera từ robot đang chọn' : message}</small><div>{robotId && authorized && <><button type="button" disabled={current.phase === 'connecting' && !paused} onClick={() => { if (paused) setPaused(false); else lease.current?.retry(); }}>{paused ? 'Mở camera' : 'Kết nối lại'}</button>{!paused && <button type="button" onClick={() => setPaused(true)}>Ngừng xem</button>}</>}</div></footer>
   </section>;
 }
