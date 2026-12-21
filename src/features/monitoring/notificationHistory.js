@@ -1,6 +1,6 @@
 import { INCIDENT_ROOT } from '../operations/emergencyApi.js';
 import { INCIDENT_STATUSES, incidentSource } from '../operations/emergencyCenter.js';
-import { alertStates, notificationLabels } from './monitoringModel.js';
+import { alertStates, isRestrictedAlert, notificationLabels } from './monitoringModel.js';
 
 export const notificationEndpoints = { incident: `GET ${INCIDENT_ROOT}`, alert: 'GET /api/v1/alerts' };
 const timeField = { incident: 'occurredAt', alert: 'createdAt' };
@@ -16,9 +16,13 @@ export function notificationEntry(kind, row) {
   }
   // The emergency flow also registers a companion SOS alert for the same incident.
   if (!row?.alertId || (row.incidentId && row.notificationType === 'SOS' && !row.jobStepId)) return null;
+  const restricted = isRestrictedAlert(row);
   return {
-    id: row.alertId, kind, time: row.createdAt, title: notificationLabels[row.notificationType] || 'Thông báo hệ thống',
-    message: row.message, status: alertStates[row.status], severity: row.severity,
+    id: row.alertId, kind, time: row.createdAt,
+    title: restricted ? incidentSource({ incidentType: row.notificationType }) : notificationLabels[row.notificationType] || 'Thông báo hệ thống',
+    restrictedStatus: restricted ? row.status || 'ALL' : null,
+    message: row.message, severity: row.severity,
+    status: restricted && row.dataJson.review_outcome === 'FALSE_ALARM' ? 'Báo nhầm' : alertStates[row.status],
   };
 }
 

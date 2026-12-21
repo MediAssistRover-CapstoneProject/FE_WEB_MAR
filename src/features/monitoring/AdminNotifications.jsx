@@ -1,10 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useSyncExternalStore } from 'react';
 import { readCatalog } from '../../shared/api/contractRequest.js';
 import { getSession } from '../../shared/session/session.js';
+import { isRestrictedAlert } from './monitoringModel.js';
 import { notificationEndpoints, notificationEntry, notificationKey } from './notificationHistory.js';
 import { useMonitoringData } from './useMonitoringData.js';
 
-const AdminNotifications = createContext({ unreadIncidents: [], unreadAlerts: [], unreadLoading: false, unreadError: '', refreshUnread: null, markRead: null, markAllRead: null });
+const AdminNotifications = createContext({
+  unreadIncidents: [], unreadAlerts: [], unreadLoading: false, unreadError: '',
+  openRestrictedCount: null, restrictedCountUnavailable: true,
+  refreshUnread: null, markRead: null, markAllRead: null,
+});
 
 function loadOpenRecords(key, { query }, { signal }) {
   return readCatalog(key, { query, signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) });
@@ -87,14 +92,23 @@ function AdminNotificationFeed({ accountId, children }) {
       const key = `${prefix}${kind}:${id}`;
       return readKeys.has(key) || wasRead(key);
     };
-    return {
-      unreadIncidents: unreadEntries('incident', incidents, isRead),
-      unreadAlerts: unreadEntries('alert', alerts, isRead),
-    };
+    // Routed detections use the emergency queue but retain the alert read key across both screens.
+    const unreadIncidents = unreadEntries('incident', incidents, isRead);
+    const unreadAlerts = [];
+    for (const entry of unreadEntries('alert', alerts, isRead)) {
+      if (entry.restrictedStatus) unreadIncidents.push(entry);
+      else unreadAlerts.push(entry);
+    }
+    return { unreadIncidents, unreadAlerts };
   }, [incidents, alerts, prefix, readKeys]);
 
+  const openRestrictedCount = useMemo(() => alerts && new Set(alerts
+    .filter(row => row?.alertId && row.status === 'OPEN' && isRestrictedAlert(row))
+    .map(row => row.alertId)).size, [alerts]);
   const value = {
     ...unread,
+    openRestrictedCount: alertFeed.stale ? null : openRestrictedCount,
+    restrictedCountUnavailable: !!alertFeed.error,
     unreadLoading: [incidentFeed, alertFeed].some(feed => feed.loading || (!feed.value && !feed.error)),
     unreadError: incidentFeed.error || alertFeed.error,
     refreshUnread: () => { incidentFeed.refresh(); alertFeed.refresh(); },

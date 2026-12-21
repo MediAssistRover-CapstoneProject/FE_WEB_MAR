@@ -1,0 +1,58 @@
+.ec-map-card.ec-map-compact {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.ec-media-grid.ec-zone-media { --ec-media-height: clamp(158px, calc(28.125cqw - 18px), 350px); }
+.ec-zone-camera .rc-video {
+  aspect-ratio: auto;
+  width: 100%;
+  height: var(--ec-media-height);
+  border-radius: 7px;
+}
+.ec-zone-camera .rc-placeholder, .ec-zone-camera .ec-camera-placeholder {
+  padding: 12px;
+  font-size: 13px;
+  gap: 7px;
+  background: #122840;
+}
+.ec-zone-camera .rc-placeholder p { max-width: 280px; line-height: 1.5; }
+.ec-zone-camera .rc-placeholder > span { font-size: 0; color: #a3bfdc; }
+.ec-zone-camera .ec-camera-robot { background: #071d37cc; }
+.ec-zone-camera .ec-camera-robot i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #48deae;
+  margin-right: 6px;
+}
+.ec-zone-camera footer, .ec-zone-camera .ec-text-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.ec-zone-camera footer { min-height: 44px; color: var(--ec-muted); }
+.ec-zone-camera footer span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ec-zone-camera .ec-text-button { margin-left: auto; flex: none; min-height: 36px; }
+.ec-zone-camera:has(dialog[open]) footer { margin-top: var(--ec-media-height); }
+.ec-zone-camera .ec-map-modal .rc-video { height: min(72dvh, 860px); margin-bottom: 14px; }
+.ec-zone-map { background: #f4f8fd; }
+.ec-map-legend.ec-zone-legend { justify-content: center; text-align: center; gap: 4px 14px; }
+.ec-zone-legend .ec-robot-key i { border-radius: 3px; }
+.ec-zone-legend .ec-zone-key i {
+  border: 1px dashed #f7790a;
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+  background: #ffedd8;
+}
+@container incident (max-width: 600px) {
+  .ec-media-grid.ec-zone-media { --ec-media-height: clamp(150px, calc(56.25cqw - 12px), 300px); }
+}
+@container incident (max-width: 310px) {
+  .ec-zone-media .ec-map-heading { gap: 4px; }
+  .ec-zone-media .ec-map-heading > span { font-size: 11px; }
+  .ec-zone-media .ec-map-legend { font-size: 11px; gap: 4px 8px; }
+}

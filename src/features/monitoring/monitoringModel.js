@@ -8,10 +8,12 @@ const batteryLabels = {
 };
 export const batteryAlertTypes = Object.keys(batteryLabels);
 export const restrictedAlertType = 'PATROL_RESTRICTED_INTRUSION';
+// Workflow notices can reuse this type without a routed detection to review.
+export const isRestrictedAlert = alert => alert?.notificationType === restrictedAlertType && !!alert.dataJson?.detection_event_id;
 export function restrictedAlertsUrl(status = 'OPEN', alertId) {
   const params = new URLSearchParams({ type: restrictedAlertType, status });
   if (alertId) params.set('alertId', alertId);
-  return `/admin/alerts?${params}`;
+  return `/admin/emergency-center?${params}`;
 }
 export const notificationLabels = { DELIVERY_ARRIVED: 'Robot đã đến điểm giao', WORKFLOW_FAILURE: 'Công việc cần xử lý lỗi', SOS: 'Yêu cầu SOS', SOS_UNASSIGNED: 'SOS chưa có người phụ trách', [restrictedAlertType]: 'Xâm nhập khu vực hạn chế', ...batteryLabels, ROBOT_OFFLINE: 'Robot mất kết nối' };
 export const detectionLabels = { SUSPECTED_FALL: 'Nghi ngờ té ngã', RESTRICTED_INTRUSION: 'Đi vào vùng hạn chế', SOS_SIGNAL: 'Tín hiệu SOS', OTHER: 'Sự kiện khác' };
@@ -51,7 +53,7 @@ export function availableAlertActions(alert, session, incident = null, now = Dat
   const account = session?.account;
   if (!alert || alert.archivedAt || session?.mode === 'demo' || !session?.tokens?.accessToken || !account?.accountId || !['ADMIN', 'STAFF'].includes(account.role) || alert.notificationType === 'WORKFLOW_FAILURE') return [];
   const actions = [], mine = alert.recipients?.find(item => item.accountId === account.accountId);
-  if (alert.notificationType === restrictedAlertType && alert.dataJson?.detection_event_id) {
+  if (isRestrictedAlert(alert)) {
     if (account.role === 'STAFF' && !mine) return [];
     if (alert.status === 'RESOLVED') return ['close'];
     if (alert.status === 'ACKNOWLEDGED') return ['resolve', 'false-alarm'];

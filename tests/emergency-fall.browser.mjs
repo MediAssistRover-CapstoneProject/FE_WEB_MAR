@@ -1,30 +1,13 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
+import { sdk } from './fixtures/emergencyCamera.mjs';
 
 const base = process.env.TEST_BASE_URL || 'http://127.0.0.1:5199';
 const output = '.workstation-build/emergency-fall'; await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXECUTABLE || 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
 const id = n => `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`;
 const snapshotPath = n => `/api/v1/emergency-incidents/${id(n)}/snapshot`;
-const sdk = `
-export const RoomEvent=Object.fromEntries(['TrackSubscribed','TrackUnsubscribed','TrackMuted','TrackUnmuted','Reconnecting','Reconnected','Disconnected'].map(x=>[x,x]));
-export const Track={Kind:{Video:'video',Audio:'audio'},Source:{Camera:'camera'}};
-export const DisconnectReason={DUPLICATE_IDENTITY:2};
-export class Room {
- constructor(){this.events=new Map();window.fakeRooms.push(this);this.localParticipant={setMicrophoneEnabled:async value=>{window.microphoneChanges.push(value);}};}
- on(event,handler){this.events.set(event,handler);return this;}
- emit(event,...args){this.events.get(event)?.(...args);}
- removeAllListeners(){this.events.clear();}
- async connect(url,token){
-  const canvas=document.createElement('canvas');canvas.width=640;canvas.height=360;const c=canvas.getContext('2d');let frame=0;
-  this.draw=()=>{c.fillStyle='#18334c';c.fillRect(0,0,640,360);c.fillStyle='#d4e3ee';c.font='23px Arial';c.fillText('CAMERA KIEM THU - KHONG PHAI ROBOT THAT',25,160);c.font='15px Arial';c.fillText('Video frame '+(++frame),25,195);};
-  this.draw();this.animation=setInterval(this.draw,70);this.stream=canvas.captureStream(15);
-  this.track={kind:'video',sid:'video',isMuted:false,attach:element=>{element.srcObject=this.stream;},detach:element=>{element.srcObject=null;}};
-  this.emit('TrackSubscribed',this.track,{source:'camera'},{identity:'robot-'+token.slice('fixture-'.length)});
- }
- async disconnect(){clearInterval(this.animation);this.stream?.getTracks().forEach(t=>t.stop());}
-}`;
 
 async function fixture(role = 'ADMIN', actorId = id(50)) {
   const account = { accountId: actorId, role, fullName: role === 'ADMIN' ? 'Quản trị viên kiểm thử' : 'Nhân viên trực kiểm thử' };
@@ -197,7 +180,7 @@ async function checkSnapshotLayout(page, history) {
 try {
   const f = await fixture(); await f.open();
   await expect(f.page.locator('.ec-detail-header h3')).toHaveText('AI nghi té ngã');
-  await expect(f.page.locator('.ec-source-tabs')).toContainText('SOS bấm nút');
+  await expect(f.page.locator('.ec-source-tabs').getByRole('button', { name: 'SOS bấm nút' })).toHaveText('SOS');
   await expect(f.page.locator('.ec-observation-marker')).toHaveCount(1);
   const map = f.page.locator('.ec-map-card');
   await expect(map.locator('.ec-sos-marker')).toBeVisible();

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { navigationGroups, navigationGroupLabels, screenTitles } from '../router/navigation.js';
 import { getSession } from '../../shared/session/session.js';
 import { useAdminNotifications } from '../../features/monitoring/AdminNotifications.jsx';
-import { pathForScreen } from '../router/screenRoutes.js';
+import { notificationDetailPath, pathForScreen } from '../router/screenRoutes.js';
 import BrandMark from '../../shared/ui/BrandMark.jsx';
 import { logoutSession } from '../../features/auth/logoutSession.js';
 import { injectStyles } from '../../shared/ui/injectStyles.js';
@@ -66,8 +66,9 @@ export default function AdminSidebar({ active }) {
     setMobileOpen(false);
     const notification = notifications[item];
     const path = pathForScreen(item);
-    const nextId = notification?.entries[0]?.id;
-    navigate(nextId ? `${path}?${new URLSearchParams({ [notification.param]: nextId })}` : path);
+    const next = notification?.entries[0];
+    if (next?.restrictedStatus) return navigate(notificationDetailPath(next));
+    navigate(next ? `${path}?${new URLSearchParams({ [notification.param]: next.id })}` : path);
   };
 
   async function handleLogout() {

@@ -1,15 +1,34 @@
-# Trung tâm khẩn cấp: SOS và AI nghi té ngã
+# Trung tâm khẩn cấp
 
 Trang `/admin/emergency-center` sử dụng API backend, không tự tạo sự kiện phát hiện.
-Hai nguồn dùng chung danh sách, bộ lọc, lịch sử, bằng chứng và tiến trình:
+Admin có thể lọc danh sách đang diễn ra và lịch sử theo ba nguồn.
 
 - `SOS`: người dùng bấm nút SOS; Admin giữ chế độ giám sát, Staff được phân công xử lý.
 - `AI_SUSPECTED_FALL`: robot báo nghi té ngã; Admin hoặc Staff được phân công xác minh.
+- `PATROL_RESTRICTED_INTRUSION` ghi nhận người vào vùng cấm khi robot tuần tra.
 
 `SUSPECTED_FALL` là mã sự kiện phát hiện; các bản ghi cũ dùng mã này vẫn được
 nhận diện khi hiển thị. Bộ lọc lịch sử gửi mã loại sự cố hiện tại `AI_SUSPECTED_FALL`.
 
-## API theo nghiệp vụ
+## Cảnh báo vùng cấm trên Admin
+
+Trang đọc `GET /api/v1/alerts` theo loại và chỉ nhận cảnh báo có `dataJson.detection_event_id`.
+Đường dẫn từ chuông thông báo và tuần tra dùng `alertId`. Tài khoản Staff tiếp tục xử lý
+qua màn hình cảnh báo hiện có. Các thao tác đọc lại cảnh báo và kiểm tra quyền trước khi gửi.
+
+| Thao tác | API | Kết quả |
+| --- | --- | --- |
+| Tiếp nhận | `POST /api/v1/alerts/{id}/acknowledge` | `ACKNOWLEDGED`, hiển thị Đang xử lý |
+| Xử lý xong | `POST /api/v1/alerts/{id}/resolve` | `RESOLVED`, chuyển vào lịch sử |
+| Báo nhầm | `POST /api/v1/alerts/{id}/false-alarm` với `reason` từ 5 đến 500 ký tự | `RESOLVED` với `review_outcome=FALSE_ALARM` |
+
+Khi mở chi tiết đang diễn ra, Admin xem video qua quyền quan sát của robot.
+Nếu chưa có phiên, màn hình tạo phiên `MONITOR` theo `robotId`. Giao diện không chụp,
+lưu hay truy vấn ảnh phát hiện cho vùng cấm. Lịch sử chỉ có thông tin xử lý và nút xem bản đồ.
+Vị trí người tại thời điểm phát hiện yêu cầu đúng mã và phiên bản bản đồ.
+Vị trí robot là vị trí hiện tại và chỉ hiển thị khi có tín hiệu mới trên bản đồ tương ứng.
+
+## API cho SOS và té ngã
 
 | Nghiệp vụ | API |
 | --- | --- |
@@ -30,7 +49,7 @@ Frontend đọc lại chi tiết trước khi gửi thao tác, kiểm tra ID, lo
 robot, người phụ trách, trạng thái và phiên bản bản ghi. Chỉ hiển thị thành công
 khi phản hồi đúng ID và trạng thái đích. Ghi chú kết quả hoặc lý do báo nhầm là bắt buộc.
 
-## Camera theo sự cố
+## Camera cho SOS và té ngã
 
 Chỉ mở khi người dùng bấm nút. Kiểm tra `GET /api/v1/media/configuration`, tìm
 phiên bằng `GET /api/v1/media-sessions`, tái sử dụng đúng robot và sự cố.

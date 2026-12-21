@@ -26,10 +26,11 @@ const unassigned = restrictedAlert(10, 'Lối vào phòng thuốc', null);
 const assigned = restrictedAlert(11, 'Hành lang phòng xét nghiệm', staff.accountId);
 const other = restrictedAlert(12, 'Kho dụng cụ vô trùng', id(3));
 const unrelated = { ...restrictedAlert(13, 'Robot cần sạc', null), notificationType: 'LOW_BATTERY', dataJson: {} };
+const generic = { ...restrictedAlert(14, 'Thông báo quy trình', null), dataJson: {} };
 const earlierReviews = Array.from({ length: 21 }, (_, i) => ({
   ...restrictedAlert(30 + i, `Kiểm tra ca trước số ${i + 1}`, staff.accountId), status: 'RESOLVED',
 }));
-const alerts = [unassigned, assigned, other, unrelated, ...earlierReviews];
+const alerts = [unassigned, assigned, other, unrelated, generic, ...earlierReviews];
 const output = '.workstation-build/restricted-alerts';
 const reads = [], writes = [], unexpected = [], errors = [];
 let failOverview = false;
@@ -62,7 +63,7 @@ async function openAs(account) {
       reads.push({ role: account.role, path, query });
       if (path === '/api/v1/auth/me') return reply(account);
       if (path === '/api/v1/alerts') {
-        if (failRestrictedCount && query.type === type && query.size === '1') return reply({ message: 'Bộ đếm tạm gián đoạn' }, 503);
+        if (failRestrictedCount && query.status === 'OPEN' && query.size === '100') return reply({ message: 'Bộ đếm tạm gián đoạn' }, 503);
         return paged(alerts.filter(row => inScope(row) &&
           (!query.type || query.type === row.notificationType) && (!query.status || query.status === row.status) &&
           (!query.severity || query.severity === row.severity)));
@@ -71,7 +72,7 @@ async function openAs(account) {
       if (path === '/api/v1/admin/reports/overview' && account.role === 'ADMIN') return failOverview
         ? reply({ message: 'Báo cáo tạm gián đoạn' }, 503)
         : reply({ succeededJobs: 50, jobCompletionRatePercent: 92, openAlerts: 37, activeEmergencyIncidents: 1 });
-      if (path === '/api/v1/emergency-incidents' && account.role === 'ADMIN' && query.status === 'OPEN') return paged([]);
+      if (account.role === 'ADMIN' && ['/api/v1/emergency-incidents', '/api/v1/admin/staff', '/api/v1/maps', '/api/v1/floors', '/api/v1/endpoints'].includes(path)) return paged([]);
       if (path === '/api/v1/staff/notifications/events' && account.role === 'STAFF') return reply({ message: 'SSE tạm gián đoạn' }, 503);
       if (['/api/v1/jobs', '/api/v1/robots'].includes(path)) return paged([]);
     } else if (request.method() === 'POST' && alert && inScope(alert)) {
@@ -103,7 +104,7 @@ const confirm = async page => {
   await dialog.getByRole('button', { name: 'Xác nhận', exact: true }).click();
   await expect(dialog).toHaveCount(0);
 };
-const filteredQuery = { type, status: 'OPEN', page: '0', size: '1' };
+const openAlertsQuery = { status: 'OPEN', page: '0', size: '100' };
 const root = '/api/v1/alerts';
 
 try {
@@ -117,15 +118,39 @@ try {
   await page.reload();
   await expect(card(page)).toContainText('3');
   await expect(page.getByRole('alert')).toContainText('Báo cáo tạm gián đoạn');
-  const countQuery = reads.find(row => row.path === root && row.query.type === type)?.query;
-  assert.deepEqual(countQuery, filteredQuery, 'The badge counts all matching OPEN alerts independently of general dashboard data');
+  const countQuery = reads.find(row => row.path === root && row.query.status === 'OPEN')?.query;
+  assert.deepEqual(countQuery, openAlertsQuery, 'The badge uses all OPEN pages independently of general dashboard data');
   failOverview = false;
   await page.reload();
   await expect(card(page)).toContainText('3');
   await page.screenshot({ path: `${output}/dashboard.png` });
+  const queuePath = `/admin/emergency-center?type=${type}&status=OPEN`;
+  await expect(card(page)).toHaveAttribute('href', queuePath);
+  const menu = name => page.locator('.mediassist-sidebar nav').getByRole('button', { name, exact: true });
+  await expect(menu('Vận hành')).toHaveAccessibleDescription('3 sự cố khẩn cấp chưa đọc');
+  await expect(menu('Giám sát')).toHaveAccessibleDescription('2 thông báo chưa đọc');
+  await page.locator('#overview-history').getByRole('button', { name: 'Cảnh báo' }).click();
+  const recent = page.locator('#overview-history');
+  await expect(recent.getByRole('link', { name: assigned.message })).toHaveAttribute('href', `${queuePath}&alertId=${assigned.alertId}`);
+  await expect(recent.getByRole('link', { name: generic.message })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Thông báo', exact: true }).click();
+  const preview = page.getByRole('region', { name: 'Thông báo gần đây' });
+  await preview.getByRole('button').filter({ hasText: assigned.message }).click();
+  await expect(preview.getByRole('link', { name: 'Mở sự cố' })).toHaveAttribute('href', `${queuePath}&alertId=${assigned.alertId}`);
+  await expect(menu('Vận hành')).toHaveAccessibleDescription('2 sự cố khẩn cấp chưa đọc');
+  await expect(card(page)).toContainText('3');
+  await preview.getByRole('button', { name: 'Đóng thông báo' }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
   await card(page).click();
-  await expect(page).toHaveURL(url => url.pathname === '/admin/alerts' && url.searchParams.get('status') === 'OPEN' && url.searchParams.get('type') === type);
-  await expect(list(page).locator('.mw-alert-row')).toHaveCount(3);
+  await expect(page).toHaveURL(base + queuePath);
+  await expect(page.locator('.ec-source-tabs').getByRole('button', { name: 'Vùng cấm' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.ec-incident')).toHaveCount(3);
+  await expect(page.locator('.ec-list-panel')).toContainText(assigned.dataJson.zone_name);
+
+  // Legacy monitoring links and actions remain usable for both roles.
+  await page.goto(`${base}/admin/alerts?type=${type}&status=OPEN`);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(list(page).locator('.mw-alert-row')).toHaveCount(4);
   await expect(list(page)).not.toContainText(unrelated.message);
   await choose(page, unassigned);
   await expect(detail(page)).toContainText(unassigned.dataJson.zone_name);

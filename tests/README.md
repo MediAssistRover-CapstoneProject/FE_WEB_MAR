@@ -198,13 +198,15 @@ Các bài kiểm tra dùng bản đồ LiDAR mô phỏng và trình duyệt cô 
 ## Kiểm tra logic
 
 Trung tâm khẩn cấp dùng API thật ở runtime, không có dữ liệu mẫu trong trang.
-Trang hỗ trợ SOS bấm nút và AI nghi té ngã. Admin giám sát SOS bấm nút và có thể xác minh té ngã theo quyền backend; Staff xử lý sự cố được phân công. Xem API và quy trình camera tại [Trung tâm khẩn cấp](../docs/emergency-center.md).
+Trang Admin hỗ trợ SOS bấm nút, AI nghi té ngã và người vào vùng cấm. Xem quyền xử lý và quy trình camera tại [Trung tâm khẩn cấp](../docs/emergency-center.md).
 Kiểm thử độc lập (API giả lập, không thay đổi sự cố trong database):
 
 ```powershell
-node --test tests/emergency-center.test.mjs
+node --test tests/emergency-center.test.mjs tests/restrictedIncidents.test.mjs
 # Vite cổng 5175; đặt PLAYWRIGHT_MODULE và CHROME_EXECUTABLE như các bộ browser khác.
 node tests/emergency-center.browser.mjs
+$env:TEST_BASE_URL = 'http://127.0.0.1:5175'
+node tests/emergency-restricted.browser.mjs
 ```
 
 Bao phủ vòng đời sự cố, quyền người phụ trách, ghi chú bắt buộc, thay đổi trạng thái

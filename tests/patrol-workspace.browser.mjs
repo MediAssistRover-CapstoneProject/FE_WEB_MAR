@@ -769,7 +769,7 @@ try {
   await page.getByRole('button', { name: 'Làm mới', exact: true }).click();
   await expect(page.locator('.pt-job-detail')).toContainText('Đang giao tiếp với bệnh nhân');
   await expect(page.locator('.pt-job-detail').getByRole('link', { name: 'Mở cảnh báo' })).toHaveAttribute(
-    'href', `/admin/alerts?type=PATROL_RESTRICTED_INTRUSION&status=ALL&alertId=${id(82)}`,
+    'href', `/admin/emergency-center?type=PATROL_RESTRICTED_INTRUSION&status=ALL&alertId=${id(82)}`,
   );
   await expect(page.locator('.pt-job-detail')).toContainText('Đang xử lý SOS');
   await page.locator('.pt-job-detail').getByRole('button', { name: 'Tiếp tục', exact: true }).click();

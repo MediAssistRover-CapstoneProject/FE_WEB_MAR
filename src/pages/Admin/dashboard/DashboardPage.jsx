@@ -3,9 +3,9 @@ import { Link } from 'react-router-dom';
 import { getSession } from '../../../shared/session/session.js';
 import { callBackend } from '../../../shared/api/contractRequest.js';
 import { recordTitle, recordTimestamp, statusTone } from '../../../features/admin/workspace/workspaceCatalog.js';
-import { alertStates, notificationLabels, severityLabels, restrictedAlertType, restrictedAlertsUrl } from '../../../features/monitoring/monitoringModel.js';
+import { alertStates, notificationLabels, severityLabels, isRestrictedAlert, restrictedAlertsUrl } from '../../../features/monitoring/monitoringModel.js';
 import { statusInfo } from '../../../features/operations/liveOperations.js';
-import { useMonitoringData } from '../../../features/monitoring/useMonitoringData.js';
+import { useAdminNotifications } from '../../../features/monitoring/AdminNotifications.jsx';
 import RobotIllustration from '../../../shared/ui/RobotIllustration.jsx';
 import OperationsIcon from '../liveOperations/OperationsIcon.jsx';
 import { displayValue } from '../resources/RecordDetails.jsx';
@@ -84,10 +84,9 @@ function RobotCard({ robots, loading, error, to }) {
   </article>;
 }
 
-function AlertSummary({ overview, restricted }) {
-  const count = restricted.value?.totalElements;
-  const hasCount = !restricted.stale && Number.isSafeInteger(count) && count >= 0;
-  const unavailable = restricted.error || restricted.receivedAt;
+function AlertSummary({ overview }) {
+  const { openRestrictedCount: count, restrictedCountUnavailable: unavailable } = useAdminNotifications();
+  const hasCount = Number.isSafeInteger(count) && count >= 0;
   return <article className="mo-card mo-alerts" aria-label="Cảnh báo và sự cố">
     <header className="mo-card-head"><h3><OperationsIcon name="alert" /> Cảnh báo &amp; sự cố</h3></header>
     <div className="mo-alert-count"><strong>{countLabel(overview?.openAlerts)}</strong><span>Cảnh báo đang mở</span></div>
@@ -101,7 +100,7 @@ function AlertSummary({ overview, restricted }) {
   </article>;
 }
 
-function RecentActivity({ kind, rows, loading, error, onKindChange, pathForScreen }) {
+function RecentActivity({ kind, rows, loading, error, onKindChange, pathForScreen, admin }) {
   const jobs = kind === 'jobs';
   const category = jobs ? 'Công việc' : 'Cảnh báo';
   return <section id="overview-history" className="mo-card mo-history" aria-label="Hoạt động gần đây">
@@ -120,7 +119,9 @@ function RecentActivity({ kind, rows, loading, error, onKindChange, pathForScree
             const status = row.status || row.severity;
             const statusLabel = jobs ? statusInfo(status).label : alertStates[status] || severityLabels[status] || status;
             return <tr key={row.jobId || row.alertId || index}>
-              <td>{title}</td>
+              <td>{admin && !jobs && row.alertId && isRestrictedAlert(row)
+                ? <Link to={restrictedAlertsUrl(row.status || 'ALL', row.alertId)}>{title}</Link>
+                : title}</td>
               <td>{status ? <span className="mo-badge" data-tone={['SUCCEEDED', 'COMPLETED'].includes(status) ? 'success' : statusTone(status)}>{statusLabel}</span> : '—'}</td>
               <td>{displayValue(recordTimestamp(row))}</td>
             </tr>;
@@ -137,8 +138,7 @@ export default function DashboardPage({ pathForScreen }) {
   const [revision, setRevision] = useState(0);
   const [kind, setKind] = useState('jobs');
   const admin = getSession()?.account?.role === 'ADMIN';
-  const restricted = useMonitoringData('GET /api/v1/alerts',
-    { type: restrictedAlertType, status: 'OPEN', page: 0, size: 1 }, { enabled: admin, auto: admin });
+  const { refreshUnread } = useAdminNotifications();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -161,7 +161,7 @@ export default function DashboardPage({ pathForScreen }) {
 
   function refresh() {
     setRevision(value => value + 1);
-    if (admin) restricted.refresh();
+    if (admin) refreshUnread?.();
   }
   const pending = key => loading && !(key in data) && !errors[key];
   const rows = firstRows(data[kind]);
@@ -177,12 +177,12 @@ export default function DashboardPage({ pathForScreen }) {
     {errors.overview && <p role="alert" className="be-error">Không tải được tổng quan: {errors.overview}</p>}
     <div className={gridClass}>
       <RobotCard robots={firstRows(data.robots)} loading={pending('robots')} error={errors.robots} to={pathForScreen('Robot Status')} />
-      {admin && <AlertSummary overview={data.overview} restricted={restricted} />}
+      {admin && <AlertSummary overview={data.overview} />}
     </div>
     <div id="overview-charts" className={gridClass}>
       <DistributionChart kind={kind} rows={rows} loading={pending(kind)} error={errors[kind]} onKindChange={setKind} />
       {admin && <PerformanceChart overview={data.overview} loading={pending('overview')} error={errors.overview} />}
     </div>
-    <RecentActivity kind={kind} rows={rows} loading={pending(kind)} error={errors[kind]} onKindChange={setKind} pathForScreen={pathForScreen} />
+    <RecentActivity kind={kind} rows={rows} loading={pending(kind)} error={errors[kind]} onKindChange={setKind} pathForScreen={pathForScreen} admin={admin} />
   </section>;
 }

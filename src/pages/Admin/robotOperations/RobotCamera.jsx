@@ -5,12 +5,12 @@ import { drawRobotAiOverlay } from '../../../features/media/robotAiOverlay.js';
 import CameraZones from './CameraZones.jsx';
 import './robotCamera.css';
 
-export default function RobotCamera({ robotId, variant = 'monitor', fallback = null, placeholderIcon = null, zoneSource = null }) {
+export default function RobotCamera({ robotId, variant = 'monitor', fallback = null, placeholderIcon = null, zoneSource = null, children }) {
   const container = useRef(null), video = useRef(null), canvas = useRef(null), lease = useRef(null);
   const [zoneLayer, setZoneLayer] = useState(null);
   const [paused, setPaused] = useState(false), [playing, setPlaying] = useState(false), [stale, setStale] = useState(false), [playBlocked, setPlayBlocked] = useState(false);
   const [overlayEnabled, setOverlayEnabled] = useState(true);
-  const [jointsEnabled, setJointsEnabled] = useState(true);
+  const [jointsEnabled, setJointsEnabled] = useState(variant !== 'inline');
   const [overlayStatus, setOverlayStatus] = useState('Chờ camera và kết quả nhận diện mới.');
   const [state, setState] = useState({ robotId, phase: 'connecting', track: null, message: 'Đang kết nối camera robot…' });
   const session = getSession(), account = session?.account;
@@ -77,14 +77,20 @@ export default function RobotCamera({ robotId, variant = 'monitor', fallback = n
     : !authorized ? 'Đăng nhập tài khoản có quyền để xem camera robot.'
     : stale ? 'Camera chưa có khung hình mới. Đang chờ robot gửi lại.'
     : current.phase === 'live' && !playing ? 'Đang chờ khung hình đầu tiên từ camera…' : current.message;
+  const viewport = <div className="rc-video">
+    <video ref={video} autoPlay muted playsInline aria-label="Camera trực tiếp của robot" hidden={!current.track || paused || showFallback} />
+    {zoneSource && <div ref={setZoneLayer} className="rc-zone-layer" aria-hidden="true" />}
+    <canvas ref={canvas} className="rc-ai-overlay" aria-hidden="true" hidden={!live || !overlayEnabled} />
+    {showFallback ? <div className="rc-fallback">{fallback}</div> : !live && <div className="rc-placeholder" role="status">
+      <span aria-hidden="true">{placeholderIcon || '▣'}</span><p>{message}</p>
+      {playBlocked && <button onClick={() => video.current?.play().then(() => setPlayBlocked(false)).catch(() => setPlayBlocked(true))}>Phát camera</button>}
+    </div>}
+    {live && children}
+  </div>;
+  if (variant === 'inline') return viewport;
   return <section className={`rc-camera-card ${variant === 'mapping' ? 'ro-card' : 'rm-card'}`} ref={container} aria-label="Camera robot">
     <header className="rc-heading"><h3>Camera robot</h3><span className={live ? 'rc-live' : 'rc-waiting'}>{paused ? 'Đã ngừng xem' : live ? 'Trực tiếp' : showFallback ? 'Ảnh dự phòng' : 'Đang chờ'}</span><button type="button" aria-label="Phóng lớn camera" onClick={() => container.current?.requestFullscreen?.().catch(() => {})}>⛶</button></header>
-    <div className="rc-video">
-      <video ref={video} autoPlay muted playsInline aria-label="Camera trực tiếp của robot" hidden={!current.track || paused || showFallback} />
-      {zoneSource && <div ref={setZoneLayer} className="rc-zone-layer" aria-hidden="true" />}
-      <canvas ref={canvas} className="rc-ai-overlay" aria-hidden="true" hidden={!live || !overlayEnabled} />
-      {showFallback ? <div className="rc-fallback">{fallback}</div> : !live && <div className="rc-placeholder" role="status"><span aria-hidden="true">{placeholderIcon || '▣'}</span><p>{message}</p>{playBlocked && <button onClick={() => video.current?.play().then(() => setPlayBlocked(false)).catch(() => setPlayBlocked(true))}>Phát camera</button>}</div>}
-    </div>
+    {viewport}
     {robotId && authorized && !paused && <div className="rc-ai-controls">
       <div>
         <label><input type="checkbox" checked={overlayEnabled} onChange={event => setOverlayEnabled(event.target.checked)} />Khung nhận diện người</label>

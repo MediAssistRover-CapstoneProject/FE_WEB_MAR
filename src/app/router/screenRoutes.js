@@ -1,3 +1,5 @@
+import { restrictedAlertsUrl } from '../../features/monitoring/monitoringModel.js';
+
 const screenRoutes = {
   Dashboard: '/admin',
   'Map Studio': '/admin/map',
@@ -29,7 +31,8 @@ export function pathForScreen(screen) {
   return canonicalScreen === 'Workflows' ? '/workflow' : screenRoutes[canonicalScreen] || '/admin';
 }
 
-export function notificationDetailPath({ kind, id }) {
+export function notificationDetailPath({ kind, id, restrictedStatus }) {
+  if (restrictedStatus) return restrictedAlertsUrl(restrictedStatus, id);
   const incident = kind === 'incident';
   const query = new URLSearchParams(incident ? { incidentId: id } : { status: 'ALL', alertId: id });
   return pathForScreen(incident ? 'Emergency Center' : 'Alerts') + '?' + query;

@@ -13,7 +13,8 @@ import MapPresentationCanvas from '../mapStudio/MapPresentationCanvas.jsx';
 import { FallLocationDetails, FallMapPins } from './FallLocations.jsx';
 import './incidentMap.css';
 
-function IncidentMapFrame({ name, canExpand, children }) {
+export function IncidentMapFrame({ name, canExpand, children, compact = false, onOpen,
+  note = 'Bản đồ thể hiện vị trí ghi nhận tại thời điểm xảy ra sự cố.' }) {
   const dialog = useRef(null);
   const [expanded, setExpanded] = useState(false);
   useEffect(() => {
@@ -23,15 +24,20 @@ function IncidentMapFrame({ name, canExpand, children }) {
     <h4><MapIcon size={18} aria-hidden="true" />Vị trí ghi nhận</h4>
     <span title={name}>{name}</span>
   </>;
-  return <section className="ec-map-card">
-    <header className="ec-map-heading">
-      {title}
-      <button type="button" aria-label="Phóng to bản đồ sự cố" title="Phóng to bản đồ sự cố" aria-haspopup="dialog"
-        disabled={!canExpand} onClick={() => setExpanded(true)}>
-        <Maximize2 size={16} aria-hidden="true" />
-      </button>
-    </header>
-    {children}
+  return <section className={compact ? 'ec-map-card ec-map-compact' : 'ec-map-card'}>
+    {compact ? <button type="button" className="ec-button" aria-haspopup="dialog"
+      onClick={() => { onOpen?.(); setExpanded(true); }}>
+      <MapIcon size={17} aria-hidden="true" />Vị trí ghi nhận
+    </button> : <>
+      <header className="ec-map-heading">
+        {title}
+        <button type="button" aria-label="Phóng to bản đồ sự cố" title="Phóng to bản đồ sự cố" aria-haspopup="dialog"
+          disabled={!canExpand} onClick={() => setExpanded(true)}>
+          <Maximize2 size={16} aria-hidden="true" />
+        </button>
+      </header>
+      {children}
+    </>}
     {expanded && <dialog className="ec-map-modal" ref={dialog} aria-label="Bản đồ sự cố" onClose={() => setExpanded(false)}>
       <header className="ec-map-heading">
         {title}
@@ -40,13 +46,49 @@ function IncidentMapFrame({ name, canExpand, children }) {
         </button>
       </header>
       {children}
-      <p className="ec-map-note">Bản đồ thể hiện vị trí ghi nhận tại thời điểm xảy ra sự cố.</p>
+      {note && <p className="ec-map-note">{note}</p>}
     </dialog>}
   </section>;
 }
 
+export function useIncidentMap(mapId, retry) {
+  const [saved, setSaved] = useState(null), [published, setPublished] = useState(null), [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController(); let imageUrl;
+    setSaved(null); setPublished(null); setError('');
+    if (!mapId) return () => controller.abort();
+    const path = `/api/v1/maps/${encodeURIComponent(mapId)}`;
+    Promise.all([
+      loadSavedMap(mapId, apiRequest, controller.signal),
+      apiRequest(`${path}/presentation/published`, { signal: controller.signal }).catch(() => null),
+    ]).then(([value, presentation]) => {
+      if (controller.signal.aborted) return;
+      imageUrl = URL.createObjectURL(value.blob);
+      setSaved({ ...value, url: imageUrl });
+      setPublished(matchingPresentation(presentation, value.metadata));
+    }).catch(cause => { if (!controller.signal.aborted) setError(cause.message || 'Chưa tải được bản đồ.'); });
+    return () => { controller.abort(); if (imageUrl) URL.revokeObjectURL(imageUrl); };
+  }, [mapId, retry]);
+  return { saved, published, error };
+}
+
+export function IncidentMapCanvas({ saved, published, view, mapId, error, onRetry, children }) {
+  if (!saved) return <div className="ec-map-placeholder" role="status">
+    <MapPinOff size={28} aria-hidden="true" />
+    <strong>{!mapId ? 'Chưa có bản đồ liên kết' : error ? 'Chưa tải được bản đồ' : 'Đang tải bản đồ…'}</strong>
+    {error && <button type="button" className="ec-text-button" onClick={onRetry}>Thử lại bản đồ</button>}
+  </div>;
+  return published ? <MapPresentationCanvas source={published.source} document={published.document} preview imageUrl={saved.url}
+    tabIndex={-1} viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`} role="img" aria-label="Bản đồ vị trí ghi nhận sự cố">
+    <g transform={`scale(${published.source.widthM / saved.metadata.width_px} ${published.source.heightM / saved.metadata.height_px})`}>{children}</g>
+  </MapPresentationCanvas> : <svg viewBox={`0 0 ${saved.metadata.width_px} ${saved.metadata.height_px}`} role="img" aria-label="Bản đồ vị trí ghi nhận sự cố">
+    <image href={saved.url} width={saved.metadata.width_px} height={saved.metadata.height_px} />{children}
+  </svg>;
+}
+
 export function IncidentMap({ incident, info, floorName }) {
-  const [saved, setSaved] = useState(null), [published, setPublished] = useState(null), [error, setError] = useState(''), [retry, setRetry] = useState(0);
+  const [retry, setRetry] = useState(0);
+  const { saved, published, error } = useIncidentMap(incident.mapId, retry);
   const [location, setLocation] = useState(null), [locationError, setLocationError] = useState('');
   const fall = isFallIncident(incident);
   const savedFall = fall && ['RESOLVED', 'CLOSED', 'FALSE_ALARM'].includes(incident.status);
@@ -69,22 +111,6 @@ export function IncidentMap({ incident, info, floorName }) {
     });
     return () => controller.abort();
   }, [incident.incidentId, incident.mapId, incident.status, incident.xM, incident.yM, incident.occurredAt, fall, savedFall, locationVersion, retry]);
-  useEffect(() => {
-    const controller = new AbortController(); let imageUrl;
-    setSaved(null); setPublished(null); setError('');
-    if (!incident.mapId) return () => controller.abort();
-    const path = `/api/v1/maps/${encodeURIComponent(incident.mapId)}`;
-    Promise.all([
-      loadSavedMap(incident.mapId, apiRequest, controller.signal),
-      apiRequest(`${path}/presentation/published`, { signal: controller.signal }).catch(() => null),
-    ]).then(([value, presentation]) => {
-      if (controller.signal.aborted) return;
-      imageUrl = URL.createObjectURL(value.blob);
-      setSaved({ ...value, url: imageUrl });
-      setPublished(matchingPresentation(presentation, value.metadata));
-    }).catch(cause => { if (!controller.signal.aborted) setError(cause.message || 'Chưa tải được bản đồ.'); });
-    return () => { controller.abort(); if (imageUrl) URL.revokeObjectURL(imageUrl); };
-  }, [incident.mapId, retry]);
   const scoped = saved && scopedIncidentLocation(location, incident, saved.metadata);
   const patient = scoped?.patient || (!fall && [incident.xM, incident.yM].every(Number.isFinite) ? incident : null);
   const point = saved && imagePoint(patient, saved.metadata);
@@ -119,18 +145,13 @@ export function IncidentMap({ incident, info, floorName }) {
     {target && !point && !observation && <g transform={`translate(${target.x} ${target.y})`}><circle r={radius} fill="#2864ed" stroke="white" strokeWidth={radius / 4} /><title>Điểm hỗ trợ do máy chủ ghi nhận</title></g>}
     {marker}
   </>;
-  return <IncidentMapFrame name={floorName || info.map} canExpand={!!saved}>
+  const mapName = !fall && incident.endpointId && incident.mapId
+    ? [info.map, floorName && !info.map.includes(floorName) && floorName].filter(Boolean).join(' · ')
+    : floorName || info.map;
+  return <IncidentMapFrame name={mapName} canExpand={!!saved}>
     <div className="ec-map-preview">
-      {!saved ? <div className="ec-map-placeholder" role="status">
-        <MapPinOff size={28} aria-hidden="true" />
-        <strong>{!incident.mapId ? 'Chưa có bản đồ liên kết' : error ? 'Chưa tải được bản đồ' : 'Đang tải bản đồ…'}</strong>
-        {error && <button type="button" className="ec-text-button" onClick={() => setRetry(value => value + 1)}>Thử lại bản đồ</button>}
-      </div> : published ? <MapPresentationCanvas source={published.source} document={published.document} preview imageUrl={saved.url}
-        tabIndex={-1} viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`} role="img" aria-label="Bản đồ vị trí ghi nhận sự cố">
-        <g transform={`scale(${published.source.widthM / saved.metadata.width_px} ${published.source.heightM / saved.metadata.height_px})`}>{overlays}</g>
-      </MapPresentationCanvas> : <svg viewBox={`0 0 ${saved.metadata.width_px} ${saved.metadata.height_px}`} role="img" aria-label="Bản đồ vị trí ghi nhận sự cố">
-        <image href={saved.url} width={saved.metadata.width_px} height={saved.metadata.height_px} />{overlays}
-      </svg>}
+      <IncidentMapCanvas saved={saved} published={published} view={view} mapId={incident.mapId} error={error}
+        onRetry={() => setRetry(value => value + 1)}>{overlays}</IncidentMapCanvas>
       {fall && (point || estimate || observation) && <FallMapPins person={point || estimate} estimated={!!estimate}
         observation={observation} active={ongoing} published={published}
         view={view || { x: 0, y: 0, width: saved.metadata.width_px, height: saved.metadata.height_px }} />}

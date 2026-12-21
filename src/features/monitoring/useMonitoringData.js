@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { callBackend, readCatalog } from '../facility/operationalCatalog.js';
 
-export function useMonitoringData(key, query = {}, { auto = false, enabled = true, merge, path = {}, loader = callBackend, pollInterval = 15000 } = {}) {
+export function useMonitoringData(key, query = {}, { auto = false, enabled = true, merge, path = {}, loader = callBackend, pollInterval = 15000, refreshKey } = {}) {
   const signature = JSON.stringify({ query, path }), scope = `${key}:${signature}`;
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState({ value: null, scope: '', receivedAt: null, error: '', loading: false });
@@ -30,7 +30,7 @@ export function useMonitoringData(key, query = {}, { auto = false, enabled = tru
     const onFocus = () => { if (auto && document.visibilityState === 'visible') { clearTimeout(timer); load(); } };
     load(); window.addEventListener('focus', onFocus); document.addEventListener('visibilitychange', onFocus);
     return () => { controller.abort(); clearTimeout(timer); window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); };
-  }, [key, signature, scope, enabled, auto, revision, loader, pollInterval]);
+  }, [key, signature, scope, enabled, auto, revision, loader, pollInterval, refreshKey]);
   return { ...state, stale: !!state.error || state.scope !== scope, refresh,
     accept: value => setState(previous => ({ ...previous, value: mergeRef.current ? mergeRef.current(previous.value, value) : value, scope, receivedAt: Date.now(), error: '' })) };
 }

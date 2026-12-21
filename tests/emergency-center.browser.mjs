@@ -70,7 +70,7 @@ async function checkDescription(page, expected) {
 }
 try {
   const admin = await fixture({ role: 'ADMIN', accountId: id(50), fullName: 'Quản trị viên kiểm thử' }); await admin.start();
-  assert.equal(await admin.page.locator('.ec-header h2').innerText(), 'SOS & cảnh báo té ngã');
+  assert.equal(await admin.page.locator('.ec-header h2').innerText(), 'SOS, té ngã và vùng cấm');
   assert.equal(await admin.page.locator('.ec-incident').count(), 4, 'only nonterminal incidents appear in ongoing queue');
   const robot = admin.page.locator('details.ec-robot-details');
   await expect(robot).toHaveJSProperty('open', false);
@@ -98,6 +98,7 @@ try {
   const sources = admin.page.locator('.ec-list-panel .ec-source-tabs');
   await expect(sources.getByRole('button', { name: /SOS bấm nút/ })).toBeVisible();
   await expect(sources.getByRole('button', { name: /AI nghi té ngã/ })).toBeVisible();
+  await expect(sources.getByRole('button', { name: 'Vùng cấm' })).toBeVisible();
   await expect(admin.page.locator('.ec-list-panel')).toBeVisible();
   await expect(admin.page.locator('.ec-detail')).toBeVisible();
   const listBox = await admin.page.locator('.ec-list-panel').boundingBox();

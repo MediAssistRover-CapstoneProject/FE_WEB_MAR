@@ -76,7 +76,7 @@ export default function NotificationPreview({ panelId }) {
         const key = notificationKey(entry);
         const expanded = selected && notificationKey(selected) === key;
         const isUnread = unreadKeys.has(key);
-        const incident = entry.kind === 'incident';
+        const incident = entry.kind === 'incident' || !!entry.restrictedStatus;
         return <li key={key}>
           <button type="button" className="notice-preview-row" aria-expanded={!!expanded} onClick={() => toggle(entry, expanded)}>
             <span className={'notice-preview-icon' + (incident || entry.severity === 'CRITICAL' ? ' urgent' : '')}>

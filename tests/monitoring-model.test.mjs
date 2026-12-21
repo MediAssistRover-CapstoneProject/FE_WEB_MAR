@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { alertSignature, auditActors, availableAlertActions, breakdownTarget, dateQuery, evidenceUrl, localDay, newerAlert, notificationLabels, presetRange, restrictedAlertType, restrictedAlertsUrl } from '../src/features/monitoring/monitoringModel.js';
 import { applyAlertAction } from '../src/features/monitoring/monitoringApi.js';
+import { notificationEntry, notificationKey } from '../src/features/monitoring/notificationHistory.js';
+import { notificationDetailPath } from '../src/app/router/screenRoutes.js';
 
 const admin = { account: { accountId: 'admin', role: 'ADMIN' }, tokens: { accessToken: 'fixture' } };
 const staff = { account: { accountId: 'staff', role: 'STAFF' }, tokens: { accessToken: 'fixture' } };
@@ -82,10 +84,25 @@ test('restricted-zone review actions respect the assigned staff member, unassign
     assert.deepEqual(availableAlertActions({ ...restricted, archivedAt: '2026-12-01' }, session), []);
   }
   assert.equal(notificationLabels[restrictedAlertType], 'Xâm nhập khu vực hạn chế');
-  assert.equal(restrictedAlertsUrl(), '/admin/alerts?type=PATROL_RESTRICTED_INTRUSION&status=OPEN');
+  assert.equal(restrictedAlertsUrl(), '/admin/emergency-center?type=PATROL_RESTRICTED_INTRUSION&status=OPEN');
   const link = new URL(restrictedAlertsUrl('ACKNOWLEDGED', 'alert/1'), 'https://example.test');
   assert.equal(link.searchParams.get('status'), 'ACKNOWLEDGED');
   assert.equal(link.searchParams.get('alertId'), 'alert/1');
+});
+
+test('routed zone notifications use the emergency center and keep their original read key', () => {
+  const row = { ...alert, notificationType: restrictedAlertType, dataJson: { detection_event_id: 'detection' } };
+  for (const status of ['OPEN', 'ACKNOWLEDGED', 'RESOLVED', 'CLOSED', undefined]) {
+    const entry = notificationEntry('alert', { ...row, status });
+    assert.equal(entry.title, 'Người vào vùng cấm');
+    assert.equal(notificationKey(entry), 'alert:alert');
+    assert.equal(notificationDetailPath(entry), `/admin/emergency-center?type=PATROL_RESTRICTED_INTRUSION&status=${status || 'ALL'}&alertId=alert`);
+  }
+  const generic = notificationEntry('alert', { ...row, dataJson: {} });
+  assert.equal(notificationDetailPath(generic), '/admin/alerts?status=ALL&alertId=alert');
+  const dismissed = notificationEntry('alert', { ...row, status: 'RESOLVED',
+    dataJson: { ...row.dataJson, review_outcome: 'FALSE_ALARM' } });
+  assert.equal(dismissed.status, 'Báo nhầm');
 });
 
 test('a workflow notification using the restricted code keeps the generic alert lifecycle', () => {

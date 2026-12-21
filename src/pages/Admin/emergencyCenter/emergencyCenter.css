@@ -208,6 +208,8 @@
 .ec-list-panel small { color: var(--ec-muted); }
 .ec-source-tabs { display: grid; grid-template-columns: .78fr 1fr 1.1fr; align-items: stretch; gap: 7px; padding: 0 14px 15px; border-bottom: 1px solid var(--ec-line); }
 .ec-source-tabs button { padding: 7px 4px; min-height: 35px; border-radius: 8px; font-size: 13px; font-weight: 550; }
+.ec-admin-sources { grid-template-columns: 1fr .8fr 1fr 1.35fr; gap: 5px; padding-inline: 11px; }
+.ec-layout:has(.ec-admin-sources) { grid-template-columns: minmax(325px, 30%) minmax(0,1fr); }
 .ec-list { max-height: max(365px, 56dvh); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #bed1e7 transparent; }
 .ec-incident {
   position: relative;
@@ -225,6 +227,9 @@
 .ec-incident.is-selected::before, .ec-incident.is-selected + .ec-incident::before { display: none; }
 .ec-source-icon { width: 40px; height: 40px; color: #e1253a; background: #fff0f1; }
 .ec-source-icon.is-fall { color: #cf6706; background: #fff3db; }
+.ec-source-icon.is-zone { color: #c8580a; background: #ffecdd; }
+.ec-incident:has(.is-zone) .ec-amber { --tone: #ac5307; }
+.ec-incident:has(.is-zone) .ec-blue { --tone: var(--ec-blue); }
 .ec-incident-copy { display: grid; flex: 1; min-width: 0; gap: 7px; grid-template-columns: minmax(0,1fr); }
 .ec-incident-top, .ec-incident-bottom, .ec-pagination, .ec-detail-meta, .ec-detail-kicker,
 .ec-badge, .ec-location, .ec-wait, .ec-detail-meta > span, .ec-wait-banner > strong,
@@ -294,6 +299,12 @@
 .ec-next-step > span { flex: 1 1 170px; }
 .ec-step-actions { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; gap: 10px; }
 .ec-step-actions .ec-false-alarm:hover:enabled { color: #a32839; border-color: #edb8bf; background: #fff6f8; }
+.ec-zone-detail .ec-next-step { border: 1px solid #d6e7ff; }
+.ec-zone-detail .ec-next-step > span { display: grid; gap: 2px; font-size: 13px; color: var(--ec-muted); }
+.ec-zone-detail .ec-next-step strong { color: var(--ec-ink); font-size: 14px; font-weight: 650; }
+.ec-zone-detail .ec-zone-events { display: grid; gap: 9px; list-style: none; padding-left: 14px; border-left: 2px solid #dbeafe; font-size: 13px; }
+.ec-zone-events time { margin-right: 10px; font-weight: 600; color: var(--ec-muted); }
+.ec-page .ec-zone-back { display: flex; align-items: center; gap: 8px; color: var(--ec-blue); padding: 3px 0 12px; margin-bottom: 14px; border-bottom: 1px solid var(--ec-line); width: 100%; font-weight: 600; }
 .ec-detail .ec-review-note { line-height: 1.4; margin: 10px 0 0; align-items: flex-start; color: var(--ec-muted); }
 .ec-review-note svg { margin-top: 1px; }
 .ec-detail-footer { border-top: 1px solid var(--ec-line); padding: 12px 4px 0; color: var(--ec-muted); font-size: 13px; }
@@ -491,7 +502,7 @@
   }
 }
 @container emergency (max-width: 955px) {
-  .ec-layout { grid-template-columns: minmax(0,1fr); }
+  .ec-layout, .ec-layout:has(.ec-admin-sources) { grid-template-columns: minmax(0,1fr); }
   .ec-list-panel { min-height: 0; }
   .ec-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); max-height: 255px; }
   .ec-incident:nth-child(even) { border-left: 1px solid var(--ec-line); }
@@ -558,6 +569,10 @@
   .ec-incident-top strong { font-size: 15px; }
   .ec-badge, .ec-location, .ec-wait { font-size: 12px; }
 }
+@container queue (max-width: 300px) {
+  .ec-admin-sources { gap: 3px; padding-inline: 6px; }
+  .ec-admin-sources button { padding-inline: 1px; font-size: 11.5px; }
+}
 @container incident (max-width: 710px) {
   .ec-media-grid { gap: 10px; }
   .ec-camera h4, .ec-map-heading h4 { font-size: 14px; }
@@ -595,6 +610,15 @@
   .ec-camera h4, .ec-map-heading h4 { font-size: 13px; gap: 5px; }
   .ec-routing-actions .ec-button { font-size: 12px; }
   .ec-info-card dl > div, .ec-robot-context dl > div { grid-template-columns: 1fr; gap: 2px; }
+}
+@media (max-width: 680px) {
+  .ec-page:has(.ec-zone-open) > :is(.ec-header,.ec-metrics,.ec-tab-row,.ec-filters,.ec-quick-filter,.ec-page-footnote),
+  .ec-zone-open .ec-list-panel { display: none; }
+  .ec-zone-detail .ec-detail-kicker h3 { flex-basis: 100%; font-size: 18px; }
+  .ec-zone-detail .ec-detail-kicker .ec-badge { order: 0; }
+  .ec-zone-detail .ec-detail-meta { font-size: 12px; gap: 6px 9px; }
+  .ec-zone-detail .ec-detail-meta .ec-severity { display: none; }
+  .ec-zone-detail .ec-detail-meta > span:first-child { flex-basis: auto; }
 }
 @media (max-width: 600px) {
   .workspace .content:has(> .ec-page) { padding: 16px 12px 20px; }

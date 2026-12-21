@@ -9,9 +9,12 @@ import { callBackend, readCatalog } from '../../../shared/api/contractRequest.js
 import { getSession } from '../../../shared/session/session.js';
 import { toast } from '../../../shared/notifications/toast.js';
 import { useMarkAdminNotificationRead } from '../../../features/monitoring/AdminNotifications.jsx';
+import { useMonitoringData } from '../../../features/monitoring/useMonitoringData.js';
+import { restrictedAlertType } from '../../../features/monitoring/monitoringModel.js';
+import { loadCombinedHistory, loadRestrictedActive } from '../../../features/operations/restrictedIncidents.js';
 import { collectMediaReferences, mediaKind, resolveMediaReference } from '../../../features/media/mediaApi.js';
 import { INCIDENT_ACTIONS, INCIDENT_STATUSES, assertIncidentAction, incidentActions, incidentPresentation, incidentTimeline, newerIncident } from '../../../features/operations/emergencyCenter.js';
-import { ACTIVE_INCIDENT_STATUSES, HISTORY_INCIDENT_STATUSES, WAIT_WARNING_MINUTES, SOS_ROUTING_LABELS, filterActiveIncidents, hasIncidentResponder, incidentOverdue, loadIncidentHistory } from '../../../features/operations/emergencyCenter.js';
+import { ACTIVE_INCIDENT_STATUSES, HISTORY_INCIDENT_STATUSES, WAIT_WARNING_MINUTES, SOS_ROUTING_LABELS, filterActiveIncidents, hasIncidentResponder, incidentOverdue } from '../../../features/operations/emergencyCenter.js';
 import { activeFallReview } from '../../../features/media/incidentCamera.js';
 import { FALL_INCIDENT_TYPE, canRetryIncidentRouting, canReviewIncident, incidentSource, isFallIncident } from '../../../features/operations/emergencyCenter.js';
 import { getIncident, actOnIncident, getIncidentMediaSession, emergencyError, hasIncidentSnapshot } from '../../../features/operations/emergencyApi.js';
@@ -20,6 +23,8 @@ import IncidentSnapshot, { useIncidentSnapshot } from './IncidentSnapshot.jsx';
 import IncidentOutcome from './IncidentOutcome.jsx';
 import IncidentRouting from './IncidentRouting.jsx';
 import { IncidentMap, IncidentRobot } from './IncidentContext.jsx';
+import { Badge, Severity, IncidentSection } from './IncidentParts.jsx';
+import RestrictedIncidentDetail from './RestrictedIncidentDetail.jsx';
 import './emergencyCenter.css';
 
 const ROOT = '/api/v1/emergency-incidents';
@@ -27,26 +32,12 @@ const PAGE_SIZE = 10;
 const emptyFilters = { status: '', severity: '', type: '', mapId: '', from: '', to: '' };
 const stamp = value => value != null && Number.isFinite(new Date(value).getTime()) ? new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : 'Chưa ghi nhận';
 
-function SourceIcon({ fall }) {
+function SourceIcon({ fall, zone }) {
+  if (zone) return <span className="ec-source-icon is-zone" aria-hidden="true"><ShieldAlert size={21}/></span>;
   return <span className={`ec-source-icon ${fall ? 'is-fall' : ''}`} aria-hidden="true">
     {fall ? <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       <circle cx="18" cy="6" r="2"/><path d="m3 10 5 1 3 4 5-5-5-2-3-5m3 12-6 3M16 10l1 5 4 1M2 21h19"/>
     </svg> : <Siren size={23}/>}
-  </span>;
-}
-
-function Badge({ status, fall = false, resolved = false }) {
-  if (status === 'CLOSED' && resolved) {
-    return <span className="ec-badge ec-green" title="Đã đóng hồ sơ"><Check size={14}/>Đã xử lý</span>;
-  }
-  const info = INCIDENT_STATUSES[status] || { label: status || 'Chưa có trạng thái', tone: 'muted' };
-  const verifying = fall && status === 'ACKNOWLEDGED';
-  return <span className={`ec-badge ec-${info.tone}`}><i />{verifying ? 'Đang xác minh' : info.label}</span>;
-}
-
-function Severity({ value }) {
-  return <span className={`ec-severity ${value === 'CRITICAL' ? 'is-critical' : ''}`}>
-    {value === 'CRITICAL' ? 'Khẩn cấp' : value === 'WARNING' ? 'Cảnh báo' : 'Chưa rõ mức độ'}
   </span>;
 }
 
@@ -87,9 +78,10 @@ function HistoryDay({ filters, onChange }) {
 
 const incidentSources = [
   { value: '', label: 'Tất cả' },
-  { value: 'SOS', label: 'SOS bấm nút' },
-  { value: FALL_INCIDENT_TYPE, label: 'AI nghi té ngã' },
+  { value: 'SOS', label: 'SOS', full: 'SOS bấm nút' },
+  { value: FALL_INCIDENT_TYPE, label: 'Té ngã', full: 'AI nghi té ngã' },
 ];
+const adminSources = [...incidentSources, { value: restrictedAlertType, label: 'Vùng cấm' }];
 
 function IncidentFilters({ tab, filters, maps, updateFilter, resetFilters }) {
   return <section className="ec-filters" id="ec-filters" aria-label="Bộ lọc sự cố">
@@ -123,13 +115,14 @@ function IncidentRow({ incident, catalogs, account, selected, onSelect }) {
   const info = incidentPresentation(incident, catalogs, account);
   const fall = isFallIncident(incident);
   const history = HISTORY_INCIDENT_STATUSES.includes(incident.status);
-  const place = incident.endpointId ? info.endpoint : info.map;
+  const zone = incident.incidentType === restrictedAlertType;
+  const place = zone ? incident.zoneName : incident.endpointId ? info.endpoint : info.map;
   const owner = incident.acknowledgedByAccountId ? info.owner : info.responder || 'Chưa có người phụ trách';
   const severity = incident.severity === 'CRITICAL' ? 'Khẩn cấp' : incident.severity === 'WARNING' ? 'Cảnh báo' : 'Chưa rõ mức độ';
-  const description = [info.endpoint, info.map, owner, severity, stamp(incident.occurredAt), '#' + incident.incidentId.slice(-8).toUpperCase()].join(' · ');
+  const description = [zone ? place : info.endpoint, info.map, owner, severity, stamp(incident.occurredAt), '#' + incident.incidentId.slice(-8).toUpperCase()].join(' · ');
   return <button data-incident-id={incident.incidentId} className={`ec-incident ${selected ? 'is-selected' : ''}`}
     aria-pressed={selected} title={description} aria-description={description} onClick={() => onSelect(incident.incidentId)}>
-    <SourceIcon fall={fall} />
+    <SourceIcon fall={fall} zone={zone} />
     <span className="ec-incident-copy">
       <span className="ec-incident-top">
         <strong>{incidentSource(incident)}
@@ -141,7 +134,7 @@ function IncidentRow({ incident, catalogs, account, selected, onSelect }) {
       </span>
       <span className="ec-incident-bottom">
         <span className="ec-location"><MapPin size={14}/><span>{place} · {info.robot}</span></span>
-        <Badge status={incident.status} fall={fall} resolved={!!incident.resolvedAt && account.role === 'ADMIN'} />
+        <Badge status={incident.status} fall={fall} zone={zone} resolved={!!incident.resolvedAt && account.role === 'ADMIN'} />
       </span>
     </span>
   </button>;
@@ -208,24 +201,52 @@ function scrollToStackedDetail() {
   });
 }
 
+async function readActiveIncidents(key, input, { signal }) {
+  const groups = await Promise.all(ACTIVE_INCIDENT_STATUSES.map(status => readCatalog(key, { query: { status }, signal })));
+  const unique = new Map();
+  groups.flat().forEach(row => unique.set(row.incidentId, newerIncident(unique.get(row.incidentId), row)));
+  return [...unique.values()];
+}
+
+const readActiveZones = (key, input, options) => loadRestrictedActive(query => callBackend(key, { query }, options));
+
 export default function EmergencyCenterPage() {
   const account = getSession()?.account || {};
+  const admin = account.role === 'ADMIN';
   const [searchParams] = useSearchParams();
-  const linkedIncident = searchParams.get('incidentId');
+  const zoneLink = admin && searchParams.get('type') === restrictedAlertType;
+  const linkedAlert = zoneLink && searchParams.get('alertId');
+  const linkedIncident = linkedAlert ? `zone:${linkedAlert}` : searchParams.get('incidentId');
+  const requestedStatus = zoneLink && searchParams.get('status');
   const [auto, setAuto] = useState(true), [revision, setRevision] = useState(0);
   const [catalogs, setCatalogs] = useState({ robots: [], maps: [], floors: [], endpoints: [], staff: [] }), [catalogWarning, setCatalogWarning] = useState('');
   const [tab, setTab] = useState('active'), [quick, setQuick] = useState(''), [filters, setFilters] = useState(emptyFilters), [page, setPage] = useState(0);
-  const [active, setActive] = useState(null), [activeError, setActiveError] = useState(''), [activeAt, setActiveAt] = useState(null), [activeLoading, setActiveLoading] = useState(true);
   const [history, setHistory] = useState(null), [historyError, setHistoryError] = useState(''), [historyLoading, setHistoryLoading] = useState(false);
   const [selectedId, setSelectedId] = useState(linkedIncident), [arrivalNotice, setArrivalNotice] = useState(''), [sound, setSound] = useState(false);
   const [openedId, setOpenedId] = useState(linkedIncident);
   useEffect(() => {
-    if (!linkedIncident) return;
+    if (!linkedIncident && !zoneLink) return;
+    const past = ['RESOLVED', 'CLOSED', 'FALSE_ALARM'].includes(requestedStatus);
+    const status = linkedAlert ? '' : ({ OPEN: 'OPEN', ACKNOWLEDGED: 'IN_PROGRESS', FALSE_ALARM: 'FALSE_ALARM' })[requestedStatus] || '';
+    setTab(past ? 'history' : 'active');
+    setFilters({ ...emptyFilters, type: zoneLink ? restrictedAlertType : '', status });
+    setPage(0);
+    setQuick('');
     setSelectedId(linkedIncident);
     setOpenedId(linkedIncident);
-  }, [linkedIncident]);
-  const audio = useRef(null), knownIds = useRef(null), soundEnabled = useRef(false);
+  }, [linkedIncident, zoneLink, requestedStatus, searchParams]);
+  const audio = useRef(null), knownIds = useRef({}), soundEnabled = useRef(false);
   const tick = useTick(auto, revision), signature = JSON.stringify(filters), historyIdentity = `${signature}:${page}`;
+  // Keep SOS and fall alerts available even if the separate patrol feed is down.
+  const incidents = useMonitoringData(`GET ${ROOT}`, {}, { loader: readActiveIncidents, refreshKey: tick });
+  const zones = useMonitoringData('GET /api/v1/alerts', {}, { enabled: admin, loader: readActiveZones, refreshKey: tick });
+  const zoneOnly = filters.type === restrictedAlertType;
+  const ready = incidents.value || (admin && zones.value && (incidents.error || zoneOnly));
+  const active = ready ? [...(incidents.value || []), ...(admin ? zones.value || [] : [])] : null;
+  const activeError = incidents.error || (admin && zones.error);
+  const activeLoading = incidents.loading || (admin && zones.loading);
+  const activeAt = admin && zones.receivedAt && incidents.receivedAt
+    ? Math.min(incidents.receivedAt, zones.receivedAt) : incidents.receivedAt || zones.receivedAt;
   useEffect(() => () => { audio.current?.close().catch(() => {}); }, []);
   const toggleSound = async () => {
     if (sound) { soundEnabled.current = false; setSound(false); return; }
@@ -246,38 +267,39 @@ export default function EmergencyCenterPage() {
     return () => controller.abort();
   }, [account.role]);
   useEffect(() => {
-    const controller = new AbortController(); setActiveLoading(true);
-    Promise.all(ACTIVE_INCIDENT_STATUSES.map(status => readCatalog(`GET ${ROOT}`, { query: { status }, signal: controller.signal }))).then(groups => {
-      if (controller.signal.aborted) return;
-      const unique = new Map();
-      groups.flat().forEach(row => unique.set(row.incidentId, newerIncident(unique.get(row.incidentId), row)));
-      const rows = [...unique.values()], ids = new Set(rows.map(row => row.incidentId));
-      const arrivals = knownIds.current ? rows.filter(row => row.status === 'OPEN' && !knownIds.current.has(row.incidentId)) : [];
-      if (arrivals.length) setArrivalNotice(`Có ${arrivals.length} cảnh báo mới: ${arrivals.map(incidentSource).filter((value, index, values) => values.indexOf(value) === index).join(', ')}. Chọn sự cố để kiểm tra.`);
-      if (arrivals.length && soundEnabled.current && audio.current?.state === 'running') {
-        const oscillator = audio.current.createOscillator(), gain = audio.current.createGain(), start = audio.current.currentTime;
-        oscillator.connect(gain); gain.connect(audio.current.destination); oscillator.frequency.value = 740;
-        gain.gain.setValueAtTime(0, start); gain.gain.linearRampToValueAtTime(.12, start + .03); gain.gain.exponentialRampToValueAtTime(.001, start + .65);
-        oscillator.start(); oscillator.stop(start + .7); oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
-      }
-      knownIds.current = ids; setActive(rows); setActiveAt(Date.now()); setActiveError('');
-    }).catch(cause => { if (!controller.signal.aborted) setActiveError(cause.message || 'Không tải được sự cố đang diễn ra.'); }).finally(() => { if (!controller.signal.aborted) setActiveLoading(false); });
-    return () => controller.abort();
-  }, [tick]);
+    const arrivals = [];
+    for (const [source, rows] of Object.entries({ incidents: incidents.value, zones: zones.value })) {
+      if (!rows) continue;
+      const previous = knownIds.current[source];
+      if (previous) arrivals.push(...rows.filter(row => row.status === 'OPEN' && !previous.has(row.incidentId)));
+      knownIds.current[source] = new Set(rows.map(row => row.incidentId));
+    }
+    if (arrivals.length) setArrivalNotice(`Có ${arrivals.length} cảnh báo mới: ${arrivals.map(incidentSource).filter((value, index, values) => values.indexOf(value) === index).join(', ')}. Chọn sự cố để kiểm tra.`);
+    if (arrivals.length && soundEnabled.current && audio.current?.state === 'running') {
+      const oscillator = audio.current.createOscillator(), gain = audio.current.createGain(), start = audio.current.currentTime;
+      oscillator.connect(gain); gain.connect(audio.current.destination); oscillator.frequency.value = 740;
+      gain.gain.setValueAtTime(0, start); gain.gain.linearRampToValueAtTime(.12, start + .03); gain.gain.exponentialRampToValueAtTime(.001, start + .65);
+      oscillator.start(); oscillator.stop(start + .7); oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
+    }
+  }, [incidents.value, zones.value]);
   useEffect(() => {
     if (tab !== 'history') return;
     const controller = new AbortController(); setHistoryLoading(true); setHistoryError('');
-    loadIncidentHistory(query => callBackend(`GET ${ROOT}`, { query }, { signal: controller.signal }), filters, page, PAGE_SIZE).then(value => {
+    const fetchPage = key => query => callBackend(key, { query }, { signal: controller.signal });
+    loadCombinedHistory(fetchPage(`GET ${ROOT}`), admin ? fetchPage('GET /api/v1/alerts') : null, filters, page, PAGE_SIZE).then(value => {
       if (controller.signal.aborted) return;
       if (page > 0 && page >= value.totalPages) { setPage(Math.max(0, value.totalPages - 1)); return; }
       setHistory({ ...value, identity: historyIdentity, at: Date.now() });
     }).catch(cause => { if (!controller.signal.aborted) setHistoryError(cause.message || 'Không tải được lịch sử sự cố.'); }).finally(() => { if (!controller.signal.aborted) setHistoryLoading(false); });
     return () => controller.abort();
-  }, [tick, tab, historyIdentity]);
+  }, [tick, tab, historyIdentity, admin]);
   let filtered = [], filterError = '';
   try { filtered = filterActiveIncidents(active || [], filters, quick); } catch (cause) { filterError = cause.message; }
   const result = tab === 'active' ? active && { content: filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE), totalElements: filtered.length, totalPages: Math.ceil(filtered.length / PAGE_SIZE), at: activeAt } : history?.identity === historyIdentity ? history : null;
-  const rows = result?.content || [], loading = tab === 'active' ? activeLoading : historyLoading, error = filterError || (tab === 'active' ? activeError : historyError);
+  const rows = result?.content || [], loading = tab === 'active' ? activeLoading : historyLoading;
+  const listError = zoneOnly ? zones.error : incidents.error;
+  const error = filterError || (tab === 'active' ? listError : historyError);
+  const zoneSelected = admin && selectedId?.startsWith('zone:');
   const rowIds = rows.map(row => row.incidentId).join(',');
   useEffect(() => { if (result) setSelectedId(current => current || rows[0]?.incidentId || null); }, [rowIds, !!result, tab, signature, quick, page, selectedId]);
   useEffect(() => { if (tab === 'active' && active && page > 0 && page >= Math.ceil(filtered.length / PAGE_SIZE)) setPage(Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1)); }, [tab, active, page, filtered.length]);
@@ -294,7 +316,7 @@ export default function EmergencyCenterPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const metrics = [
     { key: 'open', label: 'Chưa tiếp nhận', value: active?.filter(row => row.status === 'OPEN').length, Icon: Siren, tone: 'danger' },
-    { key: 'handling', label: 'Đang hỗ trợ', value: active?.filter(row => ['ACKNOWLEDGED', 'IN_PROGRESS'].includes(row.status)).length, Icon: UsersRound, tone: 'blue' },
+    { key: 'handling', label: 'Đang xử lý', value: active?.filter(row => ['ACKNOWLEDGED', 'IN_PROGRESS'].includes(row.status)).length, Icon: UsersRound, tone: 'blue' },
     { key: 'unassigned', label: 'Chưa có người phụ trách', value: active?.filter(row => !hasIncidentResponder(row) && row.status !== 'RESOLVED').length, Icon: UserRoundMinus, tone: 'amber' },
     { key: 'overdue', label: `Chờ trên ${WAIT_WARNING_MINUTES} phút`, value: active?.filter(row => incidentOverdue(row)).length, Icon: Clock3, tone: 'danger' },
   ];
@@ -305,7 +327,7 @@ export default function EmergencyCenterPage() {
   const changePage = next => { setPage(next); setSelectedId(null); setOpenedId(null); };
   return <section className="ec-page" aria-label="Xử lý sự cố khẩn cấp">
     <header className="ec-header">
-      <h2>SOS & cảnh báo té ngã</h2>
+      <h2>{admin ? 'SOS, té ngã và vùng cấm' : 'SOS & cảnh báo té ngã'}</h2>
       <div className="ec-header-actions">
         <Freshness at={result?.at} failed={!!error} />
         <label className="ec-auto">
@@ -327,7 +349,11 @@ export default function EmergencyCenterPage() {
         <span className="ec-metric-copy"><strong>{value ?? '—'}</strong>{label}</span>
       </button>)}
     </div>
-    {activeError && <p className="ec-inline-warning" role="status">Tổng quan chưa cập nhật được. {active ? 'Đang giữ số liệu lần trước.' : 'Chưa có số liệu từ máy chủ.'}</p>}
+    {activeError && <p className="ec-inline-warning" role="status">
+      {incidents.error && 'Chưa cập nhật được SOS và té ngã. '}{admin && zones.error && 'Chưa cập nhật được cảnh báo vùng cấm. '}
+      Số liệu tổng quan có thể thiếu hoặc đã cũ.
+    </p>}
+    {tab === 'history' && result?.zoneError && <p className="ec-inline-warning" role="status">Chưa tải được lịch sử vùng cấm. Đang hiển thị SOS và té ngã.</p>}
     {catalogWarning && <p className="ec-inline-warning">{catalogWarning}</p>}
     {arrivalNotice && <div className="ec-notice ec-success" role="status"><span>{arrivalNotice}</span><button className="ec-text-button" onClick={() => setArrivalNotice('')}>Đóng thông báo</button></div>}
     <div className="ec-tab-row">
@@ -351,24 +377,24 @@ export default function EmergencyCenterPage() {
       <button onClick={() => changeScope(() => setQuick(''))} aria-label="Bỏ lọc nhanh"><X size={16}/></button>
     </div>}
     {error && <div className="ec-notice ec-error" role="alert"><span>{error}{result && ' Đang giữ danh sách đã tải.'}</span><button className="ec-text-button" onClick={refresh}>Thử lại</button></div>}
-    <div className="ec-layout">
+    <div className={`ec-layout ${zoneSelected && openedId === selectedId ? 'ec-zone-open' : ''}`}>
       <aside className="ec-list-panel" aria-label="Danh sách sự cố">
         <header>
           <h3>{tab === 'active' ? 'Danh sách sự cố' : 'Lịch sử sự cố'}</h3>
-          {result && hasFilters && <small>{result.totalElements} sự cố</small>}
+          {result && <small>{result.totalElements} sự cố</small>}
         </header>
-        <nav className="ec-source-tabs" aria-label="Nguồn sự cố">
-          {incidentSources.map(source => {
+        <nav className={`ec-source-tabs ${admin ? 'ec-admin-sources' : ''}`} aria-label="Nguồn sự cố">
+          {(admin ? adminSources : incidentSources).map(source => {
             const count = tab === 'active' && active
               ? active.filter(row => !source.value || (source.value === FALL_INCIDENT_TYPE ? isFallIncident(row) : row.incidentType === source.value)).length
               : null;
-            return <button key={source.value} aria-pressed={filters.type === source.value}
+            return <button key={source.value} aria-pressed={filters.type === source.value} aria-label={source.full}
               title={count == null ? source.label : `${source.label} · ${count} sự cố đang diễn ra`}
-              onClick={() => updateFilter('type', source.value)}>{source.label}</button>;
+              onClick={() => updateFilter('type', source.value)}>{admin ? source.label : source.full || source.label}</button>;
           })}
         </nav>
         <div className="ec-list">
-          {!result && loading ? <div className="ec-empty" role="status">Đang tải sự cố…</div>
+          {loading && (!result || !rows.length && !error && admin && !zones.value) ? <div className="ec-empty" role="status">Đang tải sự cố…</div>
             : !rows.length ? <div className="ec-empty">
               {error ? <ShieldAlert size={28}/> : <CircleCheck size={28}/>}
               <strong>{error ? 'Chưa tải được danh sách' : hasFilters ? 'Không có sự cố phù hợp' : tab === 'active' ? 'Không có sự cố đang diễn ra' : 'Chưa có hồ sơ trong lịch sử'}</strong>
@@ -384,7 +410,12 @@ export default function EmergencyCenterPage() {
           <button className="ec-button" aria-label="Trang sự cố sau" disabled={loading || !result || page + 1 >= result.totalPages} onClick={() => changePage(page + 1)}><ChevronRight size={16}/></button>
         </footer>
       </aside>
-      {selectedId ? <IncidentDetail key={selectedId} id={selectedId} opened={openedId === selectedId} account={account} history={tab === 'history'}
+      {zoneSelected ? <RestrictedIncidentDetail key={selectedId} id={selectedId.slice(5)} opened={openedId === selectedId}
+        account={account} catalogs={catalogs} tick={tick} history={tab === 'history'} onRefresh={refresh}
+        onBack={() => setOpenedId(null)} onHistory={() => {
+          setTab('history'); setFilters({ ...emptyFilters, type: restrictedAlertType }); setQuick(''); setPage(0);
+        }}/>
+        : selectedId ? <IncidentDetail key={selectedId} id={selectedId} opened={openedId === selectedId} account={account} history={tab === 'history'}
         catalogs={catalogs} tick={tick} retained={!!result && !rows.some(row => row.incidentId === selectedId)} onSaved={refresh}/>
         : <section className="ec-detail ec-detail-empty"><ShieldAlert size={32}/>
           <h3>{!loading && !rows.length && !error ? 'Không có sự cố cần hiển thị' : 'Chi tiết sự cố'}</h3>
@@ -423,14 +454,6 @@ function ResponderInfo({ incident, info }) {
       {SOS_ROUTING_LABELS[incident.sosRoutingStatus] || 'Chưa xác định kết quả điều phối'}
     </p>}
   </section>;
-}
-
-function IncidentSection({ className, icon: Icon, title, meta, lazy = false, children }) {
-  const [open, setOpen] = useState(false);
-  return <details className={`ec-fold ${className}`} onToggle={lazy ? event => setOpen(event.currentTarget.open) : undefined}>
-    <summary><Icon size={18}/><span>{title}</span>{meta && <small>{meta}</small>}<ChevronDown className="ec-arrow" size={17}/></summary>
-    <div className="ec-fold-content">{(!lazy || open) && children}</div>
-  </details>;
 }
 
 function IncidentDetailsList({ incident, info, tick, showOwner, showProgress, snapshot }) {

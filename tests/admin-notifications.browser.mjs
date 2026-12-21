@@ -37,8 +37,10 @@ await context.route('**/api/v1/**', route => {
   const page = Number(searchParams.get('page') || 0);
   function list(source) {
     const to = searchParams.get('to');
+    const type = searchParams.get('type');
     const time = row => Date.parse(row.occurredAt || row.createdAt);
-    const rows = source.filter(row => (!status || row.status === status) && (!to || time(row) < Date.parse(to)))
+    const rows = source.filter(row => (!status || row.status === status) && (!to || time(row) < Date.parse(to))
+      && (!type || (row.notificationType || row.incidentType) === type))
       .sort((a, b) => time(b) - time(a));
     return reply({ content: rows.slice(page * size, (page + 1) * size), totalElements: rows.length, totalPages: Math.ceil(rows.length / size) });
   }
@@ -253,6 +255,23 @@ try {
   await expect(preview.getByText('Bạn đã đọc hết thông báo.')).toBeVisible();
   await preview.getByRole('button', { name: 'Đóng thông báo' }).click();
   await expect(preview).toBeHidden();
+
+  // Opening the emergency menu must use the original alert ID and clear its badge only once.
+  const zone = makeAlert(400, {
+    notificationType: 'PATROL_RESTRICTED_INTRUSION', severity: 'WARNING',
+    dataJson: { detection_event_id: id(401), zone_name: 'Kho thuốc' },
+  });
+  alerts.push(zone);
+  await page.clock.runFor(11000);
+  await expect(badge(bell)).toHaveText('1');
+  await expect(badge(operations)).toHaveText('1');
+  await expect(badge(monitoring)).toHaveCount(0);
+  await operations.click();
+  await emergency.click();
+  await expect(page).toHaveURL(`${base}/admin/emergency-center?type=${zone.notificationType}&status=OPEN&alertId=${zone.alertId}`);
+  await expect(page.locator('.ec-zone-detail')).toContainText(zone.dataJson.zone_name);
+  await expect(badge(bell)).toHaveCount(0);
+  alerts.pop();
 
   await switchAccount(admin);
   await expect(badge(bell)).toHaveText('99+');

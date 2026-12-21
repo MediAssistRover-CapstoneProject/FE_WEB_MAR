@@ -1,3 +1,5 @@
+import { restrictedAlertType } from '../monitoring/monitoringModel.js';
+
 export const INCIDENT_STATUSES = {
   OPEN: { label: 'Chờ tiếp nhận', tone: 'danger' },
   ACKNOWLEDGED: { label: 'Đã tiếp nhận', tone: 'amber' },
@@ -8,7 +10,8 @@ export const INCIDENT_STATUSES = {
 };
 export const FALL_INCIDENT_TYPE = 'AI_SUSPECTED_FALL';
 export const isFallIncident = incident => [FALL_INCIDENT_TYPE, 'SUSPECTED_FALL'].includes(incident?.incidentType);
-export const incidentSource = incident => isFallIncident(incident) ? 'AI nghi té ngã' : incident?.incidentType === 'SOS' ? 'SOS bấm nút' : incident?.incidentType || 'Nguồn khác';
+export const incidentSource = incident => incident?.incidentType === restrictedAlertType ? 'Người vào vùng cấm'
+  : isFallIncident(incident) ? 'AI nghi té ngã' : incident?.incidentType === 'SOS' ? 'SOS bấm nút' : incident?.incidentType || 'Nguồn khác';
 export const INCIDENT_TYPES = { SOS: 'Yêu cầu hỗ trợ khẩn cấp', AI_SUSPECTED_FALL: 'AI phát hiện nghi té ngã', SUSPECTED_FALL: 'AI phát hiện nghi té ngã' };
 export function canReviewIncident(incident, account) {
   if (!account?.accountId || !incident?.robotId) return false;
@@ -63,7 +66,7 @@ export function incidentPresentation(incident, catalogs = {}, account = {}) {
   };
   return {
     title: INCIDENT_TYPES[incident.incidentType] || incident.incidentType || 'Sự cố khẩn cấp',
-    robot: robot?.robotName || robot?.robotCode || (incident.robotId ? `Robot · ${incident.robotId.slice(0, 8)}` : 'Chưa ghi nhận robot'),
+    robot: robot?.robotName || robot?.robotCode || incident.alert?.dataJson?.robot_name || incident.alert?.dataJson?.robot_code || (incident.robotId ? `Robot · ${incident.robotId.slice(0, 8)}` : 'Chưa ghi nhận robot'),
     map: map?.mapName || map?.mapCode || (incident.mapId ? `Bản đồ · ${incident.mapId.slice(0, 8)}` : 'Chưa ghi nhận bản đồ'),
     endpoint: endpoint?.endpointName || endpoint?.endpointCode || (incident.endpointId ? `Điểm · ${incident.endpointId.slice(0, 8)}` : 'Chưa ghi nhận điểm cụ thể'),
     owner: person(incident.acknowledgedByAccountId),
