@@ -14,6 +14,5 @@ export default function StepRuntimeSummary({ document, node }) {
     {!handling && implicit.length === 1 && <p>{implicit[0] === 'FAILURE' ? 'Hết giờ' : 'Lỗi'}: đang dùng nhánh tùy chỉnh đã nối.</p>}
     {handling && implicit.length < 2 && <p>Chính sách chờ xử lý lỗi được ưu tiên trước nhánh lỗi tùy chỉnh đã nối.</p>}
     {hasAutomaticCloseStop(document, node.id) && <p>Phản hồi nút không hợp lệ: tự dừng tại bước, không phát lệnh đóng servo. Chưa bấm nút thì tiếp tục chờ.</p>}
-    <small>BE lưu lỗi trong lịch sử bước. Xử lý tự động dùng RECOVERY_REQUIRED; với lệnh robot chưa rõ kết quả, BE chờ đối chiếu/dừng an toàn và có thể cần nhân viên xử lý.</small>
   </section>;
 }
